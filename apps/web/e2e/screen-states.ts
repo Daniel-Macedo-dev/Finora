@@ -3,7 +3,7 @@
  * state here; its sizes and themes come with it.
  */
 import type { Locator, Page } from '@playwright/test'
-import { paged, PUBLIC, SIGNED_IN, totals, type Replies } from './screens.ts'
+import { answer, paged, person, PUBLIC, SIGNED_IN, TODAY, totals, type Replies } from './screens.ts'
 
 export interface ScreenState {
   page: string
@@ -14,6 +14,8 @@ export interface ScreenState {
   /** API answers that differ from the made-up data, as in "GET /goals". */
   replies?: Replies
   steps?: (page: Page) => Promise<void>
+  /** The whole page even after steps, for what does not fit in the window. */
+  whole?: boolean
   /** Text that must be visible after the steps. */
   requires: string | RegExp
 }
@@ -40,6 +42,31 @@ const submit = (open: string, send: string) => async (page: Page) => {
   await page.getByRole('dialog').getByRole('button', { name: send }).click()
 }
 
+/** Fills fields found by their exact labels. */
+async function fill(page: Page, fields: Record<string, string>) {
+  for (const [label, value] of Object.entries(fields)) await page.getByLabel(label, { exact: true }).fill(value)
+}
+
+/** Brings an element to the top of the window, which is what a state with steps shoots. */
+async function toTop(page: Page, selector: string) {
+  await page.locator(selector).evaluate((element) => element.scrollIntoView())
+  // The pointer stays where it last clicked and would light up what scrolled under it.
+  await page.mouse.move(0, 0)
+}
+
+/** A made-up recovery code. */
+const CODE = 'EXEM-PLO2-CAPT-URA3'
+
+const newPassword = { 'Nova senha': 'outra-senha-inventada', 'Confirmar nova senha': 'outra-senha-inventada' }
+const passwordChange = { 'Senha atual': 'senha-inventada', ...newPassword }
+
+/** Sends the sign-up form with everything filled in. */
+async function signUp(page: Page) {
+  const password = 'senha-inventada'
+  await fill(page, { Nome: 'Pessoa Exemplo', 'Usuário': 'exemplo', Senha: password, 'Confirmar senha': password })
+  await button(page, 'Criar conta').click()
+}
+
 /** Reaches a control with the keyboard alone, so that its focus ring shows. */
 async function tabTo(page: Page, control: Locator) {
   await control.waitFor()
@@ -49,6 +76,90 @@ async function tabTo(page: Page, control: Locator) {
   }
   throw new Error('Tab never reached the control')
 }
+
+const noRecoveryCode = { 'GET /auth/me': { body: { ...person, hasRecoveryCode: false } } }
+
+/** A side or a result with no entry. */
+const none = { ...totals(0), byCurrency: [] }
+
+type Cell = { currency: string; amount: number; converted?: object }
+
+/** What an amount of reais and foreign money is worth in reais, or the quotation it lacks. */
+const worth = (amount: number, appliedRates: object[]) => ({ currency: 'BRL', amount, status: 'COMPLETE', appliedRates, missing: [] })
+
+const unknownWorth = {
+  currency: 'BRL',
+  amount: null,
+  status: 'RATE_MISSING',
+  appliedRates: [],
+  missing: [{ from: 'USD', to: 'BRL', fromDate: '2026-08-12', toDate: '2026-08-12' }],
+}
+
+const rate = (from: string, value: string, rateDate: string, ageDays: number, stale: boolean) =>
+  ({ from, to: 'BRL', direction: 'DIRECT', rate: value, rateDate, ageDays, stale, actionableBlocked: false, source: 'MANUAL' })
+
+const mixed = (byCurrency: Cell[], converted: object) => ({
+  ...totals(0),
+  byCurrency,
+  homogeneous: false,
+  homogeneousCurrency: null,
+  nativeTotal: null,
+  baseComplete: false,
+  baseTotal: null,
+  unconvertedCurrencies: byCurrency.map((cell) => cell.currency).filter((currency) => currency !== 'BRL'),
+  converted,
+})
+
+const category = (categoryId: number, categoryName: string, type: string, cells: Cell[], converted?: object) =>
+  ({ categoryId, categoryName, type, nativeByCurrency: cells, converted })
+
+const salary = category(2, 'Salário', 'INCOME', [{ currency: 'BRL', amount: 4000 }])
+
+/** A month with money in and out, all in reais. */
+const inReais = {
+  byCategory: [salary, category(1, 'Alimentação', 'EXPENSE', [{ currency: 'BRL', amount: 1200 }])],
+  totals: { income: totals(4000), expense: totals(1200), monthResult: totals(2800) },
+}
+
+/** The same month with foreign expenses too, worth `expense` and leaving `result`. */
+function abroad(foreign: Cell[], expense: object, result: object) {
+  const spent = [{ currency: 'BRL', amount: 1200 }, ...foreign]
+  const left = [{ currency: 'BRL', amount: 2800 }, ...foreign.map(({ currency, amount }) => ({ currency, amount: -amount }))]
+  return {
+    byCategory: [salary, category(1, 'Alimentação', 'EXPENSE', spent, expense)],
+    totals: { income: totals(4000), expense: mixed(spent, expense), monthResult: mixed(left, result) },
+  }
+}
+
+const rates = [rate('USD', '5.4000000000', '2026-08-14', 1, false), rate('EUR', '6.3000000000', '2026-07-01', 45, true)]
+const staleMonth = abroad(
+  [
+    { currency: 'USD', amount: 100, converted: worth(540, [rates[0]]) },
+    { currency: 'EUR', amount: 50, converted: worth(315, [rates[1]]) },
+  ],
+  worth(2055, rates),
+  worth(1945, rates),
+)
+const unratedMonth = abroad([{ currency: 'USD', amount: 100, converted: unknownWorth }], unknownWorth, unknownWorth)
+
+/** The 2026 report with movement only in the months given. */
+const annual = (moved: Record<number, { byCategory: object[]; totals: object }>, yearTotals: object) => ({
+  'GET /reports/annual': {
+    body: {
+      year: 2026,
+      baseCurrency: 'BRL',
+      months: Array.from({ length: 12 }, (_, index) => ({
+        month: index + 1,
+        ...(moved[index + 1] ?? { byCategory: [], totals: { income: none, expense: none, monthResult: none } }),
+      })),
+      yearTotals,
+    },
+  },
+})
+
+const dashboardWith = (changes: object) => ({ body: { ...(answer('/dashboard') as object), ...changes } })
+
+const bell = (page: Page) => page.getByRole('button', { name: /^Notificações:/ }).click()
 
 /** Names of the routes whose path does not say it. */
 const NAMES: Record<string, string> = {
@@ -65,12 +176,40 @@ const loaded = (path: string, requires: string | RegExp, signedIn = true, page?:
   requires,
 })
 
+/** The forecast with a bill waiting today and an invoice ahead that have no account. */
+function withoutAccount(income: boolean) {
+  const forecast = answer('/forecast') as { byCurrency: object[]; events: { date: string }[] }
+  const loose = {
+    currency: 'BRL', accountId: null, accountName: null, unassigned: true, balanceAfter: null,
+    transactionId: null, invoiceId: null, creditCardId: null, commitmentId: null, scheduledDate: null,
+  }
+  const events = [
+    ...forecast.events,
+    {
+      ...loose, date: TODAY, dueDate: TODAY, dueStatus: 'DUE_TODAY', description: 'Conta de água exemplo',
+      amount: -87.65, source: 'RECURRING_ACCOUNT_OCCURRENCE', commitmentId: 2, scheduledDate: TODAY,
+    },
+    {
+      ...loose, date: '2026-08-31', dueDate: '2026-08-31', dueStatus: 'AHEAD', description: 'Fatura Cartão exemplo',
+      amount: -483.23, source: 'CARD_INVOICE', invoiceId: 1, creditCardId: 1,
+    },
+    ...(income
+      ? [{
+          ...loose, date: '2026-09-02', dueDate: '2026-09-02', dueStatus: 'AHEAD', description: 'Venda exemplo',
+          amount: 100, source: 'RECURRING_ACCOUNT_OCCURRENCE', commitmentId: 3, scheduledDate: '2026-09-02',
+        }]
+      : []),
+  ].sort((a, b) => a.date.localeCompare(b.date))
+  const summary = { ...forecast.byCurrency[0], unassignedOutflows: 570.88, unassignedInflows: income ? 100 : 0 }
+  return { body: { ...forecast, byCurrency: [summary], events } }
+}
+
 const LOADED: ScreenState[] = [
   ...PUBLIC.map(([path, proof]) => loaded(path, proof, false)),
   ...SIGNED_IN.map(([path, proof]) => loaded(path, proof)),
   loaded('/transactions', 'Mercado exemplo'),
   // With no offline copy unlocked this is all the page shows.
-  loaded('/offline-sync', 'Cópia offline bloqueada'),
+  loaded('/offline-sync', 'O acesso offline não está ativado'),
   loaded('/', 'Aluguel exemplo', true, 'root'),
   loaded('/no-such-page', 'Aluguel exemplo', true, 'unknown-route'),
 ]
@@ -114,6 +253,114 @@ const CLICKED: ScreenState[] = [
     requires: 'Informe seu nome.',
   },
   {
+    page: 'register',
+    state: 'refused',
+    path: '/register',
+    signedIn: false,
+    replies: { 'POST /auth/register': { status: 409, body: { status: 409, code: 'USERNAME_ALREADY_TAKEN' } } },
+    steps: signUp,
+    requires: 'Este usuário já existe.',
+  },
+  {
+    page: 'register',
+    state: 'recovery-code',
+    path: '/register',
+    signedIn: false,
+    replies: { 'POST /auth/register': { body: { ...person, recoveryCode: CODE } } },
+    steps: signUp,
+    requires: 'Sua conta foi criada.',
+  },
+  {
+    page: 'forgot-password',
+    state: 'validation',
+    path: '/forgot-password',
+    signedIn: false,
+    steps: press('Redefinir senha'),
+    requires: 'Informe o código de recuperação.',
+  },
+  {
+    page: 'forgot-password',
+    state: 'refused',
+    path: '/forgot-password',
+    signedIn: false,
+    replies: { 'POST /auth/recover': { status: 401, body: { status: 401 } } },
+    steps: async (page) => {
+      await fill(page, { 'Usuário': 'exemplo', 'Código de recuperação': CODE, ...newPassword })
+      await button(page, 'Redefinir senha').click()
+    },
+    requires: 'Usuário ou código de recuperação inválidos.',
+  },
+  {
+    page: 'profile',
+    state: 'validation',
+    path: '/profile',
+    steps: async (page) => {
+      await fill(page, { 'Nome de exibição': '' })
+      await press('Salvar nome', 'Alterar senha')(page)
+      await toTop(page, '#profile-name-title')
+    },
+    requires: 'Informe um nome de exibição.',
+  },
+  {
+    page: 'profile',
+    state: 'refused',
+    path: '/profile',
+    replies: {
+      'PUT /profile': refused('Este nome inventado não pode ser salvo.'),
+      'POST /profile/password': { status: 400, body: { status: 400, code: 'CURRENT_PASSWORD_INVALID' } },
+    },
+    steps: async (page) => {
+      await press('Salvar nome')(page)
+      await fill(page, passwordChange)
+      await press('Alterar senha')(page)
+      await page.getByText('Este nome inventado não pode ser salvo.').waitFor()
+      await toTop(page, '#profile-name-title')
+    },
+    requires: 'Senha atual incorreta.',
+  },
+  {
+    page: 'profile',
+    state: 'saved',
+    path: '/profile',
+    replies: { 'PUT /profile': { body: person }, 'POST /profile/password': { body: person } },
+    steps: async (page) => {
+      await press('Salvar nome')(page)
+      await fill(page, passwordChange)
+      await press('Alterar senha')(page)
+      await page.getByText('Nome atualizado.').waitFor()
+      await toTop(page, '#profile-name-title')
+    },
+    requires: 'Senha alterada com sucesso.',
+  },
+  {
+    page: 'profile',
+    state: 'no-recovery-code',
+    path: '/profile',
+    replies: noRecoveryCode,
+    requires: /Você não tem um código de recuperação/,
+  },
+  {
+    page: 'profile',
+    state: 'code-form',
+    path: '/profile',
+    steps: press('Gerar novo código'),
+    requires: 'O código anterior deixa de valer.',
+  },
+  {
+    page: 'profile',
+    state: 'code-shown',
+    path: '/profile',
+    replies: { 'POST /profile/recovery-code': { body: { recoveryCode: CODE } } },
+    steps: async (page) => {
+      await press('Gerar novo código')(page)
+      await fill(page, { 'Senha atual para gerar o código': 'senha-inventada' })
+      await press('Confirmar')(page)
+      await page.getByRole('button', { name: 'Concluir' }).waitFor()
+      await toTop(page, '#profile-recovery-title')
+    },
+    requires: 'Guarde seu código de recuperação',
+  },
+  {
     page: 'dashboard',
     state: 'error',
     path: '/dashboard',
@@ -129,6 +376,20 @@ const CLICKED: ScreenState[] = [
       await page.getByRole('dialog', { name: 'Ir para' }).waitFor()
     },
     requires: 'Pessoa',
+  },
+  {
+    page: 'dashboard',
+    state: 'left-out',
+    path: '/dashboard',
+    replies: { 'GET /forecast': withoutAccount(false) },
+    requires: /Sem conta definida, fora deste cálculo: R\$\s570,88 a pagar\./,
+  },
+  {
+    page: 'dashboard',
+    state: 'left-out-both',
+    path: '/dashboard',
+    replies: { 'GET /forecast': withoutAccount(true) },
+    requires: /fora deste cálculo: R\$\s570,88 a pagar e R\$\s100,00 a receber\./,
   },
   {
     page: 'transactions',
@@ -339,6 +600,199 @@ const CLICKED: ScreenState[] = [
     path: '/notifications',
     replies: { 'GET /notifications': { body: paged([]) } },
     requires: 'Nenhuma notificação neste filtro',
+  },
+  {
+    page: 'notifications',
+    state: 'unread-empty',
+    path: '/notifications',
+    // Only the unread filter is empty: the page still starts with its item.
+    replies: {
+      'GET /notifications?filter=UNREAD&page=0&size=20': { body: paged([]) },
+      'GET /notifications/unread-count': { body: { count: 0 } },
+    },
+    steps: press('Não lidas'),
+    requires: 'Nenhuma notificação neste filtro',
+  },
+  {
+    page: 'notifications',
+    state: 'error',
+    path: '/notifications',
+    replies: { 'GET /notifications': failed },
+    requires: 'Não foi possível carregar os dados',
+  },
+  {
+    page: 'notifications',
+    state: 'action-refused',
+    path: '/notifications',
+    replies: {
+      'POST /notifications/1/read': refused('Este aviso inventado não pode ser marcado.'),
+      'POST /notifications/read-all': refused('Os avisos inventados não podem ser marcados.'),
+    },
+    steps: async (page) => {
+      await press('Marcar como lida', 'Marcar todas como lidas')(page)
+      await page.getByText('Não foi possível marcar todas como lidas').waitFor()
+    },
+    requires: /Não foi possível marcar como lida/,
+  },
+  {
+    page: 'notifications',
+    state: 'pages',
+    path: '/notifications',
+    replies: { 'GET /notifications': { body: { ...(answer('/notifications') as object), totalElements: 41, totalPages: 3 } } },
+    requires: 'Página 1 de 3',
+  },
+  // The bell is in every page's header; accounts has no notification text of its own.
+  {
+    page: 'notifications',
+    state: 'bell',
+    path: '/accounts',
+    steps: bell,
+    requires: 'Aluguel exemplo vence em breve',
+  },
+  {
+    page: 'notifications',
+    state: 'bell-empty',
+    path: '/accounts',
+    replies: {
+      'GET /notifications': { body: paged([]) },
+      'GET /notifications/unread-count': { body: { count: 0 } },
+    },
+    steps: bell,
+    requires: /Tudo em dia por aqui/,
+  },
+  {
+    page: 'reports',
+    state: 'loading',
+    path: '/reports',
+    replies: { 'GET /reports/annual': { hold: true } },
+    requires: /^Carregando…$/,
+  },
+  {
+    page: 'reports',
+    state: 'empty-year',
+    path: '/reports',
+    replies: annual({}, { income: none, expense: none, monthResult: none }),
+    requires: 'Nenhum lançamento em 2026',
+  },
+  {
+    page: 'reports',
+    state: 'months-open',
+    path: '/reports',
+    // One month more than the two that start open.
+    replies: annual(
+      { 6: inReais, 7: inReais, 8: inReais },
+      { income: totals(12000), expense: totals(3600), monthResult: totals(8400) },
+    ),
+    steps: press('Expandir tudo'),
+    whole: true,
+    requires: 'Recolher tudo',
+  },
+  // Foreign currencies, the quotations used and the stale mark, in one picture.
+  {
+    page: 'reports',
+    state: 'foreign-stale',
+    path: '/reports',
+    replies: annual({ 8: staleMonth }, staleMonth.totals),
+    steps: (page) => page.getByText(/^Taxas usadas em agosto/).click(),
+    whole: true,
+    requires: /EUR para BRL: convertido à taxa/,
+  },
+  {
+    page: 'reports',
+    state: 'missing-rate',
+    path: '/reports',
+    replies: annual({ 8: unratedMonth }, unratedMonth.totals),
+    requires: /falta cotação de USD para BRL/,
+  },
+  {
+    page: 'reports',
+    state: 'download-refused',
+    path: '/reports',
+    replies: { 'GET /reports/annual.csv': failed },
+    steps: press('Baixar CSV'),
+    requires: 'Não foi possível gerar o arquivo.',
+  },
+  {
+    page: 'month-summary',
+    state: 'loading',
+    path: '/month-summary',
+    replies: { 'GET /dashboard': { hold: true } },
+    requires: /^Carregando…$/,
+  },
+  {
+    page: 'month-summary',
+    state: 'error',
+    path: '/month-summary',
+    replies: { 'GET /dashboard': failed },
+    requires: /Seus dados continuam guardados/,
+  },
+  {
+    page: 'month-summary',
+    state: 'empty-month',
+    path: '/month-summary',
+    replies: {
+      ...annual({ 7: inReais }, inReais.totals),
+      'GET /dashboard': dashboardWith({
+        income: none,
+        expense: none,
+        monthResult: none,
+        savingsRate: null,
+        expenseVariationPercent: null,
+        topCategories: [],
+        recentTransactions: [],
+      }),
+    },
+    requires: 'Agosto: nenhum lançamento neste mês.',
+  },
+  {
+    page: 'month-summary',
+    state: 'notes',
+    path: '/month-summary',
+    steps: press('Observações (1)'),
+    requires: 'Mês exemplo no azul',
+  },
+  {
+    page: 'month-summary',
+    state: 'notes-error',
+    path: '/month-summary',
+    replies: { 'GET /insights': failed },
+    steps: press('Observações'),
+    requires: 'Não foi possível gerar as observações agora.',
+  },
+  {
+    page: 'month-summary',
+    state: 'trend-error',
+    path: '/month-summary',
+    replies: { 'GET /reports/annual': failed },
+    requires: 'Não foi possível comparar os meses.',
+  },
+  {
+    page: 'month-summary',
+    state: 'missing-rate',
+    path: '/month-summary',
+    replies: {
+      ...annual({ 7: inReais, 8: unratedMonth }, unratedMonth.totals),
+      'GET /dashboard': dashboardWith({
+        ...unratedMonth.totals,
+        savingsRate: null,
+        expenseVariationPercent: null,
+      }),
+    },
+    requires: /falta cotação de USD para BRL/,
+  },
+  {
+    page: 'month-summary',
+    state: 'recovery-notice',
+    path: '/month-summary',
+    replies: noRecoveryCode,
+    requires: /Sua conta ainda não tem um código de recuperação/,
+  },
+  {
+    page: 'dashboard',
+    state: 'recovery-notice',
+    path: '/dashboard',
+    replies: noRecoveryCode,
+    requires: /Sua conta ainda não tem um código de recuperação/,
   },
 ]
 
