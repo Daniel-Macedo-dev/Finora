@@ -1,22 +1,22 @@
 import { useId, useRef, useState, type CSSProperties, type FormEvent, type Ref } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import DateField from '../../components/DateField'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
+import MoneyField from '../../components/MoneyField'
 import { Regua } from '../../components/signature'
 import { errorMessage } from '../../components/states'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle } from '../../components/ui/field'
+import { Field, FieldDescription, FieldGroup, FieldTitle } from '../../components/ui/field'
 import { Input } from '../../components/ui/input'
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '../../components/ui/input-group'
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select'
 import { Textarea } from '../../components/ui/textarea'
 import { Toggle } from '../../components/ui/toggle'
 import { api, ApiError, NetworkError, OfflineMutationError, UnconfirmedSaveError } from '../../lib/api'
 import { isDesktopApp } from '../../lib/desktop'
+import { dateTextToIso, isoToDateText } from '../../lib/dateText'
 import {
-  currencyFractionDigits,
   currencyOptions,
-  formatMoneyParts,
   isBlankAmount,
   isCurrencyCode,
   moneyInputText,
@@ -29,8 +29,6 @@ import { todayIso } from '../../lib/month'
 import { useCategories } from '../shared/api'
 import { useAccounts } from '../shared/api'
 import { PAYMENT_METHOD_LABELS, type PaymentMethod, type TransactionType } from '../shared/types'
-import DateField from './DateField'
-import { displayToIso, isoToDisplay } from './dateInput'
 import type { Transaction, TransactionRequest } from './types'
 
 interface TransactionFormProps {
@@ -75,8 +73,12 @@ export default function TransactionForm({
   const [type, setType] = useState<TransactionType>(initial?.type ?? 'EXPENSE')
   const [amount, setAmount] = useState(moneyInputText(initial?.amount, initial?.currency))
   const [description, setDescription] = useState(initial?.description ?? '')
-  // Typed and shown as dd/mm/aaaa; converted to ISO only when the request is built.
-  const [dateText, setDateText] = useState(isoToDisplay(initial?.date ?? todayIso()))
+  // The field's ISO value and what is written in it: the request reads the text,
+  // and an unreadable one has its own message.
+  const [date, setDate] = useState(() => {
+    const iso = initial?.date ?? todayIso()
+    return { iso, text: isoToDateText(iso) }
+  })
   const [categoryId, setCategoryId] = useState<string>(
     initial ? String(initial.category.id) : '',
   )
@@ -109,11 +111,7 @@ export default function TransactionForm({
   const currency: CurrencyCode =
     initial?.currency ?? selectedAccount?.currency ?? chosenCurrency ?? baseCurrency
   const chooseCurrency = !initial && !selectedAccount
-  const wholeUnits = currencyFractionDigits(currency) === 0
-  const amountId = useId()
   const categoryLabelId = useId()
-  // The symbol is formatting only: what Intl prints in front of an amount.
-  const currencySymbol = formatMoneyParts(0, currency)?.symbol ?? currency
 
   // New credit purchases belong to the card flow (invoices, installments,
   // limit); the generic CREDIT method survives only on legacy entries.
@@ -168,8 +166,8 @@ export default function TransactionForm({
     if (!description.trim()) {
       nextErrors.description = 'Conte brevemente o que foi essa transação.'
     }
-    const isoDate = displayToIso(dateText)
-    if (!dateText.trim()) {
+    const isoDate = dateTextToIso(date.text)
+    if (!date.text.trim()) {
       nextErrors.date = 'Informe a data.'
     } else if (!isoDate) {
       nextErrors.date = 'Use uma data válida, como 09/12/2026.'
@@ -246,47 +244,26 @@ export default function TransactionForm({
           {/* The date: dd/mm/aaaa typed as text, because the native control
               follows the browser's locale and can show mm/dd/yyyy on a pt-BR page. */}
           <div className="tx-col-date">
-            <FormField kit label="Data" error={errors.date}>
-              <DateField value={dateText} onChange={setDateText} />
+            <FormField label="Data" error={errors.date}>
+              <DateField value={date.iso} onChange={(iso, text) => setDate({ iso, text })} />
             </FormField>
           </div>
 
           <div className={chooseCurrency ? 'tx-col-amount' : 'tx-col-amount tx-col-wide'}>
-            <Field>
-              <FieldLabel htmlFor={amountId}>{`Valor (${currency})`}</FieldLabel>
-              <InputGroup>
-                {/* The sign appears with the first digit, not before: an empty
-                    field has no sign to show. */}
-                <InputGroupAddon aria-hidden="true">
-                  <InputGroupText className="gap-1 tabular-nums">
-                    {!isBlankAmount(amount) && (
-                      <span className={type === 'INCOME' ? 'text-success' : 'text-foreground'}>
-                        {type === 'INCOME' ? '+' : '−'}
-                      </span>
-                    )}
-                    <span>{currencySymbol}</span>
-                  </InputGroupText>
-                </InputGroupAddon>
-                <InputGroupInput
-                  ref={amountRef}
-                  id={amountId}
-                  className="tabular-nums"
-                  inputMode={wholeUnits ? 'numeric' : 'decimal'}
-                  autoComplete="off"
-                  placeholder={wholeUnits ? '0' : '0,00'}
-                  value={amount}
-                  aria-invalid={errors.amount ? true : undefined}
-                  aria-describedby={errors.amount ? `${amountId}-error` : undefined}
-                  onChange={(event) => setAmount(event.target.value)}
-                />
-              </InputGroup>
-              {errors.amount && <FieldError id={`${amountId}-error`}>{errors.amount}</FieldError>}
-            </Field>
+            <FormField label={`Valor (${currency})`} error={errors.amount}>
+              <MoneyField
+                inputRef={amountRef}
+                currency={currency}
+                sign={type === 'INCOME' ? 'plus' : 'minus'}
+                value={amount}
+                onChange={setAmount}
+              />
+            </FormField>
           </div>
 
           {chooseCurrency && (
             <div className="tx-col-currency">
-              <FormField kit label="Moeda">
+              <FormField label="Moeda">
                 <NativeSelect
                   className="w-full"
                   value={currency}
@@ -308,7 +285,7 @@ export default function TransactionForm({
           )}
 
           <div className="tx-span">
-            <FormField kit label="Descrição" error={errors.description}>
+            <FormField label="Descrição" error={errors.description}>
               <Input
                 maxLength={200}
                 autoComplete="off"
@@ -329,7 +306,6 @@ export default function TransactionForm({
               </Field>
             ) : (
               <FormField
-                kit
                 label="Categoria"
                 error={errors.categoryId}
                 // An edit keeps its select, for the record's own category. After a
@@ -371,7 +347,7 @@ export default function TransactionForm({
               <Regua />
             </div>
             <FieldGroup className="tx-optional-tray rounded-xl bg-muted p-4">
-              <FormField kit label="Conta (opcional)">
+              <FormField label="Conta (opcional)">
                 <NativeSelect
                   className="w-full"
                   value={accountId}
@@ -391,7 +367,7 @@ export default function TransactionForm({
                 </NativeSelect>
               </FormField>
 
-              <FormField kit label="Forma de pagamento (opcional)">
+              <FormField label="Forma de pagamento (opcional)">
                 <NativeSelect
                   className="w-full"
                   value={paymentMethod}
@@ -412,7 +388,7 @@ export default function TransactionForm({
                 </FieldDescription>
               )}
 
-              <FormField kit label="Observações (opcional)">
+              <FormField label="Observações (opcional)">
                 <Textarea
                   maxLength={2000}
                   placeholder="Algum detalhe que queira lembrar"

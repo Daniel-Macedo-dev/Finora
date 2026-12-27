@@ -114,8 +114,10 @@ describe('TransactionForm — campo de data', () => {
     await user.clear(field)
     await user.click(field)
     await user.paste('09-12-2026')
-    expect(field).toHaveValue('09/12/2026')
+    // Left as pasted while the field has the focus, rewritten on leaving it.
+    expect(field).toHaveValue('09-12-2026')
     await user.click(screen.getByRole('button', { name: 'Adicionar transação' }))
+    expect(field).toHaveValue('09/12/2026')
 
     expect(onSubmit.mock.calls[0][0].date).toBe('2026-12-09')
   })
