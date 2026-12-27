@@ -602,7 +602,7 @@ describe('as peças do kit desligadas', () => {
 })
 
 describe('o alcance das peças novas', () => {
-  it('marca a página e o menu, e deixa o formulário e a confirmação de fora', async () => {
+  it('marca a página, o menu, a confirmação e o formulário', async () => {
     const user = userEvent.setup()
     renderPage([transaction(1, 'Padaria')])
     const button = await menuButton('Padaria')
@@ -616,10 +616,10 @@ describe('o alcance das peças novas', () => {
     expect(screen.getByRole('menu').closest('[data-kit]')).not.toBeNull()
     await user.click(item('Excluir'))
     const confirmation = await screen.findByRole('dialog', { name: 'Excluir transação' })
-    expect(confirmation.closest('[data-kit]')).toBeNull()
+    expect(confirmation.closest('[data-kit]')).not.toBeNull()
     await user.click(within(confirmation).getByRole('button', { name: 'Cancelar' }))
 
     await user.click(screen.getByRole('button', { name: 'Nova transação' }))
-    expect((await screen.findByRole('dialog')).closest('[data-kit]')).toBeNull()
+    expect((await screen.findByRole('dialog')).closest('[data-kit]')).not.toBeNull()
   })
 })

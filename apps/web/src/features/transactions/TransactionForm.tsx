@@ -5,6 +5,12 @@ import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { Regua } from '../../components/signature'
 import { errorMessage } from '../../components/states'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle } from '../../components/ui/field'
+import { Input } from '../../components/ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '../../components/ui/input-group'
+import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select'
+import { Textarea } from '../../components/ui/textarea'
+import { ToggleGroup, ToggleGroupItem } from '../../components/ui/toggle-group'
 import { api, ApiError, NetworkError, OfflineMutationError, UnconfirmedSaveError } from '../../lib/api'
 import { isDesktopApp } from '../../lib/desktop'
 import {
@@ -23,7 +29,8 @@ import { todayIso } from '../../lib/month'
 import { useCategories } from '../shared/api'
 import { useAccounts } from '../shared/api'
 import { PAYMENT_METHOD_LABELS, type PaymentMethod, type TransactionType } from '../shared/types'
-import { displayToIso, isoToDisplay, maskDateInput } from './dateInput'
+import DateField from './DateField'
+import { displayToIso, isoToDisplay } from './dateInput'
 import type { Transaction, TransactionRequest } from './types'
 
 interface TransactionFormProps {
@@ -210,65 +217,55 @@ export default function TransactionForm({
           stay pinned, so the buttons are never cut by the sheet edge. */}
       <div className="tx-form-body">
         <div className="tx-form-grid">
-          <div className="field tx-col-mode">
-            <span className="tx-type-label" id="tx-type-label">
-              Tipo
-            </span>
-            <div role="group" aria-labelledby="tx-type-label" className="tx-segment">
-              <button
-                type="button"
-                aria-pressed={type === 'EXPENSE'}
-                className="tx-segment-option"
-                onClick={() => handleTypeChange('EXPENSE')}
-              >
-                <span className="tx-segment-dot" data-tone="negative" aria-hidden="true" />
+          <Field className="tx-col-mode">
+            <FieldTitle id="tx-type-label">Tipo</FieldTitle>
+            <ToggleGroup
+              aria-labelledby="tx-type-label"
+              variant="outline"
+              className="w-full flex-wrap"
+              value={[type]}
+              // Pressing the chosen side again leaves it chosen.
+              onValueChange={([next]) => next && handleTypeChange(next)}
+            >
+              <ToggleGroupItem<TransactionType> value="EXPENSE" className="flex-1 gap-1.5">
+                <span className="tx-type-dot" data-tone="negative" aria-hidden="true" />
                 Despesa
-              </button>
-              <button
-                type="button"
-                aria-pressed={type === 'INCOME'}
-                className="tx-segment-option"
-                onClick={() => handleTypeChange('INCOME')}
-              >
-                <span className="tx-segment-dot" data-tone="positive" aria-hidden="true" />
+              </ToggleGroupItem>
+              <ToggleGroupItem<TransactionType> value="INCOME" className="flex-1 gap-1.5">
+                <span className="tx-type-dot" data-tone="positive" aria-hidden="true" />
                 Receita
-              </button>
-            </div>
-          </div>
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </Field>
 
           {/* The date: dd/mm/aaaa typed as text, because the native control
               follows the browser's locale and can show mm/dd/yyyy on a pt-BR page. */}
           <div className="tx-col-date">
-            <FormField label="Data" error={errors.date}>
-              <input
-                className="input"
-                inputMode="numeric"
-                autoComplete="off"
-                placeholder="dd/mm/aaaa"
-                value={dateText}
-                onChange={(event) => setDateText(maskDateInput(event.target.value))}
-              />
+            <FormField kit label="Data" error={errors.date}>
+              <DateField value={dateText} onChange={setDateText} />
             </FormField>
           </div>
 
-          {/* The amount is the form's hero: a 56px row with the sign and the
-              symbol on its left, in the figure's own type. */}
           <div className={chooseCurrency ? 'tx-col-amount' : 'tx-col-amount tx-col-wide'}>
-            <div className="field">
-              <label htmlFor={amountId}>{`Valor (${currency})`}</label>
-              <div className="tx-amount-field" data-invalid={errors.amount ? '' : undefined}>
+            <Field>
+              <FieldLabel htmlFor={amountId}>{`Valor (${currency})`}</FieldLabel>
+              <InputGroup>
                 {/* The sign appears with the first digit, not before: an empty
                     field has no sign to show. */}
-                <span className="tx-amount-prefix" aria-hidden="true">
-                  {!isBlankAmount(amount) && (
-                    <span className="tx-amount-sign">{type === 'INCOME' ? '+' : '−'}</span>
-                  )}
-                  <span className="tx-amount-symbol">{currencySymbol}</span>
-                </span>
-                <input
+                <InputGroupAddon aria-hidden="true">
+                  <InputGroupText className="gap-1 tabular-nums">
+                    {!isBlankAmount(amount) && (
+                      <span className={type === 'INCOME' ? 'text-success' : 'text-foreground'}>
+                        {type === 'INCOME' ? '+' : '−'}
+                      </span>
+                    )}
+                    <span>{currencySymbol}</span>
+                  </InputGroupText>
+                </InputGroupAddon>
+                <InputGroupInput
                   ref={amountRef}
                   id={amountId}
-                  className="tx-amount-input"
+                  className="tabular-nums"
                   inputMode={wholeUnits ? 'numeric' : 'decimal'}
                   autoComplete="off"
                   placeholder={wholeUnits ? '0' : '0,00'}
@@ -277,20 +274,16 @@ export default function TransactionForm({
                   aria-describedby={errors.amount ? `${amountId}-error` : undefined}
                   onChange={(event) => setAmount(event.target.value)}
                 />
-              </div>
-              {errors.amount && (
-                <span id={`${amountId}-error`} className="field-error" role="alert">
-                  {errors.amount}
-                </span>
-              )}
-            </div>
+              </InputGroup>
+              {errors.amount && <FieldError id={`${amountId}-error`}>{errors.amount}</FieldError>}
+            </Field>
           </div>
 
           {chooseCurrency && (
             <div className="tx-col-currency">
-              <FormField label="Moeda">
-                <select
-                  className="select tx-select-tall"
+              <FormField kit label="Moeda">
+                <NativeSelect
+                  className="w-full"
                   value={currency}
                   onChange={(event) => {
                     if (isCurrencyCode(event.target.value)) {
@@ -300,19 +293,18 @@ export default function TransactionForm({
                   }}
                 >
                   {currencyOptions.map((option) => (
-                    <option key={option.code} value={option.code} title={option.label}>
+                    <NativeSelectOption key={option.code} value={option.code} title={option.label}>
                       {option.code}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </select>
+                </NativeSelect>
               </FormField>
             </div>
           )}
 
           <div className="tx-span">
-            <FormField label="Descrição" error={errors.description}>
-              <input
-                className="input"
+            <FormField kit label="Descrição" error={errors.description}>
+              <Input
                 maxLength={200}
                 autoComplete="off"
                 placeholder="Ex.: Mercado, salário, café"
@@ -326,22 +318,22 @@ export default function TransactionForm({
             {/* A list that could not be loaded says so instead of standing empty;
                 the full reason is by the buttons. */}
             {(offlineRefusal || noList) && !categories.data && !initial ? (
-              <div className="field" role="group" aria-labelledby={categoryLabelId}>
-                <span className="tx-type-label" id={categoryLabelId}>
-                  Categoria
-                </span>
-                <p className="field-hint">{NO_LIST}</p>
-              </div>
+              <Field aria-labelledby={categoryLabelId}>
+                <FieldTitle id={categoryLabelId}>Categoria</FieldTitle>
+                <FieldDescription>{NO_LIST}</FieldDescription>
+              </Field>
             ) : (
               <FormField
+                kit
                 label="Categoria"
                 error={errors.categoryId}
                 // An edit keeps its select, for the record's own category. After a
                 // lost save nothing by the buttons gives the reason, so it is here.
                 hint={noList && lostSave ? NO_LIST : undefined}
               >
-                <select
-                  className="select"
+                <NativeSelect
+                  // Room for the chosen category's dot, ahead of its name.
+                  className={chosenCategory ? 'w-full [&>select]:pl-6' : 'w-full'}
                   value={categoryId}
                   data-dot={chosenCategory ? '' : undefined}
                   style={
@@ -351,17 +343,17 @@ export default function TransactionForm({
                   }
                   onChange={(event) => setCategoryId(event.target.value)}
                 >
-                  <option value="">Escolher categoria</option>
+                  <NativeSelectOption value="">Escolher categoria</NativeSelectOption>
                   {/* A record's own category stays visible while the list lacks it. */}
                   {initial && !chosenCategory && categoryId === String(initial.category.id) && (
-                    <option value={categoryId}>{initial.category.name}</option>
+                    <NativeSelectOption value={categoryId}>{initial.category.name}</NativeSelectOption>
                   )}
                   {activeCategories.map((category) => (
-                    <option key={category.id} value={category.id}>
+                    <NativeSelectOption key={category.id} value={category.id}>
                       {category.name}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </select>
+                </NativeSelect>
               </FormField>
             )}
           </div>
@@ -370,63 +362,60 @@ export default function TransactionForm({
               the fields sit recessed in a linen tray. */}
           <div className="tx-span tx-optional">
             <div className="tx-optional-head">
-              <span className="tx-optional-label">Detalhes opcionais</span>
+              <span className="text-sm font-medium text-muted-foreground">Detalhes opcionais</span>
               <Regua />
             </div>
-            <div className="tx-optional-tray">
-              <FormField label="Conta (opcional)">
-                <select
-                  className="select"
+            <FieldGroup className="tx-optional-tray rounded-xl bg-muted p-4">
+              <FormField kit label="Conta (opcional)">
+                <NativeSelect
+                  className="w-full"
                   value={accountId}
                   onChange={(event) => setAccountId(event.target.value)}
                 >
-                  <option value="">Sem conta vinculada</option>
+                  <NativeSelectOption value="">Sem conta vinculada</NativeSelectOption>
                   {/* Without an option the select would read as "no account". */}
                   {initial?.account &&
                     !(accounts.data ?? []).some((account) => account.id === initial.account?.id) && (
-                      <option value={initial.account.id}>{initial.account.name}</option>
+                      <NativeSelectOption value={initial.account.id}>{initial.account.name}</NativeSelectOption>
                     )}
                   {openAccounts.map((account) => (
-                    <option key={account.id} value={account.id}>
+                    <NativeSelectOption key={account.id} value={account.id}>
                       {account.name}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </select>
+                </NativeSelect>
               </FormField>
 
-              <FormField label="Forma de pagamento (opcional)">
-                <select
-                  className="select"
+              <FormField kit label="Forma de pagamento (opcional)">
+                <NativeSelect
+                  className="w-full"
                   value={paymentMethod}
                   onChange={(event) => setPaymentMethod(event.target.value)}
                 >
-                  <option value="">Não informada</option>
+                  <NativeSelectOption value="">Não informada</NativeSelectOption>
                   {paymentMethodOptions.map(([value, label]) => (
-                    <option key={value} value={value}>
+                    <NativeSelectOption key={value} value={value}>
                       {label}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </select>
+                </NativeSelect>
               </FormField>
 
               {type === 'EXPENSE' && !initial?.legacyCredit && (
-                <p className="tx-credit-hint tx-span">
+                <FieldDescription>
                   Foi no cartão de crédito? <Link to="/credit-cards">Registre na área de Cartões</Link>
-                </p>
+                </FieldDescription>
               )}
 
-              <div className="tx-span">
-                <FormField label="Observações (opcional)">
-                  <textarea
-                    className="textarea"
-                    maxLength={2000}
-                    placeholder="Algum detalhe que queira lembrar"
-                    value={notes}
-                    onChange={(event) => setNotes(event.target.value)}
-                  />
-                </FormField>
-              </div>
-            </div>
+              <FormField kit label="Observações (opcional)">
+                <Textarea
+                  maxLength={2000}
+                  placeholder="Algum detalhe que queira lembrar"
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                />
+              </FormField>
+            </FieldGroup>
           </div>
         </div>
       </div>
@@ -443,6 +432,7 @@ export default function TransactionForm({
       )}
 
       <FormActions
+        kit
         busy={busy}
         submitLabel={initial ? 'Salvar alterações' : 'Adicionar transação'}
         onCancel={onCancel}

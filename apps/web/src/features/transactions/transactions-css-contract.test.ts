@@ -79,10 +79,11 @@ describe('contrato da folha de estilo de transações', () => {
     for (const rule of button) expect(rule.body).not.toMatch(/(^|[\s;-])(width|height)\s*:/)
   })
 
-  it('o atalho de crédito legado é um alvo de 44 px em qualquer largura', () => {
+  it('o atalho de crédito legado tem o tamanho de 24 px do kit, e a folha não lhe dá outro', () => {
+    const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'TransactionsPage.tsx'), 'utf8')
+    expect(page).toMatch(/buttonVariants\(\{ variant: 'ghost', size: 'xs' \}\), 'tx-payment-link/)
     const link = rules.filter((rule) => /\.tx-payment-link$/.test(rule.selector))
-    expect(link.length).toBeGreaterThan(0)
-    expect(link.some((rule) => /min-height\s*:\s*var\(--target-min\)/.test(rule.body))).toBe(true)
+    for (const rule of link) expect(rule.body).not.toMatch(/(^|[\s;])(min-)?(width|height)\s*:/)
     expect(link.filter((rule) => NEGATIVE_MARGIN.test(rule.body))).toEqual([])
   })
 

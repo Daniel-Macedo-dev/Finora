@@ -1,5 +1,4 @@
 /// <reference types="node" />
-// @vitest-environment node
 // The kit sheet is compiled here as the build compiles it: the same compiler and
 // the same scanner, over the files its own @source lines name.
 import { readdirSync, readFileSync } from 'node:fs'
@@ -64,28 +63,6 @@ function selectorClasses(css: string): Set<string> {
   return found
 }
 
-/** The class names a component's `className` attributes can carry. */
-function classNamesIn(source: string): string[] {
-  const names: string[] = []
-  for (const match of source.matchAll(/className=(["{])/g)) {
-    const start = match.index + match[0].length
-    if (match[1] === '"') {
-      names.push(...source.slice(start, source.indexOf('"', start)).split(/\s+/))
-      continue
-    }
-    let depth = 1
-    let end = start
-    for (; end < source.length && depth > 0; end++) {
-      if (source[end] === '{') depth++
-      if (source[end] === '}') depth--
-    }
-    for (const [, , text] of source.slice(start, end - 1).matchAll(/(['"`])((?:(?!\1).)*)\1/g)) {
-      names.push(...text.split(/\s+/))
-    }
-  }
-  return names.filter(Boolean)
-}
-
 describe('the kit sheet', () => {
   let kit: Awaited<ReturnType<typeof compileKit>>
 
@@ -108,28 +85,64 @@ describe('the kit sheet', () => {
     expect(sheet().indexOf(LAYER_ORDER)).toBeLessThan(sheet().indexOf('@import'))
   })
 
-  it('generates utilities only from the files of the Extrato, never from every source file', () => {
+  it('generates utilities from the parts and the pages, never from a test', () => {
     expect(kit.root).toBe('none')
-    expect(kit.files.length).toBeGreaterThan(5)
+    expect(kit.files).toEqual(
+      expect.arrayContaining(['components/ui/button.tsx', 'features/transactions/TransactionForm.tsx']),
+    )
     for (const file of kit.files) {
-      expect(file).toMatch(/^(components\/ui\/|features\/transactions\/)/)
-      expect(file).not.toMatch(/\.test\.|TransactionForm|TransactionDialog/)
+      expect(file).toMatch(/^(components|features)\//)
+      expect(file).not.toMatch(/\.test\./)
     }
   })
 
-  it('has no utility that a class of another page would match', () => {
+  // A utility wins over every sheet of the app: a class of one of them that is
+  // also a utility would change that page.
+  it('has no utility named as a class of an app sheet, unless both give the same', () => {
+    /* `.table-wrap.sticky` is a scroller with a pinned header. The utility adds
+       `position: sticky` with no offset, which leaves the box where it is. */
+    const sameResult = ['sticky']
     const utilities = selectorClasses(kit.css)
     expect(utilities.has('text-sm')).toBe(true)
-    const others = readdirSync(src, { recursive: true, encoding: 'utf8' })
+    const sheets = readdirSync(src, { recursive: true, encoding: 'utf8' })
       .map((path) => path.replace(/\\/g, '/'))
-      .filter((path) => path.endsWith('.tsx') && !/\.test\./.test(path) && !kit.files.includes(path))
-    expect(others.length).toBeGreaterThan(50)
-    const clashes = others.flatMap((path) =>
-      classNamesIn(read(join(src, path)))
-        .filter((name) => utilities.has(name))
-        .map((name) => `${path}: ${name}`),
+      .filter((path) => path.endsWith('.css') && !/^kit(-shared)?\.css$/.test(path))
+    expect(sheets.length).toBeGreaterThan(20)
+    const clashes = new Set(
+      sheets.flatMap((path) => [...selectorClasses(read(join(src, path)))].filter((name) => utilities.has(name))),
     )
-    expect(clashes).toEqual([])
+    expect([...clashes].sort()).toEqual(sameResult)
+  })
+
+  it('resets the whole of a kit frame, or with "self" only the frame itself', () => {
+    const base = kit.css.slice(kit.css.indexOf('@layer base'))
+    const selectors = [...base.matchAll(/(?:^|\n)\s*(:where\(\[data-kit\][^{]*?)\s*\{/g)]
+      .flatMap((match) => match[1].split(/,\s*\n/))
+      // What is left selects elements: the pseudo-elements and states go.
+      .map((selector) => selector.trim().replace(/\s*::[\w-]+$/, ''))
+      .filter((selector) => selector.startsWith(':where(') && !/:-moz-|:where\(\[title\]\)|\[multiple\]/.test(selector))
+    expect(selectors.length).toBeGreaterThan(10)
+
+    const reached = (kind: string) => {
+      const frame = document.createElement('div')
+      frame.setAttribute('data-kit', kind)
+      frame.innerHTML = '<h2>a</h2><a href="#">b</a><input /><ul></ul>'
+      return [frame, ...frame.querySelectorAll('*')].filter((element) =>
+        selectors.some((selector) => element.matches(selector)),
+      )
+    }
+
+    expect(reached('')).toHaveLength(5)
+    expect(reached('self').map((element) => element.tagName)).toEqual(['DIV'])
+  })
+
+  it('names success and warning in the colours of both themes', () => {
+    const colours = sheet()
+    for (const [name, token] of [['success', '--positive'], ['warning', '--warning']]) {
+      expect(colours).toContain(`--color-${name}: var(${token});`)
+      expect(colours).toContain(`--color-${name}-soft: var(${token}-soft);`)
+      expect(colours).toContain(`--color-${name}-foreground:`)
+    }
   })
 
   it('gives the kit its own type and corners, whatever Finora names the same way', () => {

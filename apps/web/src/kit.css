@@ -9,14 +9,11 @@
 @import 'tw-animate-css';
 @import './kit-shared.css';
 
-/* Utilities are generated from these files and no other. */
-@source './components/ui';
-@source './features/transactions/TransactionsPage.tsx';
-@source './features/transactions/RowMenu.tsx';
-@source './features/transactions/EmptyLedger.tsx';
-@source './features/transactions/PaymentText.tsx';
-/* A prop of the menu, not a class: as a utility it would reach other pages. */
-@source not inline('sticky');
+/* Utilities are generated from the parts and the pages, never from their tests. */
+@source './components';
+@source './features';
+@source not './components/**/*.test.*';
+@source not './features/**/*.test.*';
 
 /* `dark:` follows the app's theme, not the system's. */
 @custom-variant dark (&:where(:root[data-theme='dark'], :root[data-theme='dark'] *));
@@ -37,6 +34,12 @@
   --color-accent-foreground: var(--ink-primary);
   --color-destructive: var(--negative);
   --color-destructive-soft: var(--negative-soft);
+  --color-success: var(--positive);
+  --color-success-soft: var(--positive-soft);
+  --color-success-foreground: var(--bg-surface);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-foreground: var(--bg-surface);
   --color-border: var(--border);
   --color-input: var(--control-border);
   --color-ring: var(--focus-ring);
@@ -47,6 +50,11 @@
   --spacing: 0.25rem;
 }
 
+/* The base of the kit's corner scale, for the parts that compute from it. */
+@theme static {
+  --radius: 0.625rem;
+}
+
 /* Finora already names --text-* and --radius-*. The kit's utilities take these
    values directly: no variable of Finora's is declared again. */
 @theme inline reference {
@@ -54,6 +62,10 @@
   --text-xs--line-height: calc(1 / 0.75);
   --text-sm: 0.875rem;
   --text-sm--line-height: calc(1.25 / 0.875);
+  --text-xl: 1.25rem;
+  --text-xl--line-height: calc(1.75 / 1.25);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --radius-xs: 0.125rem;
   --radius-sm: 0.375rem;
   --radius-md: 0.5rem;
   --radius-lg: 0.625rem;
@@ -61,13 +73,15 @@
 }
 
 /* The Tailwind 4.3.5 reset (MIT), scoped to [data-kit]. Its rules for the
-   document's own font and line height are left out: the page keeps Finora's. */
+   document's own font and line height are left out: the page keeps Finora's.
+   `data-kit="self"` takes the reset on that element alone: a kit frame around
+   content of a page that is not on the kit. */
 @layer base {
-  :where([data-kit], [data-kit] *),
-  :where([data-kit], [data-kit] *)::after,
-  :where([data-kit], [data-kit] *)::before,
-  :where([data-kit], [data-kit] *)::backdrop,
-  :where([data-kit], [data-kit] *)::file-selector-button {
+  :where([data-kit], [data-kit]:not([data-kit='self']) *),
+  :where([data-kit], [data-kit]:not([data-kit='self']) *)::after,
+  :where([data-kit], [data-kit]:not([data-kit='self']) *)::before,
+  :where([data-kit], [data-kit]:not([data-kit='self']) *)::backdrop,
+  :where([data-kit], [data-kit]:not([data-kit='self']) *)::file-selector-button {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
@@ -80,90 +94,90 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  :where([data-kit]) hr {
+  :where([data-kit]:not([data-kit='self'])) hr {
     height: 0;
     color: inherit;
     border-top-width: 1px;
   }
 
-  :where([data-kit]) abbr:where([title]) {
+  :where([data-kit]:not([data-kit='self'])) abbr:where([title]) {
     -webkit-text-decoration: underline dotted;
     text-decoration: underline dotted;
   }
 
-  :where([data-kit]) :where(h1, h2, h3, h4, h5, h6) {
+  :where([data-kit]:not([data-kit='self'])) :where(h1, h2, h3, h4, h5, h6) {
     font-size: inherit;
     font-weight: inherit;
   }
 
-  :where([data-kit]) a {
+  :where([data-kit]:not([data-kit='self'])) a {
     color: inherit;
     -webkit-text-decoration: inherit;
     text-decoration: inherit;
   }
 
-  :where([data-kit]) :where(b, strong) {
+  :where([data-kit]:not([data-kit='self'])) :where(b, strong) {
     font-weight: bolder;
   }
 
-  :where([data-kit]) :where(code, kbd, samp, pre) {
+  :where([data-kit]:not([data-kit='self'])) :where(code, kbd, samp, pre) {
     font-family: var(--default-mono-font-family, ui-monospace, monospace);
     font-size: 1em;
   }
 
-  :where([data-kit]) small {
+  :where([data-kit]:not([data-kit='self'])) small {
     font-size: 80%;
   }
 
-  :where([data-kit]) :where(sub, sup) {
+  :where([data-kit]:not([data-kit='self'])) :where(sub, sup) {
     font-size: 75%;
     line-height: 0;
     position: relative;
     vertical-align: baseline;
   }
 
-  :where([data-kit]) sub {
+  :where([data-kit]:not([data-kit='self'])) sub {
     bottom: -0.25em;
   }
 
-  :where([data-kit]) sup {
+  :where([data-kit]:not([data-kit='self'])) sup {
     top: -0.5em;
   }
 
-  :where([data-kit]) table {
+  :where([data-kit]:not([data-kit='self'])) table {
     text-indent: 0;
     border-color: inherit;
     border-collapse: collapse;
   }
 
-  :where([data-kit]) :-moz-focusring:where(:not(iframe)) {
+  :where([data-kit]:not([data-kit='self'])) :-moz-focusring:where(:not(iframe)) {
     outline: auto;
   }
 
-  :where([data-kit]) progress {
+  :where([data-kit]:not([data-kit='self'])) progress {
     vertical-align: baseline;
   }
 
-  :where([data-kit]) summary {
+  :where([data-kit]:not([data-kit='self'])) summary {
     display: list-item;
   }
 
-  :where([data-kit]) :where(ol, ul, menu) {
+  :where([data-kit]:not([data-kit='self'])) :where(ol, ul, menu) {
     list-style: none;
   }
 
-  :where([data-kit]) :where(img, svg, video, canvas, audio, iframe, embed, object) {
+  :where([data-kit]:not([data-kit='self'])) :where(img, svg, video, canvas, audio, iframe, embed, object) {
     display: block;
     vertical-align: middle;
   }
 
-  :where([data-kit]) :where(img, video) {
+  :where([data-kit]:not([data-kit='self'])) :where(img, video) {
     max-width: 100%;
     height: auto;
   }
 
-  :where([data-kit]) :where(button, input, select, optgroup, textarea),
-  :where([data-kit]) ::file-selector-button {
+  :where([data-kit]:not([data-kit='self'])) :where(button, input, select, optgroup, textarea),
+  :where([data-kit]:not([data-kit='self'])) ::file-selector-button {
     font: inherit;
     font-feature-settings: inherit;
     font-variation-settings: inherit;
@@ -174,80 +188,80 @@
     opacity: 1;
   }
 
-  :where([data-kit]) :where(select:is([multiple], [size])) optgroup {
+  :where([data-kit]:not([data-kit='self'])) :where(select:is([multiple], [size])) optgroup {
     font-weight: bolder;
   }
 
-  :where([data-kit]) :where(select:is([multiple], [size])) optgroup option {
+  :where([data-kit]:not([data-kit='self'])) :where(select:is([multiple], [size])) optgroup option {
     padding-inline-start: 20px;
   }
 
-  :where([data-kit]) ::file-selector-button {
+  :where([data-kit]:not([data-kit='self'])) ::file-selector-button {
     margin-inline-end: 4px;
   }
 
-  :where([data-kit]) ::placeholder {
+  :where([data-kit]:not([data-kit='self'])) ::placeholder {
     opacity: 1;
   }
 
   @supports (not (-webkit-appearance: -apple-pay-button)) or (contain-intrinsic-size: 1px) {
-    :where([data-kit]) ::placeholder {
+    :where([data-kit]:not([data-kit='self'])) ::placeholder {
       color: color-mix(in oklab, currentcolor 50%, transparent);
     }
   }
 
-  :where([data-kit]) textarea {
+  :where([data-kit]:not([data-kit='self'])) textarea {
     resize: vertical;
   }
 
-  :where([data-kit]) ::-webkit-search-decoration {
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-search-decoration {
     -webkit-appearance: none;
   }
 
-  :where([data-kit]) ::-webkit-date-and-time-value {
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-date-and-time-value {
     min-height: 1lh;
     text-align: inherit;
   }
 
-  :where([data-kit]) ::-webkit-datetime-edit {
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-datetime-edit {
     display: inline-flex;
   }
 
-  :where([data-kit]) ::-webkit-datetime-edit-fields-wrapper {
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-datetime-edit-fields-wrapper {
     padding: 0;
   }
 
-  :where([data-kit]) ::-webkit-datetime-edit,
-  :where([data-kit]) ::-webkit-datetime-edit-year-field,
-  :where([data-kit]) ::-webkit-datetime-edit-month-field,
-  :where([data-kit]) ::-webkit-datetime-edit-day-field,
-  :where([data-kit]) ::-webkit-datetime-edit-hour-field,
-  :where([data-kit]) ::-webkit-datetime-edit-minute-field,
-  :where([data-kit]) ::-webkit-datetime-edit-second-field,
-  :where([data-kit]) ::-webkit-datetime-edit-millisecond-field,
-  :where([data-kit]) ::-webkit-datetime-edit-meridiem-field {
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-datetime-edit,
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-datetime-edit-year-field,
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-datetime-edit-month-field,
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-datetime-edit-day-field,
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-datetime-edit-hour-field,
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-datetime-edit-minute-field,
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-datetime-edit-second-field,
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-datetime-edit-millisecond-field,
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-datetime-edit-meridiem-field {
     padding-block: 0;
   }
 
-  :where([data-kit]) ::-webkit-calendar-picker-indicator {
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-calendar-picker-indicator {
     line-height: 1;
   }
 
-  :where([data-kit]) :-moz-ui-invalid {
+  :where([data-kit]:not([data-kit='self'])) :-moz-ui-invalid {
     box-shadow: none;
   }
 
-  :where([data-kit]) :where(button, input:where([type='button'], [type='reset'], [type='submit'])),
-  :where([data-kit]) ::file-selector-button {
+  :where([data-kit]:not([data-kit='self'])) :where(button, input:where([type='button'], [type='reset'], [type='submit'])),
+  :where([data-kit]:not([data-kit='self'])) ::file-selector-button {
     appearance: button;
   }
 
-  :where([data-kit]) ::-webkit-inner-spin-button,
-  :where([data-kit]) ::-webkit-outer-spin-button {
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-inner-spin-button,
+  :where([data-kit]:not([data-kit='self'])) ::-webkit-outer-spin-button {
     height: auto;
   }
 
-  :where([data-kit]) [hidden]:where(:not([hidden='until-found'])) {
+  :where([data-kit]:not([data-kit='self'])) [hidden]:where(:not([hidden='until-found'])) {
     display: none !important;
   }
 }

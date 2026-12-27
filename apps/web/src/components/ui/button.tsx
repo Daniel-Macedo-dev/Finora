@@ -17,7 +17,8 @@ const buttonVariants = cva(
         ghost:
           "not-disabled:hover:bg-muted not-disabled:hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:not-disabled:hover:bg-muted/50",
         destructive:
-          "bg-destructive-soft text-destructive not-disabled:hover:bg-destructive/20",
+          // A 20% tint under the pointer would take the label below 4.5:1.
+          "bg-destructive-soft text-destructive not-disabled:hover:bg-destructive/10",
         link: "text-primary underline-offset-4 not-disabled:hover:underline",
       },
       size: {

@@ -1,6 +1,8 @@
 import { UnconfirmedSaveError } from '../lib/api'
 import { DialogCancelButton } from './Dialog'
 import { useFooterBusy } from './dialogBusy'
+import { Button } from './ui/button'
+import { DialogFooter } from './ui/dialog'
 
 interface FormActionsProps {
   /** A save is on the wire. A read the form waits for is `submitDisabled`. */
@@ -10,6 +12,8 @@ interface FormActionsProps {
   submitLabel: string
   busyLabel?: string
   onCancel: () => void
+  /** Draws the footer with the interface kit's parts, in a kit dialog. */
+  kit?: boolean
 }
 
 /** A row of its own in a footer: the save may be left behind without its answer. */
@@ -28,8 +32,22 @@ export default function FormActions({
   submitLabel,
   busyLabel = 'Salvando…',
   onCancel,
+  kit,
 }: FormActionsProps) {
   const { held, unconfirmed } = useFooterBusy(busy)
+  if (kit) {
+    return (
+      // The note takes a row of its own, so the row may wrap.
+      <DialogFooter className="sm:flex-wrap">
+        {unconfirmed && <UnconfirmedNote />}
+        <DialogCancelButton onCancel={onCancel} disabled={held} />
+        {/* Grows only when large text wraps the label. */}
+        <Button type="submit" className="h-auto min-h-8 py-1 whitespace-normal" disabled={busy || submitDisabled}>
+          {busy ? busyLabel : submitLabel}
+        </Button>
+      </DialogFooter>
+    )
+  }
   return (
     <div className="form-footer">
       {unconfirmed && <UnconfirmedNote />}

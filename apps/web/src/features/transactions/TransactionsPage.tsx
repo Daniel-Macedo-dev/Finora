@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ChevronDown, FileUp, ListFilter, Plus } from 'lucide-react'
 import { cn } from 'cn'
+import { AlertDialogDescription, AlertDialogFooter } from '../../components/ui/alert-dialog'
 import { Badge } from '../../components/ui/badge'
 import { Button, buttonVariants } from '../../components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia } from '../../components/ui/empty'
@@ -322,7 +323,7 @@ export default function TransactionsPage() {
 
   return (
     <>
-      {/* What the kit's reset reaches. The form and the confirmation stay out of it. */}
+      {/* What the kit's reset reaches; the dialogs below mark themselves. */}
       <div className="contents" data-kit="">
       <PageHeader
         title="Transações"
@@ -535,9 +536,6 @@ export default function TransactionsPage() {
                         key={transaction.id}
                         className={cn(
                           'tx-row p-2 text-sm hover:bg-muted/50 focus-within:bg-muted/50 has-aria-expanded:bg-muted/50',
-                          // The legacy-credit link is a 44px target: it takes the row's
-                          // own vertical room, where it shows, instead of adding to it.
-                          'md:has-[.tx-payment-link]:py-0',
                           pending && 'tx-pending',
                         )}
                         data-glide={glideOf.has(transaction.id) ? '' : undefined}
@@ -559,7 +557,7 @@ export default function TransactionsPage() {
                           </span>
                           {/* An income says so in words as well as in its sign and tone. */}
                           {transaction.type === 'INCOME' && (
-                            <Badge className="tx-kind bg-(--positive-soft) text-(--positive)" data-tone="positive">
+                            <Badge className="tx-kind bg-success-soft text-success" data-tone="positive">
                               Entrada
                             </Badge>
                           )}
@@ -580,7 +578,7 @@ export default function TransactionsPage() {
                         >
                           {transaction.legacyCredit && !transaction.financiallyActive ? (
                             <Badge
-                              className="bg-(--positive-soft) text-(--positive)"
+                              className="bg-success-soft text-success"
                               title="Este crédito legado foi convertido em uma compra de cartão real; o registro original permanece apenas como histórico."
                             >
                               Convertida em compra
@@ -588,10 +586,11 @@ export default function TransactionsPage() {
                           ) : transaction.legacyCredit ? (
                             <Link
                               to="/legacy-credit"
-                              className="tx-payment-link"
+                              // The kit's 24px size: the row stays as tall as the others.
+                              className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }), 'tx-payment-link px-0')}
                               title="Registro de crédito anterior à área de Cartões. Abra a página de crédito legado para convertê-lo em uma compra real."
                             >
-                              <Badge className="bg-(--warning-soft) text-(--warning)">Crédito legado</Badge>
+                              <Badge className="bg-warning-soft text-warning">Crédito legado</Badge>
                             </Link>
                           ) : transaction.paymentMethod || transaction.account ? (
                             <PaymentText
@@ -671,33 +670,27 @@ export default function TransactionsPage() {
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
-      <Dialog open={deleting !== null} title="Excluir transação" onClose={deletion.close}>
-        <p className="tx-delete-message">
+      <Dialog kit open={deleting !== null} title="Excluir transação" onClose={deletion.close}>
+        <AlertDialogDescription className="wrap-anywhere">
           {`Excluir "${deleting?.description}"? Essa ação não pode ser desfeita.`}
-        </p>
+        </AlertDialogDescription>
         {deletion.error != null && (
-          <div role="alert" className="field-error tx-delete-error">
+          <div role="alert" className="field-error">
             {errorMessage(deletion.error)}
           </div>
         )}
-        <div className="form-footer">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={deletion.close}
-            disabled={deletion.sending}
-          >
+        <AlertDialogFooter>
+          <Button variant="outline" onClick={deletion.close} disabled={deletion.sending}>
             Cancelar
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
+          </Button>
+          <Button
+            variant="destructive"
             onClick={handleDelete}
             disabled={deletion.sending || deletion.blocked}
           >
             {deletion.sending ? 'Aguarde…' : 'Excluir'}
-          </button>
-        </div>
+          </Button>
+        </AlertDialogFooter>
       </Dialog>
     </>
   )

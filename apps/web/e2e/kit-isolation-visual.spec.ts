@@ -488,10 +488,14 @@ async function settledShot(page: Page, url: string, proof: string | RegExp, head
   await page.evaluate(() => document.fonts.ready)
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Tentar novamente' })).toHaveCount(0)
-  const shoot = () =>
+  return still(page, url, () =>
     header
       ? page.locator('.shell-header').screenshot({ animations: 'disabled', caret: 'hide' })
-      : page.screenshot({ fullPage: true, animations: 'disabled', caret: 'hide' })
+      : page.screenshot({ fullPage: true, animations: 'disabled', caret: 'hide' }),
+  )
+}
+
+async function still(page: Page, what: string, shoot: () => Promise<Buffer>) {
   let last = await shoot()
   for (let i = 0; i < 10; i++) {
     await page.waitForTimeout(150)
@@ -499,7 +503,25 @@ async function settledShot(page: Page, url: string, proof: string | RegExp, head
     if (next.equals(last)) return next
     last = next
   }
-  throw new Error(`${url} never stopped changing`)
+  throw new Error(`${what} never stopped changing`)
+}
+
+/** A form dialog of another page, and the question it asks before closing. */
+async function otherDialog(page: Page, origin: string): Promise<Array<[string, Buffer]>> {
+  await page.goto(`${origin}/accounts`)
+  await page.getByRole('button', { name: 'Nova conta' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Nova conta' })
+  await expect(dialog).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  const shoot = () => page.screenshot({ animations: 'disabled', caret: 'hide' })
+  const form = await still(page, 'the dialog', shoot)
+  await dialog.getByRole('textbox').first().fill('Reserva exemplo')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  return [
+    ['dialog', form],
+    ['dialog-question', await still(page, 'the question', shoot)],
+  ]
 }
 
 /** Pixels that differ between two PNGs and the box around them; a change of size counts every pixel. */
@@ -617,6 +639,18 @@ test.describe('beside the earlier build', () => {
               writeFileSync(info.outputPath(`${name}-base.png`), was)
               writeFileSync(info.outputPath(`${name}-current.png`), is)
               different.push(`${path}${header ? ' (header)' : ''}: ${count} pixels (${where})`)
+            }
+          }
+          if (signedIn) {
+            const were = await otherDialog(before, BASE)
+            const are = await otherDialog(after, baseURL!)
+            for (const [index, [name, was]] of were.entries()) {
+              const { count, where } = await differingPixels(after, was, are[index][1])
+              if (count > 0) {
+                writeFileSync(info.outputPath(`${name}-base.png`), was)
+                writeFileSync(info.outputPath(`${name}-current.png`), are[index][1])
+                different.push(`${name} of /accounts: ${count} pixels (${where})`)
+              }
             }
           }
           await before.context().close()
