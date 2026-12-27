@@ -176,3 +176,26 @@ test('opens a bill and walks its answers by keyboard', async ({ page }) => {
   const [label, field] = await boxes(invoice(page).getByText('Saiu da conta'), invoice(page).getByLabel('Saiu da conta'))
   expect(field.y - (label.y + label.height)).toBeCloseTo(6, 0)
 })
+
+test.describe('while the balance is still being read', () => {
+  // A service worker would take the request before `page.route` could hold it.
+  test.use({ serviceWorkers: 'block' })
+
+  test('keeps the bills in place when the balance arrives', async ({ page }) => {
+    await registerViaUi(page)
+    await seedStatement(page)
+    let release = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await page.route(/api\/dashboard\?/, async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.goto('/dashboard')
+    await expect(plan(page)).toBeVisible()
+    await expect(page.locator('.home h1')).toHaveText('Carregando o seu saldo…')
+    const before = (await plan(page).boundingBox())!.y
+    release()
+    await expect(page.locator('.home h1 strong')).toContainText('R$')
+    expect(Math.abs((await plan(page).boundingBox())!.y - before)).toBeLessThan(1)
+  })
+})

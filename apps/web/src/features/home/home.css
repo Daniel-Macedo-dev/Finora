@@ -209,6 +209,8 @@
 
 @media (min-width: 900px) {
   .home-head { padding-block: var(--space-md) var(--space-xl); }
+  /* The figure's line is held before the balance is read: nothing below moves. */
+  .home-head h1:not([data-empty]) { min-height: calc(3.5rem * 1.1); }
   /* The list beside already heads its balances "saldos provisórios". */
   .home-lowest-prov { display: none; }
   .home-cols { display: grid; grid-template-columns: minmax(0, 37.5rem) minmax(0, 1fr); gap: var(--space-xl) 4rem; align-items: start; }
