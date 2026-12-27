@@ -9,20 +9,20 @@
    - from 54rem: name, scale and figures side by side.
    The sign that a row opens keeps the far end of the row in all three. */
 
-/* ---------- width: the chart may run wider than the column ---------- */
+/* ---------- width: the chart takes the whole frame ---------- */
 
-@media (min-width: 1440px) {
-  .app-main:has(> .wishlist-page) {
-    max-width: calc(1600px + var(--page-gutter) * 2);
-  }
+.app-main > .wishlist-page {
+  max-width: none;
+}
 
-  /* The header and everything else on the page keep the shared column. */
-  .app-main:has(> .wishlist-page) > :not(.wishlist-page, dialog),
-  .wishlist-page > :not(.wishlist-board, dialog) {
-    width: 100%;
-    max-width: var(--page-max-width);
-    margin-inline: auto;
-  }
+/* Everything else on the page keeps the reading line. */
+.wishlist-page > :where(:not(.wishlist-board, dialog)) {
+  max-width: var(--page-line);
+}
+
+/* Except the title row over a chart: its actions end on the chart's right edge. */
+.wishlist-page:has(> .wishlist-board) > .page-header {
+  max-width: none;
 }
 
 .wishlist-board {
@@ -286,7 +286,7 @@
   overflow-wrap: anywhere;
 }
 
-/* The link stretches over the whole row: one target, far larger than 44px. */
+/* The link stretches over the whole row: one target, far larger than the minimum. */
 .wl-name::after {
   content: '';
   position: absolute;

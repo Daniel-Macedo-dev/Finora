@@ -333,7 +333,7 @@
   white-space: normal;
 }
 
-/* The offer link is small text with a 44px target drawn around it (::after),
+/* The offer link is small text with a full target drawn around it (::after),
    kept inside the column gap so it never meets the menu button beside it. */
 .price-table .price-col-offer a {
   position: relative;

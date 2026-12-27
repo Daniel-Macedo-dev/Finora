@@ -92,7 +92,8 @@
   padding-block: var(--space-sm);
   color: var(--ink-primary);
   font-size: var(--fs-body-md);
-  line-height: var(--check-box);
+  /* The first line is centred on the drawn box. */
+  line-height: 1.25rem;
   cursor: pointer;
 }
 

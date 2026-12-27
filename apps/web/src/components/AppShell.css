@@ -1,9 +1,10 @@
 /* The frame: paper and ink, quiet, so the page is the screen.
    One sticky header: the wordmark, the four places, then the sync indicator and
    the bell (silent until there is something to say), "Ir para…" and "Anotar
-   gasto". Below 900px the places take a line of their own. The page sits in a
-   centred column under it. No brass in the navigation: the current place is
-   marked in ink.
+   gasto". Below 900px the places take a line of their own. The header, the
+   banners and the page share one centred frame; what is read keeps to a line
+   that starts at the frame's left edge. No brass in the navigation: the current
+   place is marked in ink.
    Every colour, radius and font size is a token from index.css; spacing stays
    on the 4 px grid. */
 
@@ -184,6 +185,13 @@
   max-width: calc(var(--page-max-width) + var(--page-gutter) * 2);
   margin-inline: auto;
   padding: var(--space-md) var(--page-gutter) calc(var(--space-xl) + env(safe-area-inset-bottom));
+}
+
+/* The reading line, from the frame's left edge. The weight of one class: a page
+   may hold itself narrower, and a wide board takes the whole frame. A dialog is
+   not part of the column. */
+.app-main > :where(:not(dialog)) {
+  max-width: var(--page-line);
 }
 
 .app-main .offline-context {

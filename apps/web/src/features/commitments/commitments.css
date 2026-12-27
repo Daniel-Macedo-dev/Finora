@@ -373,7 +373,7 @@
   font-weight: 600;
 }
 
-/* The legacy action is a real button: same name, a 44px target. */
+/* The legacy action is a real button: same name, a full target. */
 .commitment-legacy-action {
   white-space: normal;
   text-align: left;
@@ -634,8 +634,8 @@ details[open] > summary > .upcoming-chevron {
   margin-bottom: var(--space-md);
 }
 
-/* A 24px box inside a 44px target comes from index.css; the label is as tall as
-   the target so the whole line is the hit area. */
+/* The box inside its target comes from index.css; the label is as tall as the
+   target so the whole line is the hit area. */
 .commitment-active-toggle {
   display: flex;
   align-items: center;

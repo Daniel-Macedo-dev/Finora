@@ -54,7 +54,7 @@
   color: var(--ink-secondary);
 }
 
-/* A link or an action of the item keeps its own width and a 44px target. */
+/* A link or an action of the item keeps its own width and a full target. */
 .alert-item > a,
 .alert-item > button {
   display: inline-flex;

@@ -3,21 +3,22 @@
    one. With three or more over, their lane runs across the top. Tokens only
    (index.css); the few sizes of this page alone are declared here. */
 
-/* ---------- width: the band and the lanes run wider than the column ---------- */
+/* ---------- width: the band and the lanes take the whole frame ---------- */
 
 .app-main:has(> .budget-board) {
-  --budget-board-width: 1600px;
   display: flex;
   flex-direction: column;
-  max-width: calc(var(--budget-board-width) + var(--page-gutter) * 2);
   min-height: calc(100dvh - var(--topbar-height));
 }
 
-/* Everything else on the page keeps the shared column. */
-.app-main:has(> .budget-board) > :not(.budget-board, dialog) {
-  width: 100%;
-  max-width: var(--page-max-width);
-  margin-inline: auto;
+.app-main > .budget-board {
+  max-width: none;
+}
+
+/* The title row is as wide as the board, so its actions end on the board's
+   right edge. With no board it keeps the reading line. */
+.app-main:has(> .budget-board) > .page-header {
+  max-width: none;
 }
 
 .budget-board {
@@ -349,16 +350,6 @@
 .budget-actions {
   display: flex;
   margin-left: auto;
-}
-
-/* Quiet at rest: boxed buttons on every tile would outweigh the figures. */
-.budget-actions .btn-ghost {
-  border-color: transparent;
-}
-
-.budget-actions .btn-ghost:hover:not(:disabled),
-.budget-actions .btn-ghost:focus-visible {
-  border-color: var(--control-border);
 }
 
 .budget-tile-body {

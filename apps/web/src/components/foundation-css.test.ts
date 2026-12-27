@@ -198,7 +198,8 @@ describe('design tokens', () => {
     expect(contrast(c('brand-ink'), c('brand-soft'))).toBeGreaterThanOrEqual(4.5)
     expect(contrast(c('brand-ink'), c('bg-surface'))).toBeGreaterThanOrEqual(4.5)
     expect(contrast(c('brand-on'), c('brand'))).toBeGreaterThanOrEqual(4.5)
-    // The graphite call to action and the danger button.
+    // The graphite call to action, and ink on a solid negative fill. The danger
+    // button is `negative` on `negative-soft`, covered with the status pairs above.
     expect(contrast(c('cta-ink'), c('cta-bg'))).toBeGreaterThanOrEqual(4.5)
     expect(contrast(c('cta-ink'), c('cta-bg-hover'))).toBeGreaterThanOrEqual(4.5)
     expect(contrast(c('ink-inverse'), c('negative'))).toBeGreaterThanOrEqual(4.5)
@@ -273,7 +274,7 @@ describe('design tokens', () => {
       '--radius-sm: 6px',
       '--radius-md: 10px',
       '--radius-lg: 14px',
-      '--radius-xl: 18px',
+      '--radius-xl: 14px',
       '--radius-full: 999px',
       '--ease: cubic-bezier(0.22, 1, 0.36, 1)',
       '--ease-settle: cubic-bezier(0.34, 1.32, 0.64, 1)',
@@ -281,9 +282,10 @@ describe('design tokens', () => {
       '--dur-fast: 140ms',
       '--dur-enter: 240ms',
       '--dur-stroke: 420ms',
-      '--control-height: 44px',
-      '--row-height: 44px',
-      '--page-max-width: 1080px',
+      '--control-height: 32px',
+      '--row-height: 40px',
+      '--page-max-width: 1600px',
+      '--page-line: 1080px',
     ]) {
       expect(indexCss, token).toContain(token)
     }
@@ -417,13 +419,15 @@ describe('discipline in the shared CSS', () => {
     expect(indexCss).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration:\s*0\.01ms !important/)
   })
 
-  it('makes controls 44px with one 2px focus ring and 44px targets', () => {
+  it('makes controls 32px with one 2px focus ring and 32px targets', () => {
     expect(indexCss).toMatch(/\.btn\s*\{[^}]*white-space:\s*nowrap[^}]*min-height:\s*var\(--control-height\)/)
     expect(indexCss).toMatch(/\.input,\s*\.select,\s*\.textarea\s*\{[^}]*min-height:\s*var\(--control-height\)/)
     expect(indexCss).toMatch(/:focus-visible\s*\{\s*outline:\s*2px solid var\(--focus-ring\);\s*outline-offset:\s*2px/)
     expect(indexCss).toMatch(/--check-hit:\s*calc\(\(var\(--target-min\) - var\(--check-box\)\) \/ 2\)/)
-    expect(indexCss).toContain('--check-box: 24px')
-    expect(indexCss).toContain('--target-min: 44px')
+    expect(indexCss).toContain('--check-box: 16px')
+    expect(indexCss).toContain('--target-min: 32px')
+    // The radio dot shrinks with the 16px box.
+    expect(indexCss).toContain('radial-gradient(circle at center, var(--brand-on) 0 3px, transparent 3.5px)')
   })
 
   it('keeps cards flat unless they opt in to elevation', () => {
@@ -498,7 +502,7 @@ describe('the refined shared components', () => {
     }
   })
 
-  it('gives the dialog a 44px borderless close button, a scroll lock and a divided footer', () => {
+  it('gives the dialog a target-sized borderless close button, a scroll lock and a divided footer', () => {
     const close = rule(dialogCss, '.dialog-close')
     expect(close).toContain('width: var(--target-min)')
     expect(close).toContain('height: var(--target-min)')
@@ -730,6 +734,232 @@ describe('the refined shared components', () => {
           order.join(' then '),
         ).toEqual({ margin: undefined, padding: undefined, border: undefined, ...expected })
       }
+    })
+  })
+
+  describe('the sizes of the kit', () => {
+    const rules = cssRules('index.css')
+    const element = (html: string) => {
+      const host = document.createElement('div')
+      host.innerHTML = html
+      return host.firstElementChild!
+    }
+    const value = (html: string, property: string) => declaredValue(element(html), property, rules)
+
+    it('pads a button 10px with a 6px gap and 14/20 medium text', () => {
+      const button = rule(indexCss, '\n.btn')
+      expect(button).toContain('padding: 0 0.625rem;')
+      expect(button).toContain('gap: 0.375rem;')
+      expect(button).toContain('font-size: var(--fs-body-md);')
+      expect(button).toContain('line-height: 1.25rem;')
+      expect(button).toContain('font-weight: 500;')
+    })
+
+    it('draws a secondary button with the card hairline', () => {
+      expect(value('<button class="btn btn-secondary"></button>', 'border-color')).toBe('var(--border)')
+    })
+
+    it('gives a ghost button no border, and a subtle fill while its menu is open', () => {
+      const ghost = '<button class="btn btn-ghost"></button>'
+      expect(value(ghost, 'border-color')).toBe('transparent')
+      expect(value(ghost, 'background')).toBe('transparent')
+      expect(value('<button class="btn btn-ghost" data-state="open"></button>', 'background')).toBe('var(--bg-subtle)')
+      expect(indexCss).toMatch(/\.btn-ghost:hover[^{]*\{\s*background:\s*var\(--bg-subtle\)/)
+    })
+
+    it('writes the danger button in the error ink on its soft fill', () => {
+      const danger = '<button class="btn btn-danger"></button>'
+      expect(value(danger, 'color')).toBe('var(--negative)')
+      expect(value(danger, 'background')).toBe('var(--negative-soft)')
+      expect(value(danger, 'border-color')).toBe('transparent')
+    })
+
+    it('pads fields 10px and lets a textarea be 64px', () => {
+      expect(rule(indexCss, '.textarea')).toContain('padding: 0 0.625rem;')
+      // The last one: the first belongs to the rule shared with .input and .select.
+      const textarea = indexCss.slice(indexCss.lastIndexOf('\n.textarea {'))
+      const own = textarea.slice(0, textarea.indexOf('}'))
+      expect(own).toContain('min-height: 4rem;')
+      expect(own).toContain('padding-block: var(--space-sm);')
+    })
+
+    it('leaves 8px under a label and 20px between fields', () => {
+      expect(value('<div class="field"></div>', 'gap')).toBe('var(--space-sm)')
+      expect(value('<div class="form-grid"></div>', 'gap')).toBe('var(--space-20)')
+      expect(value('<div class="form-columns"></div>', 'gap')).toBe('var(--space-20)')
+    })
+
+    it('keeps the field border that carries 3:1', () => {
+      expect(rule(indexCss, '.textarea')).toContain('border: 1px solid var(--control-border);')
+    })
+
+    it('has no control or row literal left in the page sheets', () => {
+      const sheets = files.filter(
+        ([path]) => path.endsWith('.css') && !/features[\\/]transactions[\\/]|components[\\/]Dialog/.test(path),
+      )
+      expect(sheets.length).toBeGreaterThan(20)
+      for (const [path, text] of sheets) {
+        // A figure of 2.75rem is type, and a column of that width is not a control.
+        const body = text
+          .replace(/\/\*[\s\S]*?\*\//g, '')
+          .replace(/(font-size|grid-template-columns):[^;}]*/g, '')
+        expect(body.match(/\b(44px|48px)\b|(?<![\d.])2\.75rem/g), path).toBeNull()
+      }
+    })
+
+    it('gives the fields and the button of the home entry line the control height', () => {
+      const home = readFileSync(join(srcDir, 'features', 'home', 'home.css'), 'utf8')
+      expect(home).not.toMatch(/min-height:\s*3rem/)
+    })
+
+    const sheet = (...path: string[]) =>
+      readFileSync(join(srcDir, ...path), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+
+    it('keeps a table row with a button at the row height', () => {
+      expect(rule(indexCss, 'table.data td:has(.btn)')).toContain('padding-block: var(--space-xs);')
+    })
+
+    it('leaves the legacy row buttons at the control height', () => {
+      expect(rule(sheet('features', 'legacy-conversions', 'legacy-conversions.css'), '.btn.lc-row-action'))
+        .not.toContain('min-height')
+    })
+
+    it('makes the password toggle a whole control', () => {
+      const toggle = rule(sheet('features', 'auth', 'password-input.css'), '.password-toggle')
+      expect(toggle).toContain('width: var(--control-height);')
+      expect(toggle).toContain('height: var(--control-height);')
+      expect(toggle).toContain('background-clip: padding-box;')
+    })
+
+    it('lets the payment note start as tall as any textarea', () => {
+      expect(sheet('features', 'credit-cards', 'credit-cards.css')).not.toMatch(/\.textarea[^{}]*\{[^}]*min-height/)
+    })
+  })
+
+  describe('one frame shared with the header', () => {
+    const shellCss = readFileSync(join(srcDir, 'components', 'AppShell.css'), 'utf8')
+    const WIDE = 'calc(var(--page-max-width) + var(--page-gutter) * 2)'
+    const element = (html: string, selector: string) => {
+      const host = document.createElement('div')
+      host.innerHTML = html
+      return host.querySelector(selector)!
+    }
+    const sheets = (page?: string, media: string[] = []) =>
+      ['index.css', 'components/AppShell.css', ...(page ? [page] : [])].flatMap((path) => cssRules(path, media))
+
+    it('gives the header, the banners and the page one width', () => {
+      expect(rule(shellCss, '.shell-bar')).toContain(`max-width: ${WIDE};`)
+      expect(rule(shellCss, '.app-main')).toContain(`max-width: ${WIDE};`)
+      expect(rule(shellCss, '.update-banner')).toContain(
+        'max(var(--page-gutter), (100% - var(--page-max-width)) / 2)',
+      )
+    })
+
+    it('holds a direct child of the page to the reading line, at the left edge, and leaves a dialog alone', () => {
+      const html = '<main class="app-main"><header class="page-header"></header><dialog class="dialog"></dialog></main>'
+      const rules = sheets()
+      expect(declaredValue(element(html, '.page-header'), 'max-width', rules)).toBe('var(--page-line)')
+      expect(declaredValue(element(html, '.page-header'), 'margin-inline', rules)).toBeUndefined()
+      expect(declaredValue(element(html, 'dialog'), 'max-width', rules)).toBeUndefined()
+    })
+
+    const BUDGETS = 'features/budgets/budgets.css'
+    const CARDS = 'features/credit-cards/cards-list/cards-list.css'
+    const GOALS = 'features/goals/goals.css'
+    const WISHLIST = 'features/wishlist/list/chart.css'
+    const inMain = (content: string) => `<main class="app-main">${content}</main>`
+    const HEADER = '<header class="page-header"></header>'
+    const NOTICE = '<div class="offline-context"></div>'
+    const widthOf = (html: string, selector: string, sheet: string) =>
+      declaredValue(element(html, selector), 'max-width', sheets(sheet))
+
+    it.each([
+      ['the budget board', BUDGETS, 'budget-board'],
+      ['the card list', CARDS, 'cl-board'],
+      ['the goal wall', GOALS, 'goal-wall'],
+    ])('spans %s and its header over the whole frame', (_name, sheet, board) => {
+      const html = inMain(`${HEADER}<div class="${board}"></div>`)
+      expect(widthOf(html, `.${board}`, sheet)).toBe('none')
+      // The same width as the board, so the actions end on its right edge.
+      expect(widthOf(html, '.page-header', sheet)).toBe('none')
+      expect(declaredValue(element(html, '.page-header'), 'margin-inline', sheets(sheet))).toBeUndefined()
+    })
+
+    it('spans the wishlist chart and its header over the whole frame', () => {
+      const html = inMain(`<div class="wishlist-page">${HEADER}<div class="wishlist-board"></div></div>`)
+      expect(widthOf(html, '.wishlist-page', WISHLIST)).toBe('none')
+      expect(widthOf(html, '.page-header', WISHLIST)).toBe('none')
+    })
+
+    it('keeps one card alone, its header and the offline notice on the reading line', () => {
+      const html = inMain(`${NOTICE}${HEADER}<div class="cl-board" data-narrow></div>`)
+      for (const selector of ['.cl-board', '.page-header', '.offline-context']) {
+        expect(widthOf(html, selector, CARDS), selector).toBe('var(--page-line)')
+      }
+    })
+
+    it('keeps the header on the line while a page has no wide board', () => {
+      const empty = '<div class="state-empty"></div>'
+      expect(widthOf(inMain(`${HEADER}${empty}`), '.page-header', BUDGETS)).toBe('var(--page-line)')
+      expect(widthOf(inMain(`${HEADER}${empty}`), '.page-header', CARDS)).toBe('var(--page-line)')
+      expect(
+        widthOf(inMain(`<div class="wishlist-page">${HEADER}${empty}</div>`), '.page-header', WISHLIST),
+      ).toBe('var(--page-line)')
+    })
+
+    // These two pages were widened whole before, so the notice sat on the
+    // board's edges. Budgets and the wishlist held theirs to the column.
+    it.each([
+      ['the card list', CARDS, 'cl-board'],
+      ['the goal wall', GOALS, 'goal-wall'],
+    ])('spans the offline notice above %s too', (_name, sheet, board) => {
+      expect(widthOf(inMain(`${NOTICE}${HEADER}<div class="${board}"></div>`), '.offline-context', sheet)).toBe('none')
+    })
+
+    it('leaves the notes above the budget board on the line', () => {
+      const html = inMain(`${NOTICE}${HEADER}<p class="note"></p><div class="budget-board"></div>`)
+      expect(widthOf(html, '.offline-context', BUDGETS)).toBe('var(--page-line)')
+      expect(widthOf(html, '.note', BUDGETS)).toBe('var(--page-line)')
+    })
+
+    it('keeps the rest of the wishlist page on the line', () => {
+      const html = '<main class="app-main"><div class="wishlist-page"><div class="wl-toolbar"></div><div class="wishlist-board"></div></div></main>'
+      const rules = sheets('features/wishlist/list/chart.css')
+      expect(declaredValue(element(html, '.wl-toolbar'), 'max-width', rules)).toBe('var(--page-line)')
+      expect(declaredValue(element(html, '.wishlist-board'), 'max-width', rules)).toBeUndefined()
+    })
+
+    it.each([
+      ['the home', 'features/home/home.css', 'home', 'var(--page-line)'],
+      ['the profile', 'features/profile/profile.css', 'profile-page', '46rem'],
+    ])('starts %s at the left edge, never centred', (_name, sheet, page, width) => {
+      const node = element(`<main class="app-main"><div class="${page}"></div></main>`, `.${page}`)
+      const rules = sheets(sheet)
+      expect(declaredValue(node, 'max-width', rules)).toBe(width)
+      expect(declaredValue(node, 'margin-inline', rules)).toBeUndefined()
+    })
+
+    it('lets no page sheet widen the page itself', () => {
+      for (const [path] of files.filter(([p]) => p.endsWith('.css') && /^features[\\/]/.test(p))) {
+        const widening = cssRules(path.replace(/\\/g, '/'), ['(min-width: 1440px)', '(min-width: 900px)']).filter(
+          (r) =>
+            r.selectors.some((selector) => /^\.app-main(:has\([^)]*(\([^)]*\))?\))?$/.test(selector)) &&
+            r.declarations.some(([name]) => name === 'max-width'),
+        )
+        expect(widening, path).toEqual([])
+      }
+    })
+
+    it.each([
+      ['legacy conversions', 'features/legacy-conversions/legacy-conversions.css', 'lc-bar', []],
+      ['statement import', 'features/statement-imports/statement-imports.css', 'si-bar', ['(min-width: 640px)']],
+    ])('holds the foot bar of %s to the left edge and the line of its page', (_name, sheet, bar, media) => {
+      const node = element(`<div class="${bar}"><div class="${bar}-inner"></div></div>`, `.${bar}-inner`)
+      const rules = sheets(sheet, media)
+      expect(declaredValue(node, 'max-width', rules)).toBe('calc(var(--page-line) + var(--page-gutter) * 2)')
+      expect(declaredValue(node, 'margin-inline', rules)).toBe(
+        'max(0px, (100% - var(--page-max-width)) / 2 - var(--page-gutter)) auto',
+      )
     })
   })
 

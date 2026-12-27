@@ -92,7 +92,7 @@
   color: var(--positive);
 }
 
-/* In-page navigation: plain links, each a 44px target. One row that scrolls
+/* In-page navigation: plain links, each a full target. One row that scrolls
    sideways when the links do not fit (a phone); the padding leaves room for the
    focus ring, which an overflow container would otherwise clip. */
 .wishlist-sections {

@@ -769,7 +769,7 @@
   }
 }
 
-/* The checkbox is 44px tall, so the row that carries its label is too. */
+/* The checkbox is a full target tall, so the row that carries its label is too. */
 .settings-notifications .notification-check {
   gap: var(--space-sm);
   min-height: var(--target-min);
@@ -862,7 +862,7 @@
 .offline-facts dd {
   display: flex;
   align-items: center;
-  min-height: 2.75rem;
+  min-height: var(--row-height);
   margin: 0;
   padding-block: var(--space-sm);
   border-bottom: 1px solid var(--border);
@@ -1021,7 +1021,7 @@
   text-align: center;
 }
 
-/* The checkbox is a 44px target; the row that holds its label matches it. */
+/* The checkbox is a full target; the row that holds its label matches it. */
 .offline-autosync {
   display: flex;
   align-items: center;

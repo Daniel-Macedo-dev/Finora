@@ -49,7 +49,7 @@
   background: var(--bg-subtle);
 }
 
-/* The 44px target is the label, the 24px box is inside it (index.css). The
+/* The target is the label, the drawn box is inside it (index.css). The
    `.field > .si-check` twin outranks the shared `.field > label` rule. */
 .si-check,
 .field > .si-check {
@@ -1095,7 +1095,7 @@
   white-space: nowrap;
 }
 
-/* The button is the 44px target; the badge inside is only how it looks. */
+/* The button is the target; the badge inside is only how it looks. */
 .si-badge-button {
   display: inline-flex;
   align-items: center;
@@ -1511,10 +1511,11 @@ td > .si-refusal:last-child {
     background: var(--bg-surface);
   }
 
+  /* The page's own line, from the left edge of the frame. */
   .si-bar-inner {
-    max-width: calc(var(--page-max-width) + var(--page-gutter) * 2);
+    max-width: calc(var(--page-line) + var(--page-gutter) * 2);
     min-height: 4rem;
-    margin-inline: auto;
+    margin-inline: max(0px, (100% - var(--page-max-width)) / 2 - var(--page-gutter)) auto;
     padding: var(--space-sm) var(--page-gutter);
   }
 
@@ -1570,8 +1571,8 @@ td > .si-refusal:last-child {
     overflow: hidden;
   }
 
-  /* The shared row rule sets height: 48px; a grid row that holds several lines
-     has to size to its content (min-height still applies). */
+  /* The shared row rule sets height: --row-height; a grid row that holds several
+     lines has to size to its content (min-height still applies). */
   .si-ledger table.data.reflow tbody tr {
     height: auto;
     padding: var(--space-md);
@@ -1593,7 +1594,7 @@ td > .si-refusal:last-child {
   }
 
   /* Search, the joined include/exclude control and the rules button each take
-     a full line, so none of them is cramped and each is a 48px target. */
+     a full line, so none of them is cramped and each is a full target. */
   .si-search,
   .si-bulk,
   .si-tools > .btn {

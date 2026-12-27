@@ -227,8 +227,9 @@ table.data.lc-table .money {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-xs) var(--space-md);
-  max-width: calc(var(--page-max-width) + var(--page-gutter) * 2);
-  margin-inline: auto;
+  /* The page's own line, from the left edge of the frame. */
+  max-width: calc(var(--page-line) + var(--page-gutter) * 2);
+  margin-inline: max(0px, (100% - var(--page-max-width)) / 2 - var(--page-gutter)) auto;
   padding: var(--space-sm) var(--page-gutter) calc(var(--space-sm) + env(safe-area-inset-bottom));
 }
 
@@ -372,23 +373,14 @@ table.data.lc-inventory tr[data-closed] td.lc-description {
   gap: var(--space-sm);
 }
 
-/* The row buttons are quiet: a small outline, in the brand's ink, with the touch
-   target extended past the visible box. The row's description, amount and state
-   read first. */
+/* The row buttons are quiet: a small outline, in the brand's ink. The row's
+   description, amount and state read first. */
 .btn.lc-row-action {
-  position: relative;
-  min-height: calc(var(--target-min) - var(--space-sm));
   padding-inline: var(--space-md);
   border-color: var(--border);
   background: transparent;
   color: var(--brand-ink);
   font-size: var(--fs-label);
-}
-
-.btn.lc-row-action::after {
-  content: '';
-  position: absolute;
-  inset: calc(var(--space-xs) * -1) 0;
 }
 
 .btn.lc-row-action:hover:not(:disabled) {
