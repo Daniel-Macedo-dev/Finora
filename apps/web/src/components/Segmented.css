@@ -2,8 +2,9 @@
    high contrast only: fills are flattened in that mode, so the chosen option
    takes the system's selection colours. It opts out of the adjustment to keep
    them behind its label, which also keeps the app's focus colour: that is
-   swapped for a system one. `!important` because the kit's utilities sit in a
-   layer above this sheet. */
+   swapped for a system one. Opting out also keeps the ring the kit draws
+   inside the edge, in the app's colour, so it is cleared here. `!important`
+   because the kit's utilities sit in a layer above this sheet. */
 @media (forced-colors: active) {
   .kit-segmented > .kit-segmented-option[aria-pressed='true'] {
     --focus-ring: CanvasText;
@@ -11,6 +12,7 @@
     border-color: Highlight !important;
     background: Highlight !important;
     color: HighlightText !important;
+    box-shadow: none !important;
   }
 
   .kit-segmented > .kit-segmented-option[aria-pressed='true'] .kit-segmented-dot {

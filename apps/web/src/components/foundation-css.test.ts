@@ -579,7 +579,9 @@ describe('the refined shared components', () => {
     const segmentedCss = readFileSync(join(srcDir, 'components', 'Segmented.css'), 'utf8')
 
     it('takes the chosen option look from the kit: no coloured bottom border, brass or rule of its own', () => {
-      expect(segmentedCss).not.toMatch(/border-bottom|inset|--brand|box-shadow|transition/)
+      // Clearing a shadow is the one thing said about it: the kit's ring, in high contrast.
+      const cleared = /box-shadow:\s*none(\s*!important)?\s*;/g
+      expect(segmentedCss.replace(cleared, '')).not.toMatch(/border-bottom|inset|--brand|box-shadow|transition/)
     })
 
     it('keeps the shared focus ring: nothing removes or replaces the outline', () => {
