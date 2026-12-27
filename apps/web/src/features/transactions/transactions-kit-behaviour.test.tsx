@@ -556,7 +556,7 @@ describe('o menu da linha e o cabeçalho fixo do app', () => {
     return Number(new RegExp(`(?:^|\\n)${escaped} \\{[^}]*?z-index:\\s*(\\d+)`).exec(css)![1])
   }
 
-  it('o menu passa por baixo do cabeçalho, na mesma camada do menu do app', async () => {
+  it('o menu passa por baixo do cabeçalho e some enquanto o botão está fora da vista', async () => {
     const user = userEvent.setup()
     renderPage([transaction(1, 'Padaria')])
     await user.click(await menuButton('Padaria'))
@@ -566,7 +566,10 @@ describe('o menu da linha e o cabeçalho fixo do app', () => {
     const layer = Number(/(?:^|\s)z-(\d+)(?:\s|$)/.exec(positioner.className)![1])
 
     expect(layer).toBeLessThan(layerOf('AppShell.css', '.shell-header'))
-    expect(layer).toBe(layerOf('ActionMenu.css', '.action-menu'))
+    // With no layout every box is empty, which the library reads as a button
+    // that left the view: the mark is set, and the class hides what carries it.
+    await waitFor(() => expect(positioner).toHaveAttribute('data-anchor-hidden'))
+    expect(positioner).toHaveClass('data-anchor-hidden:opacity-0', 'data-anchor-hidden:pointer-events-none')
   })
 
   it('o menu não fica preso à largura do botão: segue o rótulo, a partir de 128 px', async () => {
@@ -634,5 +637,15 @@ describe('o alcance das peças novas', () => {
 
     await user.click(screen.getByRole('button', { name: 'Nova transação' }))
     expect((await screen.findByRole('dialog')).closest('[data-kit]')).not.toBeNull()
+  })
+
+  it('pergunta antes de excluir no quadro estreito das confirmações', async () => {
+    const user = userEvent.setup()
+    renderPage([transaction(1, 'Padaria')])
+    await user.click(await menuButton('Padaria'))
+    await user.click(item('Excluir'))
+
+    // The kit's 384px, as the shared confirmation has; a form's frame is wider.
+    expect(await screen.findByRole('dialog', { name: 'Excluir transação' })).toHaveClass('sm:max-w-sm')
   })
 })

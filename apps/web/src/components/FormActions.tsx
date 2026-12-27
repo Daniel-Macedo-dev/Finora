@@ -1,3 +1,4 @@
+import { cn } from 'cn'
 import { UnconfirmedSaveError } from '../lib/api'
 import { DialogCancelButton } from './Dialog'
 import { useFooterBusy } from './dialogBusy'
@@ -12,8 +13,6 @@ interface FormActionsProps {
   submitLabel: string
   busyLabel?: string
   onCancel: () => void
-  /** Draws the footer with the interface kit's parts, in a kit dialog. */
-  kit?: boolean
 }
 
 /** A row of its own in a footer: the save may be left behind without its answer. */
@@ -32,29 +31,22 @@ export default function FormActions({
   submitLabel,
   busyLabel = 'Salvando…',
   onCancel,
-  kit,
 }: FormActionsProps) {
   const { held, unconfirmed } = useFooterBusy(busy)
-  if (kit) {
-    return (
-      // The note takes a row of its own, so the row may wrap.
-      <DialogFooter className="sm:flex-wrap">
-        {unconfirmed && <UnconfirmedNote />}
-        <DialogCancelButton onCancel={onCancel} disabled={held} />
-        {/* Grows only when large text wraps the label. */}
-        <Button type="submit" className="h-auto min-h-8 py-1 whitespace-normal" disabled={busy || submitDisabled}>
-          {busy ? busyLabel : submitLabel}
-        </Button>
-      </DialogFooter>
-    )
-  }
   return (
-    <div className="form-footer">
+    // `form-footer` for the page sheets that lay a footer out; it also lets the
+    // note take a row of its own.
+    <DialogFooter data-kit="" className="form-footer">
       {unconfirmed && <UnconfirmedNote />}
       <DialogCancelButton onCancel={onCancel} disabled={held} />
-      <button type="submit" className="btn btn-primary" disabled={busy || submitDisabled}>
+      {/* Grows only when large text wraps the label. */}
+      <Button
+        type="submit"
+        className={cn('btn btn-primary', 'h-auto min-h-8 py-1 whitespace-normal')}
+        disabled={busy || submitDisabled}
+      >
         {busy ? busyLabel : submitLabel}
-      </button>
-    </div>
+      </Button>
+    </DialogFooter>
   )
 }

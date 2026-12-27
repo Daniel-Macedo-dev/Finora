@@ -413,7 +413,6 @@ export default function TransactionForm({
       )}
 
       <FormActions
-        kit
         busy={busy}
         submitLabel={initial ? 'Salvar alterações' : 'Adicionar transação'}
         onCancel={onCancel}

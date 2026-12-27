@@ -155,12 +155,12 @@ describe('large text in the recurring commitments and the row menu', () => {
   })
 
   it('never lets the row menu minimum beat the screen width', () => {
-    const menu = readRules('components/ActionMenu.css')
-    const minimums = declarationsFor(menu, '.action-menu').flatMap((body) =>
-      [...body.matchAll(/(?:^|[;\s])min-width:\s*([^;]+)/g)].map((match) => match[1].trim()),
-    )
-    // The last declaration is the one that counts.
-    expect(minimums.at(-1)).toMatch(/^min\([\d.]+rem, calc\(100vw - /)
+    // The only floor is the kit's 8rem: at twice the text size it is 256px,
+    // under the width of a phone. Nothing here may raise it.
+    const source = (path: string) => readFileSync(join(srcDir, path), 'utf8')
+    expect(source('components/ui/dropdown-menu.tsx')).toMatch(/"cn-menu-target [^"]*\bmin-w-32\b/)
+    expect(source('components/ActionMenu.tsx')).not.toMatch(/\bmin-w-/)
+    expect(source('components/ActionMenu.css')).not.toMatch(/min-width/)
   })
 })
 
@@ -346,7 +346,7 @@ describe('large text on the transactions page', () => {
   it.each(['components/FormActions.tsx', 'components/Dialog.tsx'])(
     'lets the label of the kit footer button of %s wrap',
     (path) => {
-      expect(readFileSync(join(srcDir, path), 'utf8')).toMatch(/className="h-auto min-h-8 py-1 whitespace-normal"/)
+      expect(readFileSync(join(srcDir, path), 'utf8')).toMatch(/'h-auto min-h-8 py-1 whitespace-normal'/)
     },
   )
 

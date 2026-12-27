@@ -26,26 +26,37 @@ function DropdownMenuContent({
   side = "bottom",
   sideOffset = 4,
   collisionPadding,
-  sticky,
+  container,
+  positionMethod,
+  anchorHidden,
   className,
   children,
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<
     MenuPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset" | "collisionPadding" | "sticky"
-  >) {
+    "align" | "alignOffset" | "side" | "sideOffset" | "collisionPadding" | "positionMethod"
+  > &
+  /** Where the menu is portalled: a modal <dialog> must hold its own popups. */
+  Pick<MenuPrimitive.Portal.Props, "container"> & {
+    /** The button is out of view in a way the library does not see. */
+    anchorHidden?: boolean
+  }) {
+  // The portal's own box would be one more item of a flex container, gap and all.
   return (
-    <MenuPrimitive.Portal>
+    <MenuPrimitive.Portal container={container} className="contents">
       <MenuPrimitive.Positioner
-        // Under the app's fixed header (50) and over the phone tab bar (40).
-        className="isolate z-45 outline-none"
+        // Under the app's fixed header (50) and over the phone tab bar (40). With
+        // its button out of view it is not seen, but keeps the focus and the keys.
+        className="isolate z-45 outline-none data-anchor-hidden:pointer-events-none data-anchor-hidden:opacity-0"
         align={align}
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
-        sticky={sticky}
+        positionMethod={positionMethod}
+        // Only ever added: the library's own mark is left as it is.
+        {...(anchorHidden ? { "data-anchor-hidden": "" } : undefined)}
       >
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
@@ -87,6 +98,9 @@ function DropdownMenuLabel({
   )
 }
 
+const itemClass =
+  "group/dropdown-menu-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm select-none focus:bg-accent focus:text-accent-foreground focus-visible:-outline-offset-2 not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive-soft data-[variant=destructive]:focus:text-destructive data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-destructive"
+
 function DropdownMenuItem({
   className,
   inset,
@@ -101,10 +115,27 @@ function DropdownMenuItem({
       data-slot="dropdown-menu-item"
       data-inset={inset}
       data-variant={variant}
-      className={cn(
-        "group/dropdown-menu-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm select-none focus:bg-accent focus:text-accent-foreground focus-visible:-outline-offset-2 not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive-soft data-[variant=destructive]:focus:text-destructive data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-destructive",
-        className
-      )}
+      className={cn(itemClass, className)}
+      {...props}
+    />
+  )
+}
+
+/* An item that is off. The primitive's own stay reachable by the keys while
+   disabled; this one is not one of them, so arrows and typing pass over it. */
+function DropdownMenuUnavailableItem({
+  className,
+  variant = "default",
+  ...props
+}: React.ComponentProps<"div"> & { variant?: "default" | "destructive" }) {
+  return (
+    <div
+      role="menuitem"
+      aria-disabled="true"
+      data-disabled=""
+      data-slot="dropdown-menu-item"
+      data-variant={variant}
+      className={cn(itemClass, className)}
       {...props}
     />
   )
@@ -272,6 +303,7 @@ export {
   DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuItem,
+  DropdownMenuUnavailableItem,
   DropdownMenuCheckboxItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,

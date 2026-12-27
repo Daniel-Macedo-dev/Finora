@@ -667,7 +667,8 @@ table.data.cc-table td[data-actions] {
 }
 
 /* The sentence, a server refusal and the buttons are held at the bottom of the
-   dialog, edge to edge over its body padding, under one hairline. */
+   dialog, edge to edge over its body padding. The footer of the buttons draws
+   the rule. */
 .cc-form-foot {
   position: sticky;
   bottom: 0;
@@ -676,14 +677,11 @@ table.data.cc-table td[data-actions] {
   gap: var(--space-3);
   margin: var(--space-md) calc(-1 * var(--space-md)) calc(-1 * var(--space-md));
   padding: var(--space-3) var(--space-md) var(--space-md);
-  border-top: 1px solid var(--border);
   background: var(--bg-surface);
 }
 
 .cc-form .cc-form-foot .form-footer {
   margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
 }
 
 /* A field reached by Tab in an overflowing dialog scrolls clear of the held

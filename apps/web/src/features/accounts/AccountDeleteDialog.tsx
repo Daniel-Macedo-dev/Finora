@@ -30,7 +30,7 @@ export default function AccountDeleteDialog({
   onCancel,
 }: AccountDeleteDialogProps) {
   return (
-    <Dialog open={account !== null} title="Excluir conta" onClose={onCancel}>
+    <Dialog open={account !== null} title="Excluir conta" onClose={onCancel} narrow>
       <p className="account-confirm-message">
         Excluir a conta &ldquo;{account?.name}&rdquo;? Esta ação não pode ser desfeita. Se a conta já
         tem lançamentos, arquive-a em vez de excluir.

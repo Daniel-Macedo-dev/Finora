@@ -425,7 +425,7 @@ export default function CommitmentsPage() {
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
-      <Dialog open={deleting !== null} title="Excluir recorrente" onClose={deletion.close}>
+      <Dialog open={deleting !== null} title="Excluir recorrente" onClose={deletion.close} narrow>
         <div className="commitment-sheet">
         <p className="commitment-delete-note">
           {`Excluir "${deleting?.description}"? Recorrentes com histórico executado devem ser pausados ou encerrados.`}

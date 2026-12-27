@@ -488,7 +488,7 @@ export default function GoalsPage() {
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
-      <Dialog open={deleting !== null} title="Excluir meta" onClose={deletion.close}>
+      <Dialog open={deleting !== null} title="Excluir meta" onClose={deletion.close} narrow>
         <p className="goal-dialog goal-dialog-text">
           {`Excluir a meta "${deleting?.name}"? O histórico de progresso será perdido.`}
         </p>

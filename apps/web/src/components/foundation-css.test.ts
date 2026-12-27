@@ -3,9 +3,12 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { render } from '@testing-library/react'
+import { createElement } from 'react'
 import { describe, expect, it } from 'vitest'
 import { contrast } from '../test/color'
 import { cssRules, declaredValue, splitTopLevel } from './cascadeForTests'
+import Dialog from './Dialog'
 
 // Vitest hands back an empty string for `.css?raw`, so the sources are read from disk.
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -456,9 +459,8 @@ describe('discipline in the shared CSS', () => {
     expect(dialog).toMatch(/overflow-y:\s*auto/)
     expect(dialog).toMatch(/overscroll-behavior:\s*contain/)
     expect(dialog).toMatch(/max-height:\s*calc\(100dvh/)
-    // A bottom sheet below 640px, flush with the screen edge and rounded on top.
-    expect(dialog).toMatch(/@media \(max-width: 639\.98px\)[\s\S]*margin:\s*auto 0 0/)
-    expect(dialog).toMatch(/border-radius:\s*var\(--radius-xl\) var\(--radius-xl\) 0 0/)
+    // The kit's frame is centred at every width.
+    expect(dialog).toMatch(/\.dialog \{[^}]*margin:\s*auto;/)
   })
 })
 
@@ -503,13 +505,27 @@ describe('the refined shared components', () => {
   })
 
   it('gives the dialog a target-sized borderless close button, a scroll lock and a divided footer', () => {
-    const close = rule(dialogCss, '.dialog-close')
-    expect(close).toContain('width: var(--target-min)')
-    expect(close).toContain('height: var(--target-min)')
-    expect(close).toContain('border: 0')
-    expect(dialogCss).toMatch(/\.dialog-close:hover\s*\{[^}]*background:\s*var\(--surface-subtle\)/)
+    // The kit's 32px ghost icon button: as large as the app's least target.
+    const source = readFileSync(join(srcDir, 'components', 'Dialog.tsx'), 'utf8')
+    expect(source).toMatch(/variant="ghost"\s+size="icon"\s+className="absolute top-2 right-2"/)
+    expect(indexCss).toMatch(/--target-min:\s*32px/)
     expect(rule(dialogCss, 'body:has(dialog.dialog[open])')).toContain('overflow: hidden')
     expect(rule(dialogCss, '.dialog .form-footer')).toContain('border-top: 1px solid var(--border)')
+  })
+
+  // A question is narrow: a long name with no spaces has to break, not push the
+  // dialog sideways. The paragraphs inherit it from the body.
+  it('lets a long word wrap in the body of a narrow dialog, and only there', () => {
+    const bodyOf = (frame: { narrow?: boolean; wide?: boolean }) => {
+      const props = { open: true, title: 'Excluir', onClose: () => {}, children: 'Excluir?', ...frame }
+      const view = render(createElement(Dialog, props))
+      const body = view.container.querySelector('.dialog-body')!
+      view.unmount()
+      return body
+    }
+    expect(bodyOf({ narrow: true })).toHaveClass('wrap-break-word')
+    expect(bodyOf({ wide: true })).not.toHaveClass('wrap-break-word')
+    expect(bodyOf({})).not.toHaveClass('wrap-break-word')
   })
 
   it('focuses an invalid field with one border and one soft halo, not two outlines', () => {
@@ -710,6 +726,26 @@ describe('the refined shared components', () => {
           order.join(' then '),
         ).toEqual({ margin: undefined, padding: undefined, border: undefined, ...expected })
       }
+    })
+
+    // The legacy conversion wizards name their footer themselves.
+    it('divides and pads the legacy conversion footer in both stylesheet orders, under its own margin', () => {
+      const host = document.createElement('div')
+      host.innerHTML = '<dialog class="dialog" open><div class="dialog-body"><div class="lc-wizard-footer"></div></div></dialog>'
+      const footer = host.querySelector('.lc-wizard-footer')!
+      const sheet = 'features/legacy-conversions/legacy-conversions.css'
+      const rulesOf = (order: string[]) => ['index.css', ...order].flatMap((path) => cssRules(path))
+      const appOrder = ['components/Dialog.css', sheet]
+      for (const order of [appOrder, [sheet, 'components/Dialog.css']]) {
+        const rules = rulesOf(order)
+        expect(
+          { padding: declaredValue(footer, 'padding-top', rules), border: declaredValue(footer, 'border-top', rules) },
+          order.join(' then '),
+        ).toEqual({ padding: 'var(--space-md)', border: DIVIDER })
+      }
+      // The page's 24px and the shared 16px weigh the same, so the later sheet
+      // wins: the page's comes with its lazy chunk, after Dialog.css.
+      expect(declaredValue(footer, 'margin-top', rulesOf(appOrder))).toBe('var(--space-lg)')
     })
   })
 
