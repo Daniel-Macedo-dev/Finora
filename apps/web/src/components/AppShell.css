@@ -131,7 +131,8 @@
 }
 
 .shell-list {
-  flex: 1;
+  /* Sized by its places: where both do not fit, "Mais telas" moves down. */
+  flex: 1 1 auto;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
