@@ -114,6 +114,12 @@
   }
 }
 
+/* The import preview's headings scroll away with their rows: pinned, they would
+   stop below the dialog's padding, with cut rows showing above them. */
+.fx-import table.data th {
+  position: static;
+}
+
 /* The empty ledger and the load error use the whole page. */
 .fx-columns:not(.fx-columns-split) > .fx-list:not(:has(table)) {
   max-width: none;
