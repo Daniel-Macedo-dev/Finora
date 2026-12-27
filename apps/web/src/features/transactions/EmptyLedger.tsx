@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { BilheteDeLivroCaixa } from '../../components/signature'
+import { Button } from '../../components/ui/button'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia } from '../../components/ui/empty'
 
 const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'UTC' })
 
@@ -26,21 +28,26 @@ interface EmptyLedgerProps {
 export default function EmptyLedger({ month, onCreate }: EmptyLedgerProps) {
   const word = monthWord(month)
   return (
-    <div className="ledger-empty" role="status" data-moment="">
-      <div className="ledger-empty-frame">
-        <BilheteDeLivroCaixa />
-        <h2 className="ledger-empty-title">Nenhuma movimentação em {word}</h2>
-        <p className="ledger-empty-body">
+    <Empty className="ledger-empty" role="status" data-moment="">
+      <EmptyHeader>
+        <EmptyMedia>
+          <BilheteDeLivroCaixa />
+        </EmptyMedia>
+        <h2 className="text-sm font-medium tracking-tight">Nenhuma movimentação em {word}</h2>
+        <EmptyDescription>
           Assim que você lançar o primeiro gasto ou ganho, seu resumo do mês ganha forma aqui.
-        </p>
-        <button type="button" className="btn btn-primary ledger-empty-cta" onClick={onCreate}>
-          <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        {/* Grows only when large text wraps the label: 32px otherwise. */}
+        <Button className="ledger-empty-cta h-auto min-h-8 py-1 whitespace-normal" onClick={onCreate}>
+          <Plus strokeWidth={1.75} aria-hidden="true" />
           Começar {word}
-        </button>
+        </Button>
         <Link to="/statement-imports" className="ledger-empty-link">
           Ou importar extrato
         </Link>
-      </div>
-    </div>
+      </EmptyContent>
+    </Empty>
   )
 }

@@ -72,14 +72,11 @@ describe('contrato da folha de estilo de transações', () => {
     expect(offenders.map((rule) => rule.selector)).toEqual([])
   })
 
-  it('o botão do menu da linha tem 44 px no telefone e só encolhe para 36 px com o ponteiro, a partir de 900 px', () => {
-    const button = rules.filter((rule) => /\.btn\.tx-menu-button$/.test(rule.selector))
-    const phone = button.find((rule) => rule.media === null)
-    expect(phone?.body).toMatch(/width\s*:\s*var\(--target-min\)/)
-    expect(phone?.body).toMatch(/height\s*:\s*var\(--target-min\)/)
-    const smaller = button.filter((rule) => rule.media !== null && /\b3[0-9]px/.test(rule.body))
-    expect(smaller.length).toBeGreaterThan(0)
-    for (const rule of smaller) expect(rule.media).toBe('@media (min-width: 900px)')
+  it('o botão do menu da linha é o de ícone de 24 px do kit, e a folha não lhe dá outro tamanho', () => {
+    const rowMenu = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'RowMenu.tsx'), 'utf8')
+    expect(rowMenu).toMatch(/buttonVariants\(\{ variant: 'ghost', size: 'icon-xs' \}\)/)
+    const button = rules.filter((rule) => rule.selector.includes('.tx-menu-button'))
+    for (const rule of button) expect(rule.body).not.toMatch(/(^|[\s;-])(width|height)\s*:/)
   })
 
   it('o atalho de crédito legado é um alvo de 44 px em qualquer largura', () => {
@@ -120,7 +117,7 @@ describe('contrato da folha de estilo de transações', () => {
     for (const rule of grids) {
       // The amount is never given a flexible track that can squeeze it to nothing.
       expect(rule.body).toMatch(/\bauto\b|minmax\(7\.5rem, auto\)/)
-      expect(rule.body).toMatch(/var\(--target-min\)|36px/)
+      expect(rule.body).toMatch(/var\(--target-min\)|var\(--space-5\)/)
     }
   })
 
@@ -163,10 +160,10 @@ describe('contrato da folha de estilo de transações', () => {
   })
 })
 
-describe('contrato da janela do aplicativo (a partir de 900 px)', () => {
+describe('contrato da janela do aplicativo (a partir de 768 px)', () => {
   const windowRule = (selector: string) =>
     rules
-      .filter((rule) => rule.media === '@media (min-width: 900px)' && rule.selector === selector)
+      .filter((rule) => rule.media === '@media (min-width: 768px)' && rule.selector === selector)
       .map((rule) => rule.body)
       .join('\n')
 
@@ -212,7 +209,7 @@ describe('contrato da janela do aplicativo (a partir de 900 px)', () => {
   it('o menu da linha vem depois do valor, numa faixa de largura fixa', () => {
     const row = windowRule('.tx-row')
     expect(row).toMatch(/grid-template-areas\s*:\s*'dot main cat pay amount menu'/)
-    expect(row).toMatch(/minmax\(8\.5rem, auto\) 36px/)
+    expect(row).toMatch(/minmax\(8\.5rem, auto\) var\(--space-5\)/)
   })
 
   it('a conta quebra em linhas sem ser cortada, e a forma de pagamento não quebra', () => {
