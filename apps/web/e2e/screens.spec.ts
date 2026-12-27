@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { STATES, type ScreenState } from './screen-states.ts'
 import {
   beforeBuild,
@@ -37,8 +37,10 @@ if (process.env.VISUAL_QA) {
         test(`${state.page} ${state.state} ${viewport} ${scheme}`, async ({ browser }, info) => {
           const unknown = new Set<string>()
           const errors: string[] = []
+          // Every page opened here, for this build and the earlier one.
+          const contexts: BrowserContext[] = []
           try {
-            const { page, png } = await capture(browser, state, size, scheme, BUILD, unknown, errors)
+            const { page, png } = await capture(browser, state, size, scheme, BUILD, contexts, unknown, errors)
             mkdirSync(join(OUTPUT, 'after'), { recursive: true })
             writeFileSync(join(OUTPUT, 'after', `${name}.png`), png)
             const found: Findings = { image: `../after/${name}.png`, ...(await measure(page)) }
@@ -53,8 +55,7 @@ if (process.env.VISUAL_QA) {
                 const theirs: string[] = []
                 const known = unknown.size
                 try {
-                  const old = await capture(browser, state, size, scheme, before.folder, unknown, theirs)
-                  await old.page.context().close()
+                  const old = await capture(browser, state, size, scheme, before.folder, contexts, unknown, theirs)
                   if (theirs.length === 0 && unknown.size === known) {
                     mkdirSync(folder, { recursive: true })
                     // Renamed into place: an interrupted run leaves no half picture to reuse.
@@ -78,6 +79,7 @@ if (process.env.VISUAL_QA) {
             }
             await info.attach('screen', { body: JSON.stringify(found), contentType: 'application/json' })
           } finally {
+            await Promise.all(contexts.map((context) => context.close()))
             // Said even when a step failed first: it is usually why it failed.
             // Named in the first line, which is what the report keeps.
             expect.soft([...unknown], `API calls without made-up data: ${[...unknown].join(', ')}`).toEqual([])
@@ -96,11 +98,13 @@ async function capture(
   size: Size,
   scheme: Scheme,
   build: string,
+  contexts: BrowserContext[],
   unknown: Set<string>,
   errors: string[],
 ) {
   const signedIn = state.signedIn ?? true
   const page = await openPage(browser, { size, scheme, signedIn, replies: state.replies, build }, unknown)
+  contexts.push(page.context())
   page.on('pageerror', (error) => errors.push(error.message))
   // The fixed clock runs the timers itself and only logs what they throw. This
   // goes in after it and throws it again, so that it is a page error.
@@ -211,26 +215,60 @@ function measure(page: Page): Promise<Omit<Findings, 'image' | 'before'>> {
     // The outermost is enough: what is inside it left with it.
     const outermost = outside.filter((element) => !outside.some((other) => other !== element && other.contains(element)))
 
-    const focused = document.activeElement
+    const focused = document.activeElement as HTMLElement | null
     let focus: Findings['focus'] = null
     if (focused && focused !== document.body) {
       const clear = /transparent|rgba\([^)]*,\s*0\)|\/\s*0\)/
-      const ringed = (element: Element) => {
-        const style = getComputedStyle(element)
-        const outline = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 && !clear.test(style.outlineColor)
+      /** What an element and its pseudo-elements paint that a ring can be made of. */
+      const painted = (element: Element) => [null, '::before', '::after'].flatMap((pseudo) => {
+        const style = getComputedStyle(element, pseudo)
+        if (pseudo && style.content === 'none') return []
+        const seen: string[] = []
+        const line = (what: string, kind: string, width: string, colour: string) => {
+          if (kind !== 'none' && parseFloat(width) > 0 && !clear.test(colour)) seen.push(`${what} ${kind} ${width} ${colour}`)
+        }
+        line(`outline at ${style.outlineOffset}`, style.outlineStyle, style.outlineWidth, style.outlineColor)
+        for (const side of ['top', 'right', 'bottom', 'left']) {
+          const of = (part: string) => style.getPropertyValue(`border-${side}-${part}`)
+          line(`border ${side}`, of('style'), of('width'), of('color'))
+        }
         // Each layer of the shadow, without splitting inside its colour.
-        const shadow = style.boxShadow !== 'none' && style.boxShadow.split(/,(?![^(]*\))/).some((layer) =>
-          !clear.test(layer)
-          && layer.replace(/[a-z]+\([^)]*\)/g, '').split(/\s+/).some((length) => Math.abs(parseFloat(length)) > 0))
-        return outline || shadow
-      }
+        for (const layer of style.boxShadow.split(/,(?![^(]*\))/)) {
+          const lengths = layer.replace(/[a-z]+\([^)]*\)/g, '').split(/\s+/)
+          if (!clear.test(layer) && lengths.some((length) => Math.abs(parseFloat(length)) > 0)) {
+            seen.push(`shadow ${layer.trim()}`)
+          }
+        }
+        if (!clear.test(style.backgroundColor)) seen.push(`fill ${style.backgroundColor}`)
+        if (style.backgroundImage !== 'none') seen.push(`image ${style.backgroundImage}`)
+        return seen.map((what) => `${pseudo ?? ''} ${what}`)
+      })
+
       // A field with a prefix draws the ring on the frame around it, which is no taller than it.
       const frame = focused.parentElement
       const framed = focused.matches('input, select, textarea')
         && frame !== null
         && frame.getBoundingClientRect().height <= focused.getBoundingClientRect().height + 8
-        && ringed(frame)
-      focus = { element: name(focused), ring: ringed(focused) || framed }
+      const looks = () => [focused, ...(framed ? [frame] : [])].map(painted)
+
+      // A ring is what focus adds, so look again without it. The app must not
+      // hear of this (a menu would close, a field would complain), and a colour
+      // still easing would pass for no change.
+      const hush = (event: Event) => event.stopImmediatePropagation()
+      const events = ['blur', 'focus', 'focusin', 'focusout']
+      for (const type of events) window.addEventListener(type, hush, true)
+      const calm = document.head.appendChild(document.createElement('style'))
+      calm.textContent = '*, *::before, *::after { transition: none !important }'
+      const focusVisible = focused.matches(':focus-visible')
+      const lit = looks()
+      focused.blur()
+      const unlit = looks()
+      focused.focus({ preventScroll: true, focusVisible } as FocusOptions)
+      calm.remove()
+      for (const type of events) window.removeEventListener(type, hush, true)
+
+      const ring = lit.some((seen, index) => seen.some((what) => !unlit[index].includes(what)))
+      focus = { element: name(focused), ring }
     }
 
     return {

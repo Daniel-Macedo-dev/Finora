@@ -434,7 +434,8 @@ export const SIGNED_IN: Array<[string, string | RegExp]> = [
   ['/credit-cards/1', 'Cartão exemplo'],
   ['/credit-cards/1/invoices/1', 'Compra exemplo'],
   ['/legacy-credit', 'Crédito antigo exemplo'],
-  ['/exchange-rates', /USD/],
+  // The date of the made-up rate: "USD" alone is in the page's own text.
+  ['/exchange-rates', '14/08/2026'],
   ['/reports', 'Alimentação'],
   ['/budgets', 'Alimentação'],
   ['/commitments', 'Aluguel exemplo'],
@@ -465,7 +466,7 @@ export function beforeBuild(): { folder: string; hash: string } | null {
   // npm runs the script inside apps/web: a relative path is read from where it was typed.
   const folder = resolve(process.env.INIT_CWD ?? process.cwd(), given)
   requireBuild(folder, `SHOTS_BEFORE must be the folder of another build.`)
-  const hash = createHash('sha256').update('TEMPORARY-1').update(readFileSync(join(folder, 'index.html'))).digest('hex').slice(0, 12)
+  const hash = createHash('sha256').update(readFileSync(join(folder, 'index.html'))).digest('hex').slice(0, 12)
   return { folder, hash }
 }
 
@@ -542,7 +543,9 @@ export async function openPage(
         return route.fulfill({ status: reply.status ?? 200, ...(reply.body === undefined ? {} : { json: reply.body }) })
       }
       // The two calls the app makes on its own that carry no data.
-      if (path === '/auth/csrf' || path === '/notifications/sync') return route.fulfill({ status: 204 })
+      if (['GET /auth/csrf', 'POST /notifications/sync'].includes(`${method} ${path}`)) {
+        return route.fulfill({ status: 204 })
+      }
       const body = method === 'GET' ? answer(path) : undefined
       if (body === undefined) unknown.add(`${method} ${path}`)
       if (!options.signedIn) return route.fulfill({ status: 401, json: { status: 401 } })
@@ -608,10 +611,18 @@ export async function settled(
   // The proof can be on screen while other data of the same page is still on its way.
   await expect.poll(() => waiting.size, { message: `${what} is still waiting for an answer` }).toBe(0)
   await keepStickyLayers(page)
-  return still(page, what, shoot)
+  const png = await still(page, what, shoot)
+  // The proof has to hold on the picture that is kept, not only on the way to it.
+  const proofs = await page.getByText(proof).filter({ visible: true }).count()
+  expect(proofs, `${what} lost "${proof}" before it stopped changing`).toBeGreaterThan(0)
+  return png
 }
 
-/** Pixels that differ between two PNGs and the box around them; a change of size counts every pixel. */
+/**
+ * Pixels that differ between two PNGs and the box around them. With different
+ * sizes, the shared area is compared and the rows and columns that only one
+ * picture has all count. Content that moved is not lined up again.
+ */
 export async function differingPixels(page: Page, a: Buffer, b: Buffer): Promise<{ count: number; where: string }> {
   if (a.equals(b)) return { count: 0, where: '' }
   return page.evaluate(
@@ -626,24 +637,30 @@ export async function differingPixels(page: Page, a: Buffer, b: Buffer): Promise
         return context.getImageData(0, 0, image.width, image.height)
       }
       const [one, two] = [await read(left), await read(right)]
-      if (one.width !== two.width || one.height !== two.height) {
-        return {
-          count: Math.max(one.width * one.height, two.width * two.height),
-          where: `size ${one.width}x${one.height} -> ${two.width}x${two.height}`,
+      const [width, height] = [Math.min(one.width, two.width), Math.min(one.height, two.height)]
+      let count = one.width * one.height + two.width * two.height - 2 * width * height
+      let [x0, y0, x1, y1, delta] = [Infinity, Infinity, 0, 0, 0]
+      const box = (left: number, top: number, right: number, bottom: number) => {
+        ;[x0, y0, x1, y1] = [Math.min(x0, left), Math.min(y0, top), Math.max(x1, right), Math.max(y1, bottom)]
+      }
+      for (const picture of [one, two]) {
+        if (picture.width > width) box(width, 0, picture.width - 1, picture.height - 1)
+        if (picture.height > height) box(0, height, picture.width - 1, picture.height - 1)
+      }
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const [i, j] = [(y * one.width + x) * 4, (y * two.width + x) * 4]
+          let change = 0
+          for (let k = 0; k < 4; k++) change = Math.max(change, Math.abs(one.data[i + k] - two.data[j + k]))
+          if (change === 0) continue
+          count++
+          box(x, y, x, y)
+          delta = Math.max(delta, change)
         }
       }
-      let count = 0
-      let [x0, y0, x1, y1, delta] = [one.width, one.height, 0, 0, 0]
-      for (let i = 0; i < one.data.length; i += 4) {
-        const change = Math.max(...[0, 1, 2, 3].map((k) => Math.abs(one.data[i + k] - two.data[i + k])))
-        if (change === 0) continue
-        count++
-        const x = (i / 4) % one.width
-        const y = Math.floor(i / 4 / one.width)
-        ;[x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)]
-        delta = Math.max(delta, change)
-      }
-      return { count, where: `x ${x0}-${x1}, y ${y0}-${y1}, largest channel step ${delta}` }
+      const resized = one.width !== two.width || one.height !== two.height
+      const size = resized ? `size ${one.width}x${one.height} -> ${two.width}x${two.height}, ` : ''
+      return { count, where: `${size}x ${x0}-${x1}, y ${y0}-${y1}, largest channel step ${delta}` }
     },
     [a.toString('base64'), b.toString('base64')],
   )
@@ -715,6 +732,8 @@ export default class ScreenReport implements Reporter {
   }
 
   onEnd() {
+    // Nothing ran (as with --list): the report of the last run stays.
+    if (this.results.size === 0) return
     const before = beforeBuild()
     const all = [...this.results].sort(([a], [b]) => a.localeCompare(b))
     const titles = (keep: (result: { found?: Findings; failure?: string }) => unknown) => {
