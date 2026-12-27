@@ -2,8 +2,6 @@
    days. Ink on the page; brass only marks the line of today. */
 .home {
   --home-brass: #d9a021;
-  max-width: 68rem;
-  margin-inline: auto;
   font-variant-numeric: tabular-nums;
 }
 
@@ -165,12 +163,12 @@
 /* One grid: amount and description, then what the entry uses. */
 .home-write { display: grid; grid-template-columns: auto 5.25rem minmax(0, 1fr) 7rem; align-items: center; gap: var(--space-sm); margin: var(--space-sm) 0 var(--space-xs); }
 .home-write > label:not(.visually-hidden) { font-weight: var(--fw-strong); }
-.home-write :is(.input, .select) { width: 100%; min-width: 0; min-height: 3rem; }
+.home-write :is(.input, .select) { width: 100%; min-width: 0; }
 .home-write .select { padding-inline: var(--space-sm) 1.75rem; background-position-x: right var(--space-sm); font-size: var(--fs-label); text-overflow: ellipsis; }
 .home-write .input + .input { grid-column: 3 / -1; }
 .home-write-account { grid-column: 1 / 3; }
 .home-write-category { grid-column: 3; }
-.home .home-write .btn { min-height: 3rem; padding-inline: var(--space-3); }
+.home .home-write .btn { padding-inline: var(--space-3); }
 .home-write > p { grid-column: 1 / -1; }
 .home-write .home-write-said { font-size: var(--fs-label); }
 .home-write-said:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; }

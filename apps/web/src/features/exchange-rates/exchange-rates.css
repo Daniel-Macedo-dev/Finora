@@ -1,7 +1,7 @@
 /* Câmbio: a ruled ledger page (direction A, "Caderno").
    Hierarchy by scale and hairline, not by boxes: the latest rate of each pair is a
    row of serif figures between two filetes, the list is one compact line per quote,
-   the actions of a row sit behind one 44px button. Caderno tokens only. */
+   the actions of a row sit behind one button. Caderno tokens only. */
 
 .fx-notice {
   font-size: var(--fs-label);

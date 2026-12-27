@@ -703,7 +703,7 @@ li.forecast-provisional-note {
   font-weight: 600;
 }
 
-/* A name is never cut: it wraps. A real 44px target: the link is the box, not a
+/* A name is never cut: it wraps. A real full target: the link is the box, not a
    thin line of text. Plain text until it is hovered or focused: the underline is
    the cue. */
 .forecast-event-link {
@@ -850,7 +850,7 @@ li.forecast-provisional-note {
 
 /* ---------- a repeated recurring event: one row that opens ---------- */
 
-/* The whole name is the button, 44px high. */
+/* The whole name is the button, a full target high. */
 .forecast-series-toggle {
   display: flex;
   align-items: center;
@@ -909,8 +909,8 @@ li.forecast-provisional-note {
 
 /* From 900px: the date; the name with where it comes from under it; the amount
    with the balance after it under it. The name column takes all the free width.
-   The name's box is 44px high and reaches under the second line, which is drawn
-   up into it, so a short entry is no taller than its target. A link or button
+   The name's box is at least a target high and reaches under the second line,
+   which is drawn up into it, so a short entry is no taller than its box. A link or button
    also spans the name column, so its focus ring goes around the source too. */
 @media (min-width: 900px) {
   .forecast-event-link,
@@ -1043,13 +1043,13 @@ li.forecast-provisional-note {
     margin-top: calc(-1 * var(--forecast-sub-line));
   }
 
-  /* No source and no balance: the one line sits in the middle of its 44px, with
+  /* No source and no balance: the one line sits in the middle of a row, with
      no room held for a second. `:where` keeps the weight of the rules above, so
      the large-text rules below still win. */
   :where(.forecast-event[data-single]) .forecast-series-toggle,
   :where(.forecast-event[data-single]) .forecast-event-link,
   :where(.forecast-event[data-single]) .forecast-event-text {
-    padding-block: calc(var(--space-md) - var(--space-xs));
+    padding-block: calc((var(--row-height) - 1lh) / 2);
   }
 
   :where(.forecast-event[data-single]) .forecast-event-date,

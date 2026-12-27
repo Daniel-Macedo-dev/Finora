@@ -486,7 +486,7 @@
   gap: var(--space-xs);
 }
 
-/* 44px targets. Quiet at rest, so the balances lead the line. */
+/* Full targets. Quiet at rest, so the balances lead the line. */
 .account-actions .btn {
   min-height: var(--target-min);
   border-color: transparent;
@@ -494,7 +494,6 @@
 }
 
 .account-actions .btn:hover {
-  border-color: var(--control-border);
   color: var(--ink-primary);
 }
 
@@ -503,7 +502,6 @@
 }
 
 .account-actions .account-menu-trigger[aria-expanded='true'] {
-  background: var(--bg-subtle);
   color: var(--ink-primary);
 }
 
@@ -526,8 +524,8 @@
     justify-self: end;
   }
 
-  /* Under the balance, the 44px targets already hold their own air: the row
-     does not add its bottom padding to it. */
+  /* Under the balance, the targets already hold their own air: the row does not
+     add its bottom padding to it. */
   .account-actions {
     margin-block-end: calc(var(--space-xs) * -1);
   }
@@ -616,7 +614,7 @@
 
 @media (pointer: coarse) {
   .accounts-summary .currency-missing-link {
-    min-height: 2.75rem;
+    min-height: var(--target-min);
   }
 }
 

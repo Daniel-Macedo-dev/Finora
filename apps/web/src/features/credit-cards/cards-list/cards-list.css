@@ -1,10 +1,13 @@
 /* The card list as a lead and a queue. Every value has its own line or cell, so
    text that grows wraps and the box grows with it. Tokens only (index.css). */
 
-/* ---------- width: title row and list share the same edges ---------- */
+/* ---------- width: the list takes the whole frame ---------- */
 
-.app-main:has(> .cl-board:not([data-narrow])) {
-  max-width: calc(1600px + var(--page-gutter) * 2);
+/* One card alone keeps the reading line, title row and all. Otherwise the title
+   row and the offline notice share the list's edges. */
+.app-main > .cl-board:not([data-narrow]),
+.app-main:has(> .cl-board:not([data-narrow])) > :is(.page-header, .offline-context) {
+  max-width: none;
 }
 
 .cl-board {

@@ -666,10 +666,6 @@ table.data.cc-table td[data-actions] {
   text-wrap: balance;
 }
 
-.cc-form .textarea.cc-notes {
-  min-height: calc(var(--control-height) * 1.5);
-}
-
 /* The sentence, a server refusal and the buttons are held at the bottom of the
    dialog, edge to edge over its body padding, under one hairline. */
 .cc-form-foot {
@@ -723,7 +719,7 @@ table.data.cc-table td[data-actions] {
 
 /* ---------- adjustment lines ---------- */
 
-/* The undo sits on the title line, right after the text. Its box is the 44px
+/* The undo sits on the title line, right after the text. Its box is a full
    target; the negative margin gives back what the line does not need, so the
    row keeps the height of its text. */
 .cc-desc.cc-desc-with-action {
