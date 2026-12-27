@@ -491,12 +491,12 @@ describe('the refined shared components', () => {
     expect(tokensOf('dark')['--surface-parchment']).toBe(tokensOf('dark')['--parchment'])
   })
 
-  it('makes a pill borderless, round, soft and padded 3px 10px, one tone at a time', () => {
+  // The measures are the kit badge's, held in kit-look.test.tsx.
+  it('makes a pill borderless and soft, one tone at a time', () => {
     const badge = rule(indexCss, '.badge')
     expect(badge).toContain('border: 0')
-    expect(badge).toContain('border-radius: var(--radius-full)')
-    expect(badge).toContain('padding: 3px 10px')
-    expect(rule(indexCss, '.badge::before')).toMatch(/width: 6px;\s*height: 6px/)
+    expect(badge).toContain('padding: 2px var(--space-sm)')
+    expect(indexCss).not.toContain('.badge::before')
     for (const tone of ['positive', 'negative', 'warning', 'info']) {
       const text = rule(indexCss, `.badge-${tone}`)
       expect(text).toContain(`background: var(--${tone}-soft)`)

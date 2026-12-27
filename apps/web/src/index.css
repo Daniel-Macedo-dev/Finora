@@ -415,8 +415,9 @@ h2 {
 
 h3,
 h4 {
+  font-size: var(--fs-body-lg);
   font-weight: 500;
-  line-height: 1.3;
+  line-height: var(--lh-body-lg);
 }
 
 p {
@@ -776,12 +777,20 @@ button {
   outline-offset: 2px;
 }
 
-.input:disabled,
-.select:disabled,
-.textarea:disabled {
+/* A control that a FormField dresses with the kit's classes (data-slot) takes
+   the kit's disabled and invalid-focus looks, so the two rules below that the
+   kit's utilities would not override step back from it. */
+.input:disabled:where(:not([data-slot])),
+.select:disabled:where(:not([data-slot])),
+.textarea:disabled:where(:not([data-slot])) {
   background: var(--bg-subtle);
   color: var(--ink-muted);
   cursor: not-allowed;
+}
+
+/* The kit dims a select from the box around it, which a native one has not. */
+.select[data-slot]:disabled {
+  opacity: 0.5;
 }
 
 /* After the focus rule on purpose: an invalid field keeps its red border, and
@@ -792,12 +801,20 @@ button {
   border: 1.5px solid var(--negative);
 }
 
+/* A dressed control keeps that colour too: the kit halves it on the dark theme,
+   under 3:1. This sheet sits below the utilities, so only `!important` wins. */
+.input[data-slot][aria-invalid='true'],
+.select[data-slot][aria-invalid='true'],
+.textarea[data-slot][aria-invalid='true'] {
+  border-color: var(--negative) !important;
+}
+
 /* One soft halo, not two outlines: the 1.5px negative border is the 3:1 focus
    indicator and the halo only widens it. The outline stays as a transparent one
    so forced-colours modes still draw a ring. */
-.input[aria-invalid='true']:focus-visible,
-.select[aria-invalid='true']:focus-visible,
-.textarea[aria-invalid='true']:focus-visible {
+.input[aria-invalid='true']:focus-visible:where(:not([data-slot])),
+.select[aria-invalid='true']:focus-visible:where(:not([data-slot])),
+.textarea[aria-invalid='true']:focus-visible:where(:not([data-slot])) {
   outline: 2px solid transparent;
   outline-offset: 0;
   box-shadow: 0 0 0 3px var(--negative-halo);
@@ -902,33 +919,27 @@ input[type='radio']:disabled {
   color: var(--ink-muted);
 }
 
-/* badges / status pills: borderless, fully round, a soft tone fill, the tone as
-   the text colour and a 6px dot before the word. The word is always there, so
-   the colour is never the only cue. Each tone keeps 4.5:1 on its own fill. */
+/* badges / status pills, with the measures of the kit badge (ui/badge.tsx): 20px
+   high, 8px at the sides, 12px medium, fully round, borderless, a soft tone fill
+   and the tone as the text colour. The word is always there, so the colour is
+   never the only cue. Each tone keeps 4.5:1 on its own fill. */
 
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-sm);
-  min-height: 24px;
+  gap: var(--space-xs);
+  min-height: 1.25rem;
   border: 0;
-  border-radius: var(--radius-full);
-  padding: 3px 10px;
+  /* The kit's rounded-4xl. */
+  border-radius: var(--radius-4xl, 2rem);
+  padding: 2px var(--space-sm);
   background: var(--bg-inset);
   color: var(--ink-secondary);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-tick);
   font-weight: 500;
-  line-height: 1.2;
+  /* Not a ratio: a page that writes its pill larger keeps the 20px box. */
+  line-height: 1rem;
   white-space: nowrap;
-}
-
-.badge::before {
-  content: '';
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: currentcolor;
 }
 
 .badge-positive {
@@ -1095,10 +1106,13 @@ input[type='radio']:disabled {
   position: relative;
 }
 
+/* The measures of the kit table (ui/table.tsx). Its cells also keep from
+   wrapping; these do not, or long text would widen the page. */
 table.data {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--fs-body-md);
+  line-height: 1.25rem;
 }
 
 /* Table contract
@@ -1106,7 +1120,7 @@ table.data {
    - Numbers: class="num" (or data-numeric) on both the <th> and the <td> of a
               numeric column: right aligned, tabular figures, never wrapped.
    - Header:  sticky, surface background, hairline underneath.
-   - Rows:    --row-height, hover on --bg-subtle.
+   - Rows:    --row-height, hover at half of --bg-subtle.
    - Reflow:  <table class="data reflow"> (opt-in). Below 640px every row is a
               two-column grid: the text cells stack on the left, the numeric
               cell sits on the right. Secondary text takes data-secondary; a
@@ -1120,12 +1134,18 @@ table.data th {
   background: var(--bg-surface);
   text-align: left;
   font-weight: 500;
-  color: var(--ink-muted);
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  padding: var(--space-sm) var(--space-md);
+  color: var(--ink-primary);
+  font-size: var(--fs-body-md);
+  line-height: 1.25rem;
+  padding: 0 var(--space-sm);
   height: var(--row-height);
   box-shadow: inset 0 -1px 0 var(--border);
+}
+
+/* The kit has no row header: it keeps the block padding of its row's cells. */
+table.data tbody th,
+table.data tfoot th {
+  padding-block: var(--space-sm);
 }
 
 table.data tbody tr {
@@ -1133,7 +1153,7 @@ table.data tbody tr {
 }
 
 table.data td {
-  padding: var(--space-sm) var(--space-md);
+  padding: var(--space-sm);
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
@@ -1161,15 +1181,15 @@ table.data td .money {
   white-space: nowrap;
 }
 
+/* The kit's row hover, laid over each cell: a sticky cell stays opaque under
+   it, and a page takes it away with `background`. A kit table (data-slot) tints
+   its own row. */
 @media (hover: hover) {
-  table.data tbody tr:hover td {
-    background: var(--bg-subtle);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  table.data td {
-    transition: background-color var(--dur-hover) var(--ease);
+  table.data:where(:not([data-slot])) tbody tr:hover td {
+    background-image: linear-gradient(
+      color-mix(in oklab, var(--bg-subtle) 50%, transparent),
+      color-mix(in oklab, var(--bg-subtle) 50%, transparent)
+    );
   }
 }
 
