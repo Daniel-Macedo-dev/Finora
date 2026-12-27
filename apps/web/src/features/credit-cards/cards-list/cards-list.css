@@ -514,8 +514,8 @@
   }
 
   .cl-board .cl-queue:not([data-clear]) .cc-row > .cc-mark {
-    inline-size: 2.25rem;
-    block-size: 2.25rem;
+    inline-size: var(--target-min);
+    block-size: var(--target-min);
   }
 
   :is(.cl-queue:not([data-clear]), .cl-layout:not([data-split]) .cl-lead[data-count='several'])

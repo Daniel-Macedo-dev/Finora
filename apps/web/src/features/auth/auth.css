@@ -270,7 +270,7 @@
 }
 
 .auth-form .field:not(:has(.field-hint, .field-error)) {
-  padding-bottom: calc(var(--space-xs) + var(--fs-label) * var(--lh-label));
+  padding-bottom: calc(var(--space-sm) + var(--fs-label) * var(--lh-label));
 }
 
 .auth-form .field-error {
