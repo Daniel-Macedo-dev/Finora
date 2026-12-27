@@ -220,7 +220,7 @@ describe('contrato da janela do aplicativo (a partir de 48rem, o md: do kit)', (
   it('o menu da linha vem depois do valor, numa faixa de largura fixa', () => {
     const row = windowRule('.tx-row')
     expect(row).toMatch(/grid-template-areas\s*:\s*'dot main cat pay amount menu'/)
-    expect(row).toMatch(/minmax\(8\.5rem, auto\) var\(--space-5\)/)
+    expect(row).toMatch(/minmax\(7\.5rem, auto\) var\(--space-5\)/)
   })
 
   it('a conta quebra em linhas sem ser cortada, e a forma de pagamento não quebra', () => {
