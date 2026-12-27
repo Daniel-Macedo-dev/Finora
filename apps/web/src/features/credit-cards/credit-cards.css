@@ -688,14 +688,32 @@ table.data.cc-table td[data-actions] {
   background: var(--bg-surface);
 }
 
-.cc-form .cc-form-foot .form-footer {
+.cc-form-foot .form-footer {
   margin-top: 0;
+}
+
+/* The purchase and card dialogs have no sentence above their buttons: the block
+   starts at the footer's rule, and the space over it stays outside the block. */
+.cc-form-foot-plain {
+  margin-top: calc(var(--space-20) + var(--space-md));
+  padding-top: 0;
+}
+
+.cc-form-foot-plain > .field-error {
+  padding-top: var(--space-3);
+  overflow-wrap: anywhere;
 }
 
 /* A field reached by Tab in an overflowing dialog scrolls clear of the held
    block instead of hiding under it. */
 .cc-form .form-grid :is(.btn, .select, .input, .textarea) {
   scroll-margin-bottom: 11rem;
+}
+
+/* The margin alone leaves a field that is already behind the block where it is:
+   the browser counts it as in view. The dialog's padding takes that band out. */
+.dialog:has(.cc-form-foot-plain) {
+  scroll-padding-bottom: 8rem;
 }
 
 /* Phone: one column, the two amount options and the two buttons stacked, each
