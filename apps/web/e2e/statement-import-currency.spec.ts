@@ -299,6 +299,8 @@ test('OFX whose declaration disagrees with the account is refused with no side e
 
   // No batch and no transaction were created.
   await page.getByRole('button', { name: 'Cancelar' }).click()
+  await page.getByRole('button', { name: 'Descartar' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByText(/Nenhuma importação/)).toBeVisible()
   expect(await transactionCurrencies(page)).toEqual([])
 })
@@ -319,6 +321,8 @@ test('OFX declaring a currency outside the catalogue is refused', async ({ page 
   await expect(error).toContainText(/Moeda não suportada/)
   // Never silently remapped: the upload simply does not happen.
   await page.getByRole('button', { name: 'Cancelar' }).click()
+  await page.getByRole('button', { name: 'Descartar' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByText(/Nenhuma importação/)).toBeVisible()
   expect(await transactionCurrencies(page)).toEqual([])
 })
@@ -556,5 +560,7 @@ test('a malicious OFX declaring its currency through an entity is still rejected
 
   await expect(page.getByRole('alert')).toContainText(/rejeitado por segurança/)
   await page.getByRole('button', { name: 'Cancelar' }).click()
+  await page.getByRole('button', { name: 'Descartar' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByText(/Nenhuma importação/)).toBeVisible()
 })

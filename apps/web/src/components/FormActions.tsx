@@ -1,4 +1,5 @@
 import { UnconfirmedSaveError } from '../lib/api'
+import { DialogCancelButton } from './Dialog'
 import { useFooterBusy } from './dialogBusy'
 
 interface FormActionsProps {
@@ -32,9 +33,7 @@ export default function FormActions({
   return (
     <div className="form-footer">
       {unconfirmed && <UnconfirmedNote />}
-      <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={held}>
-        Cancelar
-      </button>
+      <DialogCancelButton onCancel={onCancel} disabled={held} />
       <button type="submit" className="btn btn-primary" disabled={busy || submitDisabled}>
         {busy ? busyLabel : submitLabel}
       </button>

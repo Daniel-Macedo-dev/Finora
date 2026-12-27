@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import Dialog from '../../components/Dialog'
+import Dialog, { DialogCancelButton } from '../../components/Dialog'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import FormActions, { UnconfirmedNote } from '../../components/FormActions'
 import { useSaveHold, useUnanswered } from '../../components/dialogBusy'
@@ -97,7 +97,14 @@ function LinkEntryDialog({
   const entry = listed?.find((candidate) => entryKey(candidate) === selected)
 
   return (
-    <Dialog open busy={sending} title={`Já está lançado · ${description}`} onClose={onClose}>
+    <Dialog
+      open
+      busy={sending}
+      // Answered, the choice is no longer unsaved while the list is read again.
+      askBeforeClose={!busy}
+      title={`Já está lançado · ${description}`}
+      onClose={onClose}
+    >
       <form
         className="commitment-sheet link-entry"
         onSubmit={(event) => {
@@ -156,9 +163,7 @@ function LinkEntryDialog({
         ) : null}
         <div className="form-footer">
           {unconfirmed && <UnconfirmedNote />}
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={held}>
-            Cancelar
-          </button>
+          <DialogCancelButton onCancel={onClose} disabled={held} />
           <button type="submit" className="btn btn-primary" disabled={waiting || !online || !entry}>
             {busy ? 'Vinculando…' : 'Vincular'}
           </button>

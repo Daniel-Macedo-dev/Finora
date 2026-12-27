@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import Dialog from '../../components/Dialog'
+import Dialog, { DialogCancelButton } from '../../components/Dialog'
 import { useSaveHold } from '../../components/dialogBusy'
 import { UnconfirmedNote } from '../../components/FormActions'
 import FormField from '../../components/FormField'
@@ -78,14 +78,14 @@ export default function StatementUploadDialog({
   const chosenAccount = eligibleAccounts.find((account) => String(account.id) === accountId)
   const { held, unconfirmed } = useSaveHold(upload.isPending)
 
-  // Left after a send, answered or not: the next opening starts clean, and a
-  // late answer no longer moves the page or speaks in a form it was not sent from.
+  // This dialog stays mounted while closed, so what was chosen goes with the
+  // closing. Left after a send, answered or not, a late answer no longer moves
+  // the page or speaks in a form it was not sent from.
   function close() {
-    if (upload.isPending || upload.isError) {
-      upload.reset()
-      setFile(null)
-      setAccountId('')
-    }
+    upload.reset()
+    setFile(null)
+    setAccountId('')
+    setLocalError(null)
     onClose()
   }
 
@@ -171,9 +171,7 @@ export default function StatementUploadDialog({
 
         <div className="form-footer">
           {unconfirmed && <UnconfirmedNote />}
-          <button type="button" className="btn btn-secondary" onClick={close} disabled={held}>
-            Cancelar
-          </button>
+          <DialogCancelButton onCancel={close} disabled={held} />
           <button
             type="submit"
             className="btn btn-primary"

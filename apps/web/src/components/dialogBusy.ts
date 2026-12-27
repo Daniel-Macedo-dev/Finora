@@ -12,8 +12,11 @@ import { useQueryClient, type MutationCache } from '@tanstack/react-query'
 import { useConnection } from '../offline/connection'
 import { isOfflineUnlocked } from '../offline/session'
 
-/** Given by a dialog to the footers inside it: a save is unanswered. Returns the undo. */
-export const DialogBusyContext = createContext<(() => () => void) | null>(null)
+/**
+ * Given by a dialog to the footers inside it: a save is on its way, and whether
+ * it still holds the person there. Returns the undo.
+ */
+export const DialogBusyContext = createContext<((holds: boolean) => () => void) | null>(null)
 
 /**
  * Given around a form whose save the server has answered, though its mutation
@@ -70,6 +73,9 @@ export function useSaveHold(busy: boolean): { held: boolean; unconfirmed: boolea
 const answered = new WeakSet<object>()
 const answerListeners = new Set<() => void>()
 const watchedCaches = new WeakSet<MutationCache>()
+/** Whether the latest of those answers refused its save. */
+let lastRefused = false
+export const wasLastSaveRefused = () => lastRefused
 
 function onAnswer(listener: () => void) {
   answerListeners.add(listener)
@@ -84,8 +90,10 @@ function watchAnswers(cache: MutationCache) {
   if (watchedCaches.has(cache)) return
   watchedCaches.add(cache)
   const { onMutate, onSuccess, onError } = cache.config
-  const note = (variables: unknown) => {
+  const note = (variables: unknown, failed: boolean) => {
     if (typeof variables !== 'object' || variables === null) return
+    // An accepted save whose own callback then fails was not refused.
+    if (!answered.has(variables)) lastRefused = failed
     answered.add(variables)
     answerListeners.forEach((listener) => listener())
   }
@@ -95,11 +103,11 @@ function watchAnswers(cache: MutationCache) {
     return onMutate?.(...args)
   }
   cache.config.onSuccess = (...args) => {
-    note(args[1])
+    note(args[1], false)
     return onSuccess?.(...args)
   }
   cache.config.onError = (...args) => {
-    note(args[1])
+    note(args[1], true)
     return onError?.(...args)
   }
 }
@@ -185,11 +193,14 @@ export function useStayWhileHeld(held: boolean, dialog: RefObject<HTMLElement | 
   }, [held])
 }
 
-/** For a footer inside a dialog: tells the dialog too. */
-export function useFooterBusy(busy: boolean) {
-  const hold = useContext(DialogBusyContext)
+/**
+ * For a footer inside a dialog: tells the dialog too. `pending` outlasts `busy`
+ * where what the save changed is still being read after the answer.
+ */
+export function useFooterBusy(busy: boolean, pending = busy) {
+  const tell = useContext(DialogBusyContext)
   const answeredAlready = useContext(SaveAnsweredContext)
   const waiting = busy && !answeredAlready
-  useLayoutEffect(() => (waiting ? hold?.() : undefined), [waiting, hold])
+  useLayoutEffect(() => (pending ? tell?.(waiting) : undefined), [pending, waiting, tell])
   return useSaveHold(waiting)
 }

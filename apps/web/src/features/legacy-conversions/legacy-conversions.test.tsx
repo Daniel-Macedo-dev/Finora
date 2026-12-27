@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, renderHook, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { amount } from '../../test/money'
 import { screen, within } from '../../test/screen'
 import LegacyConversionsPage from './LegacyConversionsPage'
 import LegacyConversionDetail from './LegacyConversionDetail'
+import LegacyConversionWizard from './LegacyConversionWizard'
 import LegacyBatchConversion from './LegacyBatchConversion'
+import { ConnectionProvider, reportApiReachability } from '../../offline/connection'
 import LegacyCardMappingDialog from '../commitments/LegacyCardMappingDialog'
 import { useConvertLegacy } from './api'
 import { INVENTORY_STATE_LABELS, type ConversionInventoryItem } from './types'
@@ -363,6 +365,30 @@ describe('LegacyConversionWizard', () => {
     expect(await screen.findByText('Detalhe da conversão')).toBeInTheDocument()
   })
 
+  it('holds the wizard while the conversion has no answer, and asks nothing', async () => {
+    await openWizardAtPreview([
+      {
+        method: 'POST',
+        match: (url) => url.endsWith('/legacy-conversions'),
+        respond: () => new Promise<Response>(() => {}) as unknown as Response,
+      },
+    ])
+    await screen.findByText('1/3')
+    await userEvent.click(screen.getByRole('button', { name: 'Avançar' }))
+    await screen.findByText('Limite disponível antes')
+    await userEvent.click(screen.getByRole('button', { name: 'Avançar' }))
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Confirmar e criar compra real no cartão' }),
+    )
+
+    const dialog = within(screen.getByRole('dialog'))
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Fechar' })).toBeDisabled())
+    expect(dialog.getByRole('button', { name: 'Voltar' })).toBeDisabled()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
   it('keeps the wizard open with the backend reason when conversion fails', async () => {
     await openWizardAtPreview([
       {
@@ -607,6 +633,127 @@ describe('LegacyBatchConversion', () => {
     expect(
       screen.getByRole('button', { name: 'Tentar novamente 1 falha' }),
     ).toBeInTheDocument()
+  })
+
+  it('holds the dialog while the batch has no answer, and asks nothing', async () => {
+    mockApi([
+      {
+        method: 'POST',
+        match: (url) => url.endsWith('/legacy-conversions/preview'),
+        respond: () => jsonResponse(PREVIEW),
+      },
+      {
+        method: 'POST',
+        match: (url) => url.endsWith('/legacy-conversions/batch'),
+        respond: () => new Promise<Response>(() => {}) as unknown as Response,
+      },
+    ])
+    const onClose = vi.fn()
+    renderWithProviders(
+      <LegacyBatchConversion sources={[ELIGIBLE_ITEM]} onClose={onClose} onFinished={vi.fn()} />,
+    )
+    await screen.findByRole('option', { name: /Cartão Roxo/ })
+    await userEvent.selectOptions(screen.getByLabelText('Cartão'), '20')
+    await userEvent.click(screen.getByRole('button', { name: 'Calcular faturas' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Converter 1 transação' }))
+    await screen.findByRole('button', { name: 'Convertendo…' })
+
+    for (const name of ['Fechar', 'Cancelar']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+    }
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})
+
+/* ---------- a save Finora stops answering ---------- */
+
+describe('a conversion save once Finora stops answering', () => {
+  const LOST = 'Não deu para confirmar se foi salvo. Confira antes de tentar de novo.'
+  const hang = () => new Promise<Response>(() => {}) as unknown as Response
+
+  afterEach(() => {
+    onlineManager.setOnline(true)
+  })
+
+  const lose = () => act(() => reportApiReachability(false))
+  const dialog = () => within(screen.getByRole('dialog'))
+
+  it('lets the batch be left, saying it could not be confirmed', async () => {
+    mockApi([
+      { method: 'POST', match: (url) => url.endsWith('/legacy-conversions/preview'), respond: () => jsonResponse(PREVIEW) },
+      { method: 'POST', match: (url) => url.endsWith('/legacy-conversions/batch'), respond: hang },
+    ])
+    const onClose = vi.fn()
+    renderWithProviders(
+      <ConnectionProvider>
+        <LegacyBatchConversion sources={[ELIGIBLE_ITEM]} onClose={onClose} onFinished={vi.fn()} />
+      </ConnectionProvider>,
+    )
+    await screen.findByRole('option', { name: /Cartão Roxo/ })
+    await userEvent.selectOptions(screen.getByLabelText('Cartão'), '20')
+    await userEvent.click(screen.getByRole('button', { name: 'Calcular faturas' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Converter 1 transação' }))
+    await screen.findByRole('button', { name: 'Convertendo…' })
+    expect(dialog().queryByRole('alert')).not.toBeInTheDocument()
+
+    lose()
+
+    expect(dialog().getByRole('alert')).toHaveTextContent(LOST)
+    expect(dialog().getByRole('button', { name: 'Cancelar' })).toBeEnabled()
+  })
+
+  it('says in the wizard that the conversion could not be confirmed', async () => {
+    mockApi([
+      { method: 'POST', match: (url) => url.endsWith('/legacy-conversions/preview'), respond: () => jsonResponse(PREVIEW) },
+      { method: 'POST', match: (url) => url.endsWith('/legacy-conversions'), respond: hang },
+    ])
+    renderWithProviders(
+      <ConnectionProvider>
+        <LegacyConversionWizard source={ELIGIBLE_ITEM} onClose={vi.fn()} onConverted={vi.fn()} />
+      </ConnectionProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Avançar' }))
+    await screen.findByRole('option', { name: /Cartão Roxo/ })
+    await userEvent.selectOptions(screen.getByLabelText('Cartão que receberá a compra'), '20')
+    await userEvent.click(screen.getByRole('button', { name: 'Avançar' }))
+    await screen.findByText('1/3')
+    await userEvent.click(screen.getByRole('button', { name: 'Avançar' }))
+    await screen.findByText('Limite disponível antes')
+    await userEvent.click(screen.getByRole('button', { name: 'Avançar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar e criar compra real no cartão' }))
+    await screen.findByRole('button', { name: 'Convertendo…' })
+    expect(dialog().queryByText(LOST)).not.toBeInTheDocument()
+
+    lose()
+
+    // The last step has no "Cancelar": the way out is the X.
+    expect(dialog().getByText(LOST)).toHaveAttribute('role', 'alert')
+    expect(dialog().getByRole('button', { name: 'Fechar' })).toBeEnabled()
+  })
+
+  it('lets a reversal be put aside and left, saying it could not be confirmed', async () => {
+    mockApi([
+      { method: 'GET', match: (url) => url.endsWith('/legacy-conversions/7'), respond: () => jsonResponse(CONVERSION) },
+      { method: 'POST', match: (url) => url.endsWith('/legacy-conversions/7/reverse'), respond: hang },
+    ])
+    renderWithProviders(
+      <ConnectionProvider>
+        <LegacyConversionDetail conversionId={7} onClose={vi.fn()} />
+      </ConnectionProvider>,
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Estornar conversão' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Estornar conversão' }))
+    await screen.findByRole('button', { name: 'Estornando…' })
+    expect(dialog().queryByText(LOST)).not.toBeInTheDocument()
+
+    lose()
+
+    expect(dialog().getByText(LOST)).toHaveAttribute('role', 'alert')
+    // "Manter conversão" is this step's "Cancelar"; the note stays behind it.
+    await userEvent.click(dialog().getByRole('button', { name: 'Manter conversão' }))
+    expect(dialog().getByText(LOST)).toBeInTheDocument()
   })
 })
 

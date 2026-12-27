@@ -205,6 +205,7 @@ describe('a payment still being answered', () => {
     expect(inDialog(PAYMENT).getByLabelText('Valor parcial (BRL)')).toHaveValue('100')
     expect(inDialog(PAYMENT).getByLabelText('Data do pagamento')).toHaveValue(todayIso())
     await user.click(inDialog(PAYMENT).getByRole('button', { name: 'Cancelar' }))
+    await user.click(screen.getByRole('button', { name: 'Descartar' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
@@ -219,6 +220,9 @@ describe('a payment still being answered', () => {
     expect(await inDialog(PAYMENT).findByRole('alert')).toHaveTextContent(LOST)
     expect(inDialog(PAYMENT).getByLabelText('Valor parcial (BRL)')).toHaveValue('100')
     pressEscape(dialogNamed(PAYMENT))
+    // The payment may have been recorded: the question cannot say otherwise.
+    expect(screen.getByRole('alertdialog')).not.toHaveTextContent('não foram salvos')
+    await user.click(screen.getByRole('button', { name: 'Descartar' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
@@ -339,6 +343,7 @@ describe('an adjustment still being answered', () => {
     expect(inDialog('Novo ajuste').getByLabelText('Descrição')).toHaveValue('Anuidade')
     expect(inDialog('Novo ajuste').getByLabelText('Valor (BRL)')).toHaveValue('12,50')
     await user.click(inDialog('Novo ajuste').getByRole('button', { name: 'Fechar' }))
+    await user.click(screen.getByRole('button', { name: 'Descartar' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
