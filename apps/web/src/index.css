@@ -777,12 +777,20 @@ button {
   outline-offset: 2px;
 }
 
-.input:disabled,
-.select:disabled,
-.textarea:disabled {
+/* A control that a FormField dresses with the kit's classes (data-slot) takes
+   the kit's disabled and invalid-focus looks, so the two rules below that the
+   kit's utilities would not override step back from it. */
+.input:disabled:where(:not([data-slot])),
+.select:disabled:where(:not([data-slot])),
+.textarea:disabled:where(:not([data-slot])) {
   background: var(--bg-subtle);
   color: var(--ink-muted);
   cursor: not-allowed;
+}
+
+/* The kit dims a select from the box around it, which a native one has not. */
+.select[data-slot]:disabled {
+  opacity: 0.5;
 }
 
 /* After the focus rule on purpose: an invalid field keeps its red border, and
@@ -793,12 +801,20 @@ button {
   border: 1.5px solid var(--negative);
 }
 
+/* A dressed control keeps that colour too: the kit halves it on the dark theme,
+   under 3:1. This sheet sits below the utilities, so only `!important` wins. */
+.input[data-slot][aria-invalid='true'],
+.select[data-slot][aria-invalid='true'],
+.textarea[data-slot][aria-invalid='true'] {
+  border-color: var(--negative) !important;
+}
+
 /* One soft halo, not two outlines: the 1.5px negative border is the 3:1 focus
    indicator and the halo only widens it. The outline stays as a transparent one
    so forced-colours modes still draw a ring. */
-.input[aria-invalid='true']:focus-visible,
-.select[aria-invalid='true']:focus-visible,
-.textarea[aria-invalid='true']:focus-visible {
+.input[aria-invalid='true']:focus-visible:where(:not([data-slot])),
+.select[aria-invalid='true']:focus-visible:where(:not([data-slot])),
+.textarea[aria-invalid='true']:focus-visible:where(:not([data-slot])) {
   outline: 2px solid transparent;
   outline-offset: 0;
   box-shadow: 0 0 0 3px var(--negative-halo);

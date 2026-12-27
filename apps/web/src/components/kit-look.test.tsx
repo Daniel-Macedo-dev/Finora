@@ -1,8 +1,13 @@
 // What every page shares with the two pages on the kit: badge, table, h3/h4 and
 // the form field. Values are the ones of the parts in components/ui. jsdom lays
 // nothing out, so the sheet and the classes are read.
+import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { cssRules, declaredValue } from './cascadeForTests'
+import FormField from './FormField'
+import { inputClasses, Input } from './ui/input'
+import { nativeSelectClasses, NativeSelect } from './ui/native-select'
+import { textareaClasses, Textarea } from './ui/textarea'
 
 const rules = cssRules('index.css')
 const hover = cssRules('index.css', ['(hover: hover)'])
@@ -131,5 +136,136 @@ describe('the small headings of every page', () => {
     expect(declaredValue(document.createElement('h2'), 'font-size', rules)).toBe('var(--fs-title)')
     expect(declaredValue(document.createElement('h2'), 'font-weight', rules)).toBe('var(--fw-strong)')
     expect(declaredValue(document.createElement('h2'), 'line-height', rules)).toBe('var(--lh-title)')
+  })
+})
+
+describe('a native control in a FormField', () => {
+  const CASES = [
+    ['input', inputClasses, 'input', <input key="i" className="input" />],
+    [
+      'select',
+      nativeSelectClasses,
+      'native-select',
+      <select key="s" className="select">
+        <option>a</option>
+      </select>,
+    ],
+    ['textarea', textareaClasses, 'textarea', <textarea key="t" className="textarea" />],
+  ] as const
+
+  it.each(CASES)('gives a plain %s the classes of the kit control', (name, classes, slot, child) => {
+    render(<FormField label="Campo">{child}</FormField>)
+
+    const control = screen.getByLabelText('Campo')
+    // Its old name stays: tests and page sheets look it up.
+    expect(control).toHaveClass(name)
+    expect(control.className.split(' ')).toEqual(expect.arrayContaining(classes.split(' ')))
+    expect(control).toHaveAttribute('data-slot', slot)
+  })
+
+  it('keeps the native attributes and adds only the associations of the field', () => {
+    render(
+      <FormField label="Valor" error="Informe um valor.">
+        <input className="input" type="number" name="amount" min={1} required defaultValue={3} />
+      </FormField>,
+    )
+
+    const control = screen.getByLabelText('Valor')
+    for (const [name, value] of [['type', 'number'], ['name', 'amount'], ['min', '1'], ['aria-invalid', 'true']]) {
+      expect(control).toHaveAttribute(name, value)
+    }
+    expect(control).toBeRequired()
+    expect(control).toHaveValue(3)
+    expect(control.getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id)
+  })
+
+  it('takes over the aria attributes a child already had, as before', () => {
+    render(
+      <FormField label="Valor" hint="Em reais.">
+        <input className="input" aria-invalid="true" aria-describedby="outra" aria-required="true" />
+      </FormField>,
+    )
+
+    const control = screen.getByLabelText('Valor')
+    expect(control).not.toHaveAttribute('aria-invalid')
+    expect(control.getAttribute('aria-describedby')).toBe(screen.getByText('Em reais.').id)
+    expect(control).toHaveAttribute('aria-required', 'true')
+    expect(control).toHaveClass('input', 'h-8')
+  })
+
+  it.each([
+    ['a second class', <input key="a" className="input cc-amount-input" />, 'input cc-amount-input'],
+    ['another class', <input key="b" className="goto-input" />, 'goto-input'],
+    ['the class of another control', <input key="c" className="select" />, 'select'],
+    ['no class', <input key="d" />, ''],
+  ])('leaves a child with %s as it is', (_name, child, classes) => {
+    render(<FormField label="Campo">{child}</FormField>)
+
+    const control = screen.getByLabelText('Campo')
+    expect(control.className).toBe(classes)
+    expect(control).not.toHaveAttribute('data-slot')
+  })
+
+  it('leaves a component child to draw itself', () => {
+    const Own = (props: { id?: string }) => <input {...props} data-testid="own" className="input" />
+    render(
+      <FormField label="Campo">
+        <Own />
+      </FormField>,
+    )
+
+    expect(screen.getByTestId('own').className).toBe('input')
+  })
+
+  it('does not hand a component the classes its props ask for', () => {
+    const Own = ({ className, ...props }: { id?: string; className: string }) => (
+      <input {...props} data-testid="own" data-given={className} />
+    )
+    render(
+      <FormField label="Campo">
+        <Own className="input" />
+      </FormField>,
+    )
+
+    expect(screen.getByTestId('own')).toHaveAttribute('data-given', 'input')
+  })
+
+  it('is dressed like the kit part itself', () => {
+    render(
+      <>
+        <Input aria-label="kit input" />
+        <NativeSelect aria-label="kit select" />
+        <Textarea aria-label="kit textarea" />
+      </>,
+    )
+
+    expect(screen.getByLabelText('kit input').className).toBe(inputClasses)
+    expect(screen.getByLabelText('kit select').className).toBe(nativeSelectClasses)
+    expect(screen.getByLabelText('kit textarea').className).toBe(textareaClasses)
+  })
+
+  // The kit halves the border colour of an invalid field on the dark theme, under
+  // the 3:1 floor. A sheet of the app sits under the utilities, so only
+  // `!important` wins; the colour alone, so the kit's width stays.
+  it('keeps the full negative border on an invalid dressed field', () => {
+    const selectors = ['input', 'select', 'textarea'].map((name) => `.${name}[data-slot][aria-invalid='true']`)
+    expect(ruleOf(selectors.join(', '))).toEqual({ 'border-color': 'var(--negative) !important' })
+  })
+
+  // The invalid field in a FormField keeps the 2px ring of the app: the soft-halo
+  // rule, which hides it, is for the controls the kit does not dress.
+  it.each(['input', 'select', 'textarea'])('keeps the ring of an invalid dressed %s in focus', (name) => {
+    const soft = rules.find((rule) =>
+      rule.selectors.some((selector) => selector.startsWith(`.${name}[aria-invalid='true']:focus-visible`)),
+    )!
+    const selector = soft.selectors.find((each) => each.startsWith(`.${name}`))!
+    const control = document.createElement(name)
+    control.className = name
+    control.setAttribute('aria-invalid', 'true')
+    const target = selector.replace(':focus-visible', '')
+
+    expect(control.matches(target)).toBe(true)
+    control.setAttribute('data-slot', name)
+    expect(control.matches(target)).toBe(false)
   })
 })
