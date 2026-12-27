@@ -517,10 +517,18 @@ async function serveBuild(context: BrowserContext, folder: string) {
 export interface Reply {
   status?: number
   body?: unknown
+  /** Never answered, so that the screen stays loading. */
+  hold?: boolean
 }
 
-/** Keyed by method and path without "/api" or query, as in "GET /goals". */
+/**
+ * Keyed by method and path without "/api", as in "GET /goals". A key with a
+ * query answers only that one, and comes first.
+ */
 export type Replies = Record<string, Reply>
+
+/** The calls left unanswered on purpose: nothing waits for them. */
+const held = new WeakSet<Request>()
 
 export async function openPage(
   browser: Browser,
@@ -539,9 +547,11 @@ export async function openPage(
   await context.route(
     (url) => url.pathname.startsWith('/api/'),
     async (route) => {
-      const path = new URL(route.request().url()).pathname.slice('/api'.length)
+      const { pathname, search } = new URL(route.request().url())
+      const path = pathname.slice('/api'.length)
       const method = route.request().method()
-      const reply = options.replies?.[`${method} ${path}`]
+      const reply = options.replies?.[`${method} ${path}${search}`] ?? options.replies?.[`${method} ${path}`]
+      if (reply?.hold) return void held.add(route.request())
       if (reply) {
         return route.fulfill({ status: reply.status ?? 200, ...(reply.body === undefined ? {} : { json: reply.body }) })
       }
@@ -612,7 +622,8 @@ export async function settled(
 ) {
   await drawn(page, what, proof)
   // The proof can be on screen while other data of the same page is still on its way.
-  await expect.poll(() => waiting.size, { message: `${what} is still waiting for an answer` }).toBe(0)
+  const unanswered = () => [...waiting].filter((request) => !held.has(request)).length
+  await expect.poll(unanswered, { message: `${what} is still waiting for an answer` }).toBe(0)
   await keepStickyLayers(page)
   const png = await still(page, what, shoot)
   // The proof has to hold on the picture that is kept, not only on the way to it.
