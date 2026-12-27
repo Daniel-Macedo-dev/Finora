@@ -744,6 +744,23 @@ const CLICKED: ScreenState[] = [
     },
     requires: 'Agosto: nenhum lançamento neste mês.',
   },
+  // Nothing recorded at all: the invitation and its action take the page.
+  {
+    page: 'month-summary',
+    state: 'first-use',
+    path: '/month-summary',
+    replies: {
+      'GET /dashboard': dashboardWith({
+        accountBalances: none,
+        income: none,
+        expense: none,
+        monthResult: none,
+        recentTransactions: [],
+        cards: null,
+      }),
+    },
+    requires: 'Registre sua primeira transação para ver o resumo do mês',
+  },
   {
     page: 'month-summary',
     state: 'notes',
