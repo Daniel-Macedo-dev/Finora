@@ -545,7 +545,6 @@ table.data.report-table th {
 table.data.report-table tbody th,
 table.data.report-table tfoot th {
   height: auto;
-  padding: var(--space-sm) var(--space-md);
   background: transparent;
   box-shadow: none;
   color: var(--ink-primary);
@@ -557,7 +556,6 @@ table.data.report-table tfoot th {
 }
 
 table.data.report-table td.report-values {
-  padding: var(--space-sm) 0;
   vertical-align: top;
 }
 
@@ -610,7 +608,6 @@ table.data.report-table tfoot td,
 .report-line-native,
 .report-line-converted {
   min-width: 0;
-  padding-inline: var(--space-md);
   text-align: right;
 }
 
@@ -836,11 +833,6 @@ table.data.report-table tfoot td,
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-  }
-
-  .report-line-native,
-  .report-line-converted {
-    padding-inline: 0;
   }
 
   .report-line-converted {

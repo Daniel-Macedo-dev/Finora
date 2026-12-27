@@ -1089,10 +1089,13 @@ input[type='radio']:disabled {
   position: relative;
 }
 
+/* The measures of the kit table (ui/table.tsx). Its cells also keep from
+   wrapping; these do not, or long text would widen the page. */
 table.data {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--fs-body-md);
+  line-height: 1.25rem;
 }
 
 /* Table contract
@@ -1100,7 +1103,7 @@ table.data {
    - Numbers: class="num" (or data-numeric) on both the <th> and the <td> of a
               numeric column: right aligned, tabular figures, never wrapped.
    - Header:  sticky, surface background, hairline underneath.
-   - Rows:    --row-height, hover on --bg-subtle.
+   - Rows:    --row-height, hover at half of --bg-subtle.
    - Reflow:  <table class="data reflow"> (opt-in). Below 640px every row is a
               two-column grid: the text cells stack on the left, the numeric
               cell sits on the right. Secondary text takes data-secondary; a
@@ -1114,12 +1117,18 @@ table.data th {
   background: var(--bg-surface);
   text-align: left;
   font-weight: 500;
-  color: var(--ink-muted);
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  padding: var(--space-sm) var(--space-md);
+  color: var(--ink-primary);
+  font-size: var(--fs-body-md);
+  line-height: 1.25rem;
+  padding: 0 var(--space-sm);
   height: var(--row-height);
   box-shadow: inset 0 -1px 0 var(--border);
+}
+
+/* The kit has no row header: it keeps the block padding of its row's cells. */
+table.data tbody th,
+table.data tfoot th {
+  padding-block: var(--space-sm);
 }
 
 table.data tbody tr {
@@ -1127,7 +1136,7 @@ table.data tbody tr {
 }
 
 table.data td {
-  padding: var(--space-sm) var(--space-md);
+  padding: var(--space-sm);
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
@@ -1155,15 +1164,15 @@ table.data td .money {
   white-space: nowrap;
 }
 
+/* The kit's row hover, laid over each cell: a sticky cell stays opaque under
+   it, and a page takes it away with `background`. A kit table (data-slot) tints
+   its own row. */
 @media (hover: hover) {
-  table.data tbody tr:hover td {
-    background: var(--bg-subtle);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  table.data td {
-    transition: background-color var(--dur-hover) var(--ease);
+  table.data:where(:not([data-slot])) tbody tr:hover td {
+    background-image: linear-gradient(
+      color-mix(in oklab, var(--bg-subtle) 50%, transparent),
+      color-mix(in oklab, var(--bg-subtle) 50%, transparent)
+    );
   }
 }
 

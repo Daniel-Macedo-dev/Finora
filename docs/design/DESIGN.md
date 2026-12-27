@@ -458,7 +458,7 @@ Uma lista que se esvazia: a frase do que falta, uma linha por compra e uma barra
 
 ### Tabelas e listas
 
-Tabelas (`table.data`): cabeçalho fixo, linha de 40 px mais o fio de 1 px, coluna de valor alinhada à direita e sempre visível. Abaixo de 640 px, cada linha vira uma grade de duas colunas (descrição e data à esquerda, valor à direita), sem rolagem horizontal e sem cortar o valor.
+Tabelas (`table.data`), com as medidas da tabela do kit: texto de 14 px, células com 8 px, cabeçalho fixo de 40 px em peso 500 e tinta cheia, fundo da linha em metade de `bg-subtle` sob o ponteiro, linha de 40 px mais o fio de 1 px, coluna de valor alinhada à direita e sempre visível. Abaixo de 640 px, cada linha vira uma grade de duas colunas (descrição e data à esquerda, valor à direita), sem rolagem horizontal e sem cortar o valor.
 
 A lista de transações não é uma tabela: é uma lista por dia. Cada dia tem um cabeçalho com a data por extenso, "Hoje" ou "Ontem" e uma régua; a linha traz o ponto da categoria, a descrição (com o selo "Entrada" nas receitas), a categoria, a forma de pagamento e o valor com sinal; as ações ficam num menu (`Ações de <descrição>`: Editar, Excluir ou Ver conversão).
 
