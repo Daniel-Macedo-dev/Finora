@@ -17,7 +17,13 @@ if ($facts.exists) {
   $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($Exe)
   $icon.ToBitmap().Save($IconOut, [System.Drawing.Imaging.ImageFormat]::Png)
 }
-$facts.uninstallEntries = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+# Per user and per machine: a second entry anywhere must show.
+$hives = @(
+  'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+  'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+  'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+)
+$facts.uninstallEntries = @(Get-ItemProperty $hives -ErrorAction SilentlyContinue |
     Where-Object { $_.DisplayName -like 'Finora*' } |
     ForEach-Object { [ordered]@{ name = $_.DisplayName; version = $_.DisplayVersion; uninstall = $_.UninstallString } })
 [IO.File]::WriteAllText($Out, (ConvertTo-Json $facts -Depth 4))

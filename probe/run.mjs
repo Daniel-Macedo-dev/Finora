@@ -1,28 +1,35 @@
-// What a hosted Windows runner can prove about the installed Finora 1.3.0. Runs on the runner
-// only: it installs and uninstalls the app. Every step writes its entry to probe-out/result.json.
+// Upgrade proof on a hosted Windows runner: the public version with data and the old "Electron"
+// shortcut, then the installer built from the checked-out commit over it. Runs on the runner only:
+// it installs and uninstalls the app. Every step writes its entry to probe-out/result.json.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { Readable, Transform } from 'node:stream'
+import { Readable, Transform, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { differences } from './compare.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('this probe only runs on a GitHub runner')
-
-const VERSION = '1.3.0'
-const RELEASE = `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/v${VERSION}`
-const INSTALLER = `Finora-Setup-${VERSION}.exe`
-const SHA256 = '2e38a97e9a0751e86a215100d31693114b698e47a1bbffa96454225d19d2b03b'
-const APP_ID = 'br.com.finora.desktop'
 
 const HERE = import.meta.dirname
 const SHELL = path.resolve(HERE, '..', 'apps', 'desktop', 'shell')
 const OUT = path.resolve(HERE, '..', 'probe-out')
 const WORK = path.join(process.env.RUNNER_TEMP, 'probe-work')
+
+// The starting version and its published checksum: another starting version is one more line.
+const PUBLISHED = { '1.3.0': '2e38a97e9a0751e86a215100d31693114b698e47a1bbffa96454225d19d2b03b' }
+const FROM = process.env.PROBE_FROM_VERSION || '1.3.0'
+const NEW = JSON.parse(fs.readFileSync(path.join(SHELL, 'package.json'), 'utf8')).version
+const RELEASE = `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/v${FROM}`
+const APP_ID = 'br.com.finora.desktop'
+
+const BUILT = path.join(SHELL, 'dist', 'release', `Finora-Setup-${NEW}.exe`)
 const INSTALL_DIR = path.join(process.env.LOCALAPPDATA, 'Programs', 'Finora')
 const EXE = path.join(INSTALL_DIR, 'Finora.exe')
 const DATA_DIR = path.join(process.env.LOCALAPPDATA, 'Finora')
+const PROFILE_DIR = path.join(process.env.APPDATA, 'Finora')
+const SHELL_LOG = path.join(DATA_DIR, 'logs', 'shell.log')
 fs.mkdirSync(OUT, { recursive: true })
 fs.mkdirSync(WORK, { recursive: true })
 
@@ -32,13 +39,23 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const STEPS = [
   ['1-session', 'Session facts'],
-  ['2-download', 'Download and checksums'],
-  ['3-install', 'Silent install'],
-  ['4-shortcuts', 'Shortcuts and exe identity'],
-  ['5-open', 'Open the app, sign-in screen'],
-  ['6-alert', 'Windows alert for a bill due today'],
-  ['7-shortcuts-after', 'Shortcuts after the alert'],
-  ['8-uninstall', 'Close and uninstall'],
+  ['A-build', 'Installer built from this commit'],
+  ['B1-download', `Download of ${FROM} and checksums`],
+  ['B2-install', `Silent install of ${FROM}`],
+  ['B3-data', 'Synthetic person, accounts, movements, card, budget, goal, bill'],
+  ['B4-alert-old', 'Windows alerts on, one alert, the old "Electron" shortcut'],
+  ['B5-saved', 'Saved API answers, app closed'],
+  ['C-install-over', 'Silent install of the built version over it'],
+  ['D1-data-folder', 'Data folders unchanged by the installer'],
+  ['D2-sign-in', 'First start: same user and password'],
+  ['D3-update-log', 'Backup, web cache and API of the update'],
+  ['D4-records', 'Every list and amount equal'],
+  ['D5-shortcuts', 'One Finora shortcut, no Electron one'],
+  ['D6-exe', 'Name, version and icon of the exe'],
+  ['D7-installed-entry', 'Installed-programs entry'],
+  ['E1-do-not-disturb', 'Do not disturb switched off'],
+  ['E2-alert', 'Windows alert in the new version'],
+  ['F-uninstall', 'Close and uninstall'],
 ]
 const results = Object.fromEntries(
   STEPS.map(([id, title]) => [id, { title, status: 'not proven', reason: 'not reached', facts: {} }]),
@@ -73,6 +90,15 @@ async function step(id, minutes, fn) {
   return entry.status === 'ok'
 }
 
+/** Only for a failed build or an installer that was not verified: nothing after it can mean anything. */
+function stopAfter(id, why) {
+  for (const [later] of STEPS.slice(STEPS.findIndex(([step]) => step === id) + 1)) {
+    results[later].reason = `the run stops: ${why}`
+  }
+  save()
+  process.exit(1)
+}
+
 /* ---------- PowerShell and Electron helpers ---------- */
 
 function ps(script, args = [], timeout = 90_000) {
@@ -84,10 +110,10 @@ function ps(script, args = [], timeout = 90_000) {
   if (r.status !== 0) throw new Error(`${script}: ${r.error?.message || r.stderr || `exit ${r.status}`}`)
 }
 
-function psJson(script, args = []) {
+function psJson(script, args = [], timeout) {
   const out = path.join(WORK, `${script}.json`)
   fs.rmSync(out, { force: true })
-  ps(script, [...args, '-Out', out])
+  ps(script, [...args, '-Out', out], timeout)
   return JSON.parse(fs.readFileSync(out, 'utf8'))
 }
 
@@ -101,6 +127,8 @@ const tryShot = (name, facts) => {
     facts.screenshotError = error.message
   }
 }
+
+const exeFacts = (picture, exe = EXE) => psJson('exe.ps1', ['-Exe', exe, '-IconOut', path.join(OUT, picture)])
 
 /** Shell.Application first; Electron's readShortcutLink for those it leaves without an app id. */
 function shortcuts() {
@@ -131,6 +159,8 @@ function shortcuts() {
   return links
 }
 
+const named = (links, name) => links.filter((link) => link.name.toLowerCase() === name)
+
 /** Top level of a folder, or null when it is not there. */
 function listing(dir) {
   if (!fs.existsSync(dir)) return null
@@ -138,6 +168,24 @@ function listing(dir) {
     name: entry.name,
     bytes: entry.isFile() ? fs.statSync(path.join(dir, entry.name)).size : null,
   }))
+}
+
+/** Relative path -> sha256 of every file under a folder. */
+function fingerprint(dir) {
+  const files = {}
+  if (!fs.existsSync(dir)) return files
+  for (const entry of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue
+    const file = path.join(entry.parentPath, entry.name)
+    let value
+    try {
+      value = createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+    } catch (error) {
+      value = `unreadable: ${error.code}`
+    }
+    files[path.relative(dir, file)] = value
+  }
+  return files
 }
 
 /** The end of the app's own logs, to explain a start that fails. */
@@ -150,12 +198,11 @@ function keepLogs() {
   }
 }
 
+const shellLog = () => (fs.existsSync(SHELL_LOG) ? fs.readFileSync(SHELL_LOG, 'utf8') : '')
+
 /* ---------- download ---------- */
 
-async function download(name) {
-  const file = path.join(WORK, name)
-  const response = await fetch(`${RELEASE}/${name}`, { signal: AbortSignal.timeout(5 * 60_000) })
-  if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`)
+async function hashes(stream, file) {
   const sha256 = createHash('sha256')
   const sha512 = createHash('sha512')
   let bytes = 0
@@ -167,9 +214,18 @@ async function download(name) {
       done(null, chunk)
     },
   })
-  await pipeline(Readable.fromWeb(response.body), tap, fs.createWriteStream(file))
+  const sink = file ? fs.createWriteStream(file) : new Writable({ write: (_c, _e, done) => done() })
+  await pipeline(stream, tap, sink)
   return { file, bytes, sha256: sha256.digest('hex'), sha512: sha512.digest('base64') }
 }
+
+async function download(name) {
+  const response = await fetch(`${RELEASE}/${name}`, { signal: AbortSignal.timeout(5 * 60_000) })
+  if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`)
+  return hashes(Readable.fromWeb(response.body), path.join(WORK, name))
+}
+
+const sha512Of = (latestYml) => fs.readFileSync(latestYml, 'utf8').match(/^sha512:\s*(\S+)/m)?.[1]
 
 /* ---------- the app ---------- */
 
@@ -177,6 +233,27 @@ let lib = null
 let app = null
 let browser = null
 let page = null
+
+/** Starts the installed app and waits for its window. */
+async function openApp(facts) {
+  app = lib.launchApp(EXE)
+  // Without a listener, a launch that fails would end the whole run.
+  app.child.on('error', (error) => (facts.launchError = error.message))
+  browser = await lib.connectCdp(app.port, 60_000)
+  page = await lib.waitForMain(browser, { timeout: 180_000 })
+  facts.msToWindow = Date.now() - app.t0
+  await page.addInitScript(watchAlerts)
+}
+
+async function closeOpenApp(facts) {
+  if (!app) return
+  facts.closedByItself = await lib.closeApp(app, browser)
+  app = browser = page = null
+}
+
+const needPage = () => {
+  if (!page) throw new NotProven('the app window is not available (see the earlier steps)')
+}
 
 /** Counts the alerts the page creates and what Windows answers, without changing them. */
 function watchAlerts() {
@@ -197,8 +274,6 @@ function watchAlerts() {
   }
 }
 
-const alertsSeen = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('probe-alerts') || '[]'))
-
 const call = (method, route, body) =>
   page.evaluate(
     async ({ method, route, body }) => {
@@ -214,9 +289,163 @@ const call = (method, route, body) =>
     { method, route, body },
   )
 
-async function causeAlert(facts) {
-  await lib.registerViaUi(page, lib.uniqueIdentity())
-  facts.registered = true
+const pad = (n) => String(n).padStart(2, '0')
+const now = new Date()
+const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+const month = today.slice(0, 7)
+
+const expenseCategory = async () =>
+  (await call('GET', '/categories')).find((c) => c.type === 'EXPENSE' && c.active)
+
+const billDueToday = async (description, amount) =>
+  call('POST', '/commitments', {
+    description, amount, categoryId: (await expenseCategory()).id, cadence: 'MONTHLY', dueDay: now.getDate(),
+    startDate: today, endDate: null, active: true, paymentMethod: 'PIX', executionMode: 'MANUAL',
+    targetKind: 'PROJECTION_ONLY', accountId: null, creditCardId: null, installmentCount: null, currency: 'BRL',
+  })
+
+async function seed(facts) {
+  const expense = await expenseCategory()
+  const income = (await call('GET', '/categories')).find((c) => c.type === 'INCOME' && c.active)
+  const amounts = { BRL: [1000.5, 6200.55, 1234.56], USD: [200, 850.25, 19.99] }
+  for (const [currency, [openingBalance, earned, spent]] of Object.entries(amounts)) {
+    const account = await call('POST', '/accounts', {
+      name: `Conta Teste ${currency}`, type: 'CHECKING', openingBalance, currency,
+    })
+    for (const [type, amount, description, category] of [
+      ['INCOME', earned, `Receita Teste ${currency}`, income],
+      ['EXPENSE', spent, `Despesa Teste ${currency} ação ç`, expense],
+    ]) {
+      await call('POST', '/transactions', {
+        type, amount, description, date: today, categoryId: category.id, accountId: account.id, currency,
+      })
+    }
+  }
+  const card = await call('POST', '/credit-cards', {
+    name: 'Cartao Teste', brand: 'VISA', lastFourDigits: '1234', creditLimit: 5000, closingDay: 5, dueDay: 12,
+    currency: 'BRL',
+  })
+  await call('POST', `/credit-cards/${card.id}/purchases`, {
+    description: 'Compra parcelada', categoryId: expense.id, purchaseDate: today, totalAmount: 1000,
+    installmentCount: 3,
+  })
+  await call('POST', '/budgets', { month, categoryId: expense.id, limitAmount: 2000 })
+  await call('POST', '/goals', { name: 'Meta Teste', targetAmount: 10000, currentAmount: 250.25, currency: 'BRL' })
+  await billDueToday('Conta de agua', 87.65)
+  facts.created = 'two accounts (BRL, USD), four movements, card and purchase, budget, goal, bill due today'
+}
+
+/**
+ * What the API answers for everything the person has. With `strict`, a section that cannot be read
+ * ends the step; otherwise its error takes its place and shows in the comparison.
+ */
+async function records(strict) {
+  const out = {}
+  const read = async (name, route) => {
+    out[name] = await call('GET', route).catch((error) => {
+      if (strict) throw error
+      return { error: error.message }
+    })
+  }
+  await read('accounts', '/accounts')
+  await read('overview', '/accounts/overview')
+  await read('transactions', '/transactions?size=100')
+  await read('commitments', '/commitments')
+  await read('cards', '/credit-cards')
+  for (const card of Array.isArray(out.cards) ? out.cards : []) {
+    await read(`purchases-${card.id}`, `/credit-cards/${card.id}/purchases`)
+    await read(`invoices-${card.id}`, `/credit-cards/${card.id}/invoices`)
+  }
+  await read('budgets', `/budgets?month=${month}`)
+  await read('goals', '/goals')
+  await read('categories', '/categories')
+  await read('settings', '/settings')
+  await read('notificationPreferences', '/notification-preferences')
+  return out
+}
+
+/**
+ * Creates a bill due today and reloads the screen: the product asks for alerts when it opens (the
+ * first run showed that the window getting the focus caused none). A toast stays a few seconds, so
+ * the pictures start at once.
+ */
+async function causeAlert(facts, prefix) {
+  await page.evaluate(watchAlerts)
+  await page.evaluate(() => sessionStorage.removeItem('probe-alerts'))
+  facts.bill = `Conta de luz ${Date.now().toString(36)}`
+  await billDueToday(facts.bill, 39.9)
+  await page.reload()
+  desktopShot(prefix, 10)
+  facts.alerts = await page.evaluate(() => JSON.parse(sessionStorage.getItem('probe-alerts') || '[]'))
+  if (!facts.alerts.length) throw new NotProven('the page created no alert')
+}
+
+/* ---------- the run ---------- */
+
+// A promise left behind by a step that failed must not end the run.
+process.on('unhandledRejection', (reason) => console.log(`UNHANDLED ${reason?.message || reason}`))
+
+await step('1-session', 3, async (facts) => {
+  Object.assign(facts, psJson('facts.ps1'))
+})
+
+const built = await step('A-build', 5, async (facts) => {
+  facts.buildOutcome = process.env.BUILD_OUTCOME
+  if (facts.buildOutcome !== 'success') throw new Error(`the build step ended as "${facts.buildOutcome}" (see the job log)`)
+  const { bytes, sha256, sha512 } = await hashes(fs.createReadStream(BUILT))
+  Object.assign(facts, { name: path.basename(BUILT), bytes, sha256, version: NEW })
+  if (sha512 !== sha512Of(path.join(path.dirname(BUILT), 'latest.yml'))) throw new Error('sha512 differs from latest.yml')
+  if (NEW.localeCompare(FROM, undefined, { numeric: true }) <= 0) throw new Error(`${NEW} is not above ${FROM}`)
+})
+if (!built) stopAfter('A-build', 'the build failed')
+
+const verified = await step('B1-download', 8, async (facts) => {
+  if (!PUBLISHED[FROM]) throw new Error(`no pinned checksum for ${FROM}`)
+  const yml = await download('latest.yml')
+  const expected = sha512Of(yml.file)
+  const exe = await download(`Finora-Setup-${FROM}.exe`)
+  Object.assign(facts, { bytes: exe.bytes, sha256: exe.sha256, sha512: exe.sha512, latestYmlSha512: expected })
+  if (exe.sha512 !== expected) throw new Error('sha512 differs from latest.yml')
+  if (exe.sha256 !== PUBLISHED[FROM]) throw new Error('sha256 differs from the pinned one')
+})
+if (!verified) stopAfter('B1-download', 'the installer was not verified')
+
+function install(installer, facts) {
+  const r = spawnSync(installer, ['/S'], { timeout: 5 * 60_000 })
+  facts.exitCode = r.status
+  if (r.error) throw r.error
+  if (r.status !== 0) throw new Error(`the installer ended with ${r.status}`)
+}
+
+await step('B2-install', 6, async (facts) => {
+  install(path.join(WORK, `Finora-Setup-${FROM}.exe`), facts)
+  Object.assign(facts, exeFacts('exe-icon-old.png'))
+  facts.shortcuts = shortcuts()
+  if (!facts.exists) throw new Error('Finora.exe is not there')
+  if (!String(facts.productVersion).length) throw new Error('the exe has no version')
+  if (!facts.uninstallEntries.some((entry) => entry.version === FROM)) throw new Error(`no installed entry of ${FROM}`)
+})
+
+let identity = null
+
+await step('B3-data', 8, async (facts) => {
+  lib = await import('../apps/desktop/shell/scripts/lib.mjs')
+  if (!fs.existsSync(EXE)) throw new Error('Finora.exe is not there (see B2-install)')
+  try {
+    await openApp(facts)
+    facts.screen = await lib.waitForFirstHeading(page, 60_000)
+    const person = lib.uniqueIdentity()
+    await lib.registerViaUi(page, person)
+    identity = person
+    await seed(facts)
+  } finally {
+    tryShot('B3-data', facts)
+    keepLogs()
+  }
+})
+
+await step('B4-alert-old', 6, async (facts) => {
+  needPage()
   // pushState keeps the page in memory, as a click on the menu does.
   await page.evaluate(() => {
     history.pushState({}, '', '/settings')
@@ -231,133 +460,150 @@ async function causeAlert(facts) {
   if (!facts.preferences.browserEnabled || facts.permission !== 'granted') {
     throw new Error('the settings screen did not turn the Windows alerts on')
   }
-  tryShot('6-settings', facts)
-
-  await page.addInitScript(watchAlerts)
-  await page.evaluate(watchAlerts)
-  const category = (await call('GET', '/categories')).find((c) => c.type === 'EXPENSE' && c.active)
-  const now = new Date()
-  const pad = (n) => String(n).padStart(2, '0')
-  facts.bill = `Conta de luz ${now.getTime().toString(36)}`
-  await call('POST', '/commitments', {
-    description: facts.bill, amount: 39.9, categoryId: category.id, cadence: 'MONTHLY', dueDay: now.getDate(),
-    startDate: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`, endDate: null,
-    active: true, paymentMethod: 'PIX', executionMode: 'MANUAL', targetKind: 'PROJECTION_ONLY',
-    accountId: null, creditCardId: null, installmentCount: null, currency: 'BRL',
-  })
-
-  // The product asks for alerts when the window gets the focus. A toast stays a few seconds, so
-  // the pictures start at once.
-  facts.trigger = 'minimise and restore'
-  try {
-    ps('window.ps1', ['-Show', '6'])
-    await sleep(3000)
-    ps('window.ps1', ['-Show', '9'])
-  } catch (error) {
-    facts.windowError = error.message
-  }
-  desktopShot('6-alert', 10)
-  facts.alerts = await alertsSeen()
-
-  if (!facts.alerts.length) {
-    // It also asks when the screen opens: the second way the product has.
-    facts.trigger = 'reload of the screen (the focus caused no alert)'
-    await page.reload()
-    desktopShot('6-alert-reload', 10)
-    facts.alerts = await alertsSeen()
-  }
-  if (!facts.alerts.length) throw new NotProven('the page created no alert after either trigger')
-  throw new NotProven(
-    'the page created an alert; a script cannot tell whether Windows drew it. ' +
-      'Proven only if the toast is visible in one of the 6-alert*.png pictures.',
-  )
-}
-
-/* ---------- the eight steps ---------- */
-
-// A promise left behind by a step that failed must not end the run.
-process.on('unhandledRejection', (reason) => console.log(`UNHANDLED ${reason?.message || reason}`))
-
-await step('1-session', 3, async (facts) => {
-  Object.assign(facts, psJson('facts.ps1'))
-})
-
-const verified = await step('2-download', 8, async (facts) => {
-  const yml = await download('latest.yml')
-  const expected = fs.readFileSync(yml.file, 'utf8').match(/^sha512:\s*(\S+)/m)?.[1]
-  const exe = await download(INSTALLER)
-  Object.assign(facts, { bytes: exe.bytes, sha256: exe.sha256, sha512: exe.sha512, latestYmlSha512: expected })
-  if (exe.sha512 !== expected) throw new Error('sha512 differs from latest.yml')
-  if (exe.sha256 !== SHA256) throw new Error('sha256 differs from the pinned one')
-})
-
-if (!verified) {
-  for (const [id] of STEPS.slice(2)) results[id].reason = 'the run stops: the installer was not verified'
-  save()
-  process.exit(1)
-}
-
-await step('3-install', 6, async (facts) => {
-  const r = spawnSync(path.join(WORK, INSTALLER), ['/S'], { timeout: 5 * 60_000 })
-  facts.exitCode = r.status
-  if (r.error) throw r.error
-  facts.files = listing(INSTALL_DIR)
-  facts.appIcon = fs.existsSync(path.join(INSTALL_DIR, 'resources', 'icon.ico'))
-  Object.assign(facts, psJson('exe.ps1', ['-Exe', EXE, '-IconOut', path.join(OUT, 'exe-icon.png')]))
-  if (r.status !== 0) throw new Error(`the installer ended with ${r.status}`)
-  if (!facts.exists) throw new Error('Finora.exe is not there')
-  if (!String(facts.productVersion).startsWith(VERSION)) throw new Error(`version is ${facts.productVersion}`)
-})
-
-await step('4-shortcuts', 4, async (facts) => {
+  await causeAlert(facts, 'B4-alert-old')
   facts.shortcuts = shortcuts()
-  facts.expectedAppUserModelId = APP_ID
-  Object.assign(facts, { exe: psJson('exe.ps1', ['-Exe', EXE, '-IconOut', path.join(OUT, 'exe-icon.png')]) })
-  const finora = facts.shortcuts.find((link) => link.name.toLowerCase() === 'finora')
-  if (!finora) throw new Error('no Start menu shortcut called Finora')
-  if (!finora.appUserModelId) throw new NotProven('neither method read the AppUserModelID')
-  if (finora.appUserModelId !== APP_ID) throw new Error(`AppUserModelID is ${finora.appUserModelId}`)
+  if (!named(facts.shortcuts, 'electron').length) throw new NotProven('no "Electron" shortcut after the alert')
 })
 
-await step('5-open', 6, async (facts) => {
-  lib = await import('../apps/desktop/shell/scripts/lib.mjs')
+let before = null
+let dataBefore = null
+
+await step('B5-saved', 6, async (facts) => {
   try {
-    if (!fs.existsSync(EXE)) throw new Error('Finora.exe is not there (see 3-install)')
-    app = lib.launchApp(EXE)
-    // Without a listener, a launch that fails would end the whole run.
-    app.child.on('error', (error) => (facts.launchError = error.message))
-    browser = await lib.connectCdp(app.port, 60_000)
-    page = await lib.waitForMain(browser, { timeout: 180_000 })
-    facts.msToWindow = Date.now() - app.t0
-    facts.screen = await lib.waitForFirstHeading(page, 60_000)
-    await sleep(2000)
-    if (facts.screen !== 'login') throw new Error(`the first screen is ${facts.screen}, not sign-in`)
+    needPage()
+    const answers = await records(true)
+    fs.writeFileSync(path.join(OUT, 'before.json'), JSON.stringify(answers, null, 2))
+    facts.sections = Object.keys(answers)
+    before = answers
+    // Signed out without "Sair", which would delete the offline copy.
+    await page.context().clearCookies()
   } finally {
-    tryShot('5-open', facts)
+    await closeOpenApp(facts)
     keepLogs()
   }
 })
 
-await step('6-alert', 6, async (facts) => {
-  if (!page) throw new NotProven('the app window is not available (see 5-open)')
+let logBefore = 0
+
+await step('C-install-over', 7, async (facts) => {
+  await closeOpenApp(facts)
+  dataBefore = { local: fingerprint(DATA_DIR), roaming: fingerprint(PROFILE_DIR) }
+  logBefore = shellLog().length
+  install(BUILT, facts)
+  await sleep(5000)
+  facts.shortcutsBeforeFirstStart = shortcuts()
+  if (shellLog().length !== logBefore) throw new Error('the installer started the app')
+  if (!exeFacts('exe-icon-new.png').exists) throw new Error('Finora.exe is not there')
+})
+
+await step('D1-data-folder', 4, async (facts) => {
+  if (!dataBefore) throw new NotProven('there is no fingerprint from before the install')
+  const changed = {}
+  for (const [name, dir] of [['local', DATA_DIR], ['roaming', PROFILE_DIR]]) {
+    facts[`${name}Files`] = Object.keys(dataBefore[name]).length
+    changed[name] = differences(dataBefore[name], fingerprint(dir))
+  }
+  facts.changed = changed
+  if (!Object.keys(dataBefore.local).some((file) => file.startsWith('pgdata'))) {
+    throw new NotProven('there was no database before the install (see B)')
+  }
+  const count = changed.local.length + changed.roaming.length
+  if (count) throw new Error(`${count} files of the data folders differ after the install`)
+})
+
+await step('D2-sign-in', 8, async (facts) => {
+  if (!fs.existsSync(EXE)) throw new Error('Finora.exe is not there (see C-install-over)')
   try {
-    await causeAlert(facts)
+    await openApp(facts)
+    facts.screen = await lib.waitForFirstHeading(page, 60_000)
+    if (!identity) throw new NotProven('no person was registered before (see B3-data)')
+    if (facts.screen !== 'login') throw new Error(`the first screen is ${facts.screen}, not sign-in`)
+    await lib.loginOnPage(page, identity)
+    const me = await call('GET', '/auth/me')
+    if (me.username !== identity.username) throw new Error('another person is signed in')
   } finally {
-    if (!facts.alerts) tryShot('6-stopped', facts)
+    tryShot('D2-sign-in', facts)
+    keepLogs()
   }
 })
 
-await step('7-shortcuts-after', 4, async (facts) => {
+await step('D3-update-log', 3, async (facts) => {
+  const lines = shellLog().slice(logBefore).split(/\r?\n/)
+  facts.lines = lines.filter((line) => /STARTUP|BACKUP|WEB CACHE|API HEALTHY|OLD SHORTCUT/.test(line))
+  facts.backups = listing(path.join(DATA_DIR, 'backups'))
+  const text = facts.lines.join('\n')
+  if (!text.includes(`API HEALTHY version=${NEW}`)) throw new Error(`the ${NEW} API did not report healthy`)
+  if (!text.includes('WEB CACHE CLEARED verdict=upgrade')) throw new Error('the web cache was not cleared')
+  if (!facts.backups?.some((entry) => entry.name.startsWith(`pgdata-${FROM}-`))) throw new Error('no backup of the old data')
+})
+
+await step('D4-records', 5, async (facts) => {
+  needPage()
+  if (!before) throw new NotProven('there are no saved answers from before (see B5-saved)')
+  const after = await records(false)
+  fs.writeFileSync(path.join(OUT, 'after.json'), JSON.stringify(after, null, 2))
+  facts.sections = Object.keys(before)
+  facts.differences = differences(before, after)
+  if (facts.differences.length) throw new Error(`${facts.differences.length} differences, listed in facts.differences`)
+})
+
+await step('D5-shortcuts', 4, async (facts) => {
   facts.shortcuts = shortcuts()
-  facts.electronShortcut = facts.shortcuts.some((link) => link.name.toLowerCase() === 'electron')
-  facts.notificationSettings = psJson('facts.ps1').notificationSettings
-  if (!results['6-alert'].facts.alerts?.length) {
-    throw new NotProven('read, but no alert was created before, so this says nothing about "after the alert"')
+  const finora = named(facts.shortcuts, 'finora')
+  if (finora.length !== 1 || facts.shortcuts.length !== 1) {
+    throw new Error(`expected one shortcut called Finora, found: ${facts.shortcuts.map((l) => l.name).join(', ') || 'none'}`)
+  }
+  const [link] = finora
+  const icon = `${path.join(INSTALL_DIR, 'resources', 'icon.ico')},0`
+  if (link.target.toLowerCase() !== EXE.toLowerCase()) throw new Error(`target is ${link.target}`)
+  if (link.icon.toLowerCase() !== icon.toLowerCase()) throw new Error(`icon is ${link.icon}`)
+  if (!link.appUserModelId) throw new NotProven('neither method read the AppUserModelID')
+  if (link.appUserModelId !== APP_ID) throw new Error(`AppUserModelID is ${link.appUserModelId}`)
+  if (!named(results['B4-alert-old'].facts.shortcuts ?? [], 'electron').length) {
+    throw new NotProven('there was no "Electron" shortcut before, so its removal was not exercised')
   }
 })
 
-await step('8-uninstall', 6, async (facts) => {
-  if (app) facts.closedByItself = await lib.closeApp(app, browser)
+await step('D6-exe', 4, async (facts) => {
+  Object.assign(facts, exeFacts('exe-icon-new.png'))
+  exeFacts('icon-expected.png', path.join(SHELL, 'build', 'icon.ico'))
+  const picture = (name) => (fs.existsSync(path.join(OUT, name)) ? fs.readFileSync(path.join(OUT, name)) : null)
+  const [old, current, expected] = ['exe-icon-old.png', 'exe-icon-new.png', 'icon-expected.png'].map(picture)
+  facts.iconSameAsPackedIco = Boolean(current && expected && current.equals(expected))
+  facts.iconDiffersFromOld = Boolean(current && old && !current.equals(old))
+  if (facts.productName !== 'Finora') throw new Error(`ProductName is ${facts.productName}`)
+  if (!String(facts.productVersion).startsWith(NEW)) throw new Error(`version is ${facts.productVersion}`)
+  if (!facts.iconDiffersFromOld) throw new Error('the exe icon is the same as in the old version, or was not read')
+})
+
+await step('D7-installed-entry', 3, async (facts) => {
+  facts.entries = exeFacts('exe-icon-new.png').uninstallEntries
+  if (facts.entries.length !== 1) throw new Error(`${facts.entries.length} installed entries of Finora`)
+  if (facts.entries[0].version !== NEW) throw new Error(`the entry says ${facts.entries[0].version}`)
+})
+
+const notifications = (action, name) =>
+  psJson('notifications.ps1', ['-Action', action, '-Prefix', path.join(OUT, name)], 3 * 60_000)
+
+await step('E1-do-not-disturb', 4, async (facts) => {
+  Object.assign(facts, notifications('DndOff', 'E1-dnd'))
+  if (!facts.found) throw new NotProven('no "do not disturb" switch was found: see the E1 pictures and facts')
+  if (facts.after !== 'Off') throw new Error(`do not disturb is ${facts.after}`)
+})
+
+await step('E2-alert', 7, async (facts) => {
+  needPage()
+  facts.doNotDisturb = results['E1-do-not-disturb'].facts.after ?? 'not read'
+  await causeAlert(facts, 'E2-toast')
+  facts.centre = notifications('Look', 'E2-after').centre
+  throw new NotProven(
+    'the page created an alert; a script cannot tell whether Windows drew it. ' +
+      'Proven only if it is visible in an E2-toast-*.png or E2-after-*.png picture.',
+  )
+})
+
+await step('F-uninstall', 7, async (facts) => {
+  await closeOpenApp(facts)
   keepLogs()
   const uninstaller = path.join(INSTALL_DIR, 'Uninstall Finora.exe')
   if (!fs.existsSync(uninstaller)) throw new Error('there is no uninstaller')
@@ -367,15 +613,17 @@ await step('8-uninstall', 6, async (facts) => {
   // The uninstaller returns at once and goes on from a copy of itself.
   for (let i = 0; i < 90 && fs.existsSync(EXE); i++) await sleep(2000)
   await sleep(10_000)
+  const links = shortcuts()
   facts.left = {
     installDir: listing(INSTALL_DIR),
     localData: listing(DATA_DIR),
-    roamingData: listing(path.join(process.env.APPDATA, 'Finora')),
-    shortcuts: shortcuts(),
-    uninstallEntries: psJson('exe.ps1', ['-Exe', EXE, '-IconOut', path.join(OUT, 'exe-icon.png')]).uninstallEntries,
+    roamingData: listing(PROFILE_DIR),
+    shortcuts: links,
+    electronShortcut: named(links, 'electron').length > 0,
+    uninstallEntries: exeFacts('exe-icon-new.png').uninstallEntries,
   }
   if (fs.existsSync(EXE)) throw new Error('Finora.exe is still there')
 })
 
-// A step that hit its limit may have left handles open.
-process.exit(0)
+// A step that hit its limit may have left handles open. A failed step makes the job red.
+process.exit(Object.values(results).some((entry) => entry.status === 'failed') ? 1 : 0)

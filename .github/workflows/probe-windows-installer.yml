@@ -1,7 +1,7 @@
 name: Probe Windows installer
 
-# Temporary, on a throwaway branch only: what can a hosted Windows runner prove about the
-# installed 1.3.0? No secret, nothing released, never merged.
+# Temporary, on a throwaway branch only: does the installer built from this commit upgrade the
+# published version with its data kept? No secret, nothing released, never merged.
 on:
   push:
     branches: ['probe/windows-installer']
@@ -11,9 +11,9 @@ permissions:
 
 jobs:
   probe:
-    name: Installed app probe
+    name: Upgrade of the installed app
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -21,23 +21,54 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            apps/desktop/shell/package-lock.json
 
-      # playwright-core and electron, at the versions of the shell's lockfile. The probe still
-      # runs when this fails: the steps that need them then say so.
+      # The build of the pull-request path of desktop-release.yml. No signing key: the installer
+      # is unsigned, as there.
+      - name: Install the pinned npm
+        run: npm install -g npm@12.2.3 --ignore-scripts
+      - name: Install web dependencies
+        run: npm --prefix apps/web ci
+      - name: Build web
+        run: npm --prefix apps/web run build
+      - name: Build the API app-image
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File apps/desktop/sidecar/build-app-image.ps1 -WithWeb
       - name: Install desktop shell dependencies
-        continue-on-error: true
-        timeout-minutes: 6
-        run: |
-          npm install -g npm@12.2.3 --ignore-scripts
-          npm --prefix apps/desktop/shell ci
-          npm --prefix apps/desktop/shell run setup:electron
+        run: npm --prefix apps/desktop/shell ci
+      - name: Desktop shell unit tests
+        run: npm --prefix apps/desktop/shell test
+      - name: Build the unsigned installer
+        id: build
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm --prefix apps/desktop/shell run release:build
 
-      # Shorter than the job limit, so that the upload below always has time to run.
-      - name: Run the probe
-        timeout-minutes: 20
+      # Only the fallback that reads a shortcut needs Electron itself.
+      - name: Set up Electron
+        continue-on-error: true
+        timeout-minutes: 5
+        run: npm --prefix apps/desktop/shell run setup:electron
+
+      # Runs after a failed build too, so that result.json says so. Shorter than what is left of
+      # the job limit, so that the upload below has time to run.
+      - name: Run the upgrade probe
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          PROBE_FROM_VERSION: '1.3.0'
         run: node probe/run.mjs
 
       - name: Upload the results
