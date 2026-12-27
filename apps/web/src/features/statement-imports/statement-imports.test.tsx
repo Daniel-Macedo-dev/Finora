@@ -1330,3 +1330,109 @@ describe('CategoryRuleManager', () => {
     expect(calls.some((call) => call.method === 'POST')).toBe(false)
   })
 })
+
+/* ---------- names with no space to break at ---------- */
+
+describe('names with a very long word', () => {
+  const LONG_CATEGORY = 'K'.repeat(60)
+  const LONG_ACCOUNT = 'C'.repeat(100)
+
+  /** The closed select may cut the name, so the whole of it is on the title. */
+  async function editRule(rule: CategoryRule) {
+    mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/category-mapping-rules'),
+        respond: () => jsonResponse([rule]),
+      },
+    ])
+    renderWithProviders(<CategoryRuleManager onClose={() => undefined} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Editar' }))
+    await screen.findByRole('option', { name: 'Alimentação' })
+    await screen.findByRole('option', { name: 'Carteira' })
+  }
+
+  it('names the chosen category on the rule form select, and nothing before a choice', async () => {
+    await editRule(RULES[0])
+    const select = screen.getByRole('combobox', { name: 'Categoria' })
+
+    expect(select).toHaveAttribute('title', 'Alimentação')
+    await userEvent.selectOptions(select, '')
+    expect(select).not.toHaveAttribute('title')
+  })
+
+  it('names the chosen account on the rule form select, and nothing for all accounts', async () => {
+    await editRule({ ...RULES[0], accountId: 3, accountName: 'Conta Corrente' })
+    const select = screen.getByRole('combobox', { name: 'Conta (opcional)' })
+
+    expect(select).toHaveAttribute('title', 'Conta Corrente')
+    await userEvent.selectOptions(select, '')
+    expect(select).not.toHaveAttribute('title')
+  })
+
+  it('names the chosen category on the select of each preview row', async () => {
+    mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/statement-imports/1'),
+        respond: () => jsonResponse({ ...BATCH, items: [BASE_ITEM, INCOME_ITEM] }),
+      },
+    ])
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+
+    expect(
+      await screen.findByRole('combobox', { name: `Categoria de ${BASE_ITEM.description}` }),
+    ).toHaveAttribute('title', 'Alimentação')
+    expect(
+      screen.getByRole('combobox', { name: `Categoria de ${INCOME_ITEM.description}` }),
+    ).not.toHaveAttribute('title')
+  })
+
+  it('marks only the long name of a rule, category and account alike', async () => {
+    mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/category-mapping-rules'),
+        respond: () =>
+          jsonResponse([
+            { ...RULES[0], categoryName: LONG_CATEGORY, accountId: 3, accountName: LONG_ACCOUNT },
+            { ...RULES[0], id: 6, pattern: 'mercado' },
+          ]),
+      },
+    ])
+    renderWithProviders(<CategoryRuleManager onClose={() => undefined} />)
+
+    expect(await screen.findByText(LONG_CATEGORY)).toHaveClass('si-long-word')
+    expect(screen.getByText(LONG_ACCOUNT)).toHaveClass('si-long-word')
+    expect(screen.getByText('Alimentação')).not.toHaveAttribute('class')
+  })
+
+  it('marks the category written on an imported row', async () => {
+    const imported: BatchDetail = {
+      ...BATCH,
+      status: 'COMPLETED',
+      items: [
+        {
+          ...BASE_ITEM,
+          status: 'IMPORTED',
+          transactionId: 501,
+          importable: false,
+          selectedCategoryName: LONG_CATEGORY,
+        },
+      ],
+    }
+    mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/statement-imports/1'),
+        respond: () => jsonResponse(imported),
+      },
+    ])
+    renderWithProviders(<ImportDetail batchId={1} onBack={() => undefined} />)
+
+    expect(await screen.findByRole('cell', { name: LONG_CATEGORY })).toHaveClass(
+      'si-c-category',
+      'si-long-word',
+    )
+  })
+})
