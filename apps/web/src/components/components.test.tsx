@@ -269,10 +269,13 @@ describe('LoadingCards', () => {
 
   // 40px and the 1px rule under it: the height of a kit list row.
   it('shapes a loading row as a kit row', () => {
-    render(<LoadingCards variant="rows" count={1} />)
+    // Two rows: the last one gives up its rule, so the first is the one to read.
+    render(<LoadingCards variant="rows" count={2} />)
 
     const row = screen.getByRole('status').querySelector('.loading-row')
     expect(row).toHaveClass('min-h-10', 'border-b', 'p-2')
+    // The one 24px line that, with the padding and the rule, makes the 41px.
+    expect(row?.querySelector('.loading-row-text')).toHaveClass('h-6')
   })
 
   it('keeps the height a page asks of a block', () => {
