@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { cn } from 'cn'
 import {
@@ -39,15 +39,28 @@ const EDGE_GAP = 8
 /** The items the keys can land on. */
 const REACHABLE = '[role="menuitem"]:not([data-disabled])'
 
+/** The box of an app shell bar, as it is now, while it is drawn. */
+function shown(selector: string) {
+  const element = document.querySelector(selector)
+  return element && element.getClientRects().length > 0 ? element.getBoundingClientRect() : null
+}
+
+/**
+ * Whether the button is wholly behind the fixed header: inside the window, so
+ * the library takes it as in view. A button of the header itself, or of a dialog
+ * (drawn over the header), is never behind it.
+ */
+function isBehindHeader(button: Element) {
+  if (button.closest('.shell-header, dialog')) return false
+  const header = shown('.shell-header')
+  return header !== null && button.getBoundingClientRect().bottom <= header.bottom
+}
+
 /**
  * The margins the menu must stay out of: the window edges, plus the app shell's
  * fixed bars (page header on top, phone tab bar at the bottom).
  */
 function visibleMargins() {
-  const shown = (selector: string) => {
-    const element = document.querySelector(selector)
-    return element && element.getClientRects().length > 0 ? element.getBoundingClientRect() : null
-  }
   const header = shown('.shell-header')
   const tabbar = shown('.tabbar')
   return {
@@ -67,8 +80,8 @@ function visibleMargins() {
  * button and brings it into view; the button holds the focus before an action
  * runs, so a dialog the action opens returns to it; the menu opens clear of the
  * fixed header, then scrolls with its button, under that header, and is not seen
- * while the button is out of view; a link item stays a link; a disabled item
- * cannot be reached or chosen.
+ * while the button is out of view (past the window, or wholly behind the
+ * header); a link item stays a link; a disabled item cannot be reached or chosen.
  */
 export default function ActionMenu({ label, trigger, items }: ActionMenuProps) {
   const [open, setOpen] = useState(false)
@@ -79,6 +92,24 @@ export default function ActionMenu({ label, trigger, items }: ActionMenuProps) {
     dialog: HTMLDialogElement | null
   }>()
   const triggerRef = useRef<HTMLButtonElement>(null)
+  // Kept, as `place` is, while the closing menu fades out.
+  const [behindHeader, setBehindHeader] = useState(false)
+  const checkHeader = useCallback(() => {
+    if (triggerRef.current) setBehindHeader(isBehindHeader(triggerRef.current))
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    // Captured: a scroll of any box can move the button. A resize changes the
+    // header's height, which is read at each check.
+    window.addEventListener('scroll', checkHeader, true)
+    window.addEventListener('resize', checkHeader)
+    return () => {
+      window.removeEventListener('scroll', checkHeader, true)
+      window.removeEventListener('resize', checkHeader)
+    }
+  }, [open, checkHeader])
+
   // The item to start on, by how the button was used.
   const entry = useRef<'first' | 'last'>('first')
   // Set until that item has the focus.
@@ -100,7 +131,10 @@ export default function ActionMenu({ label, trigger, items }: ActionMenuProps) {
 
   function change(next: boolean) {
     landing.current = next
-    if (next) setPlace({ margins: visibleMargins(), dialog: triggerRef.current?.closest('dialog') ?? null })
+    if (next) {
+      setPlace({ margins: visibleMargins(), dialog: triggerRef.current?.closest('dialog') ?? null })
+      checkHeader()
+    }
     setOpen(next)
   }
 
@@ -139,6 +173,7 @@ export default function ActionMenu({ label, trigger, items }: ActionMenuProps) {
         aria-labelledby={undefined}
         align="end"
         collisionPadding={place?.margins}
+        anchorHidden={behindHeader}
         container={place?.dialog ?? undefined}
         positionMethod={place?.dialog ? 'fixed' : undefined}
         ref={land}

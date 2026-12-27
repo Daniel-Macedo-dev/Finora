@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ActionMenu, { type ActionMenuItem } from './ActionMenu'
 import ConfirmDialog from './ConfirmDialog'
 import Dialog from './Dialog'
@@ -280,6 +280,126 @@ describe('ActionMenu', () => {
   })
 })
 
+describe('under the app header', () => {
+  const box = (top: number, bottom: number) =>
+    ({ top, bottom, left: 500, right: 524, width: 24, height: bottom - top, x: 500, y: top }) as DOMRect
+
+  // jsdom has no layout: the header, the button and the window get their boxes.
+  const place = (element: Element, top: number, bottom: number) => {
+    vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(box(top, bottom))
+    vi.spyOn(element, 'getClientRects').mockReturnValue([box(top, bottom)] as unknown as DOMRectList)
+  }
+
+  beforeEach(() => {
+    Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 1000 })
+    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 700 })
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(document.documentElement, 'clientWidth')
+    Reflect.deleteProperty(document.documentElement, 'clientHeight')
+    vi.restoreAllMocks()
+  })
+
+  const menu = (
+    <ActionMenu
+      label="Ações de Mercado"
+      trigger={<button type="button">Mais ações</button>}
+      items={[{ label: 'Arquivar' }, { label: 'Editar' }]}
+    />
+  )
+  const header = () => screen.getByRole('banner')
+  /** What Base UI's `data-anchor-hidden` is on: the classes there hide the menu. */
+  const positioner = () => screen.getByRole('menu').parentElement as HTMLElement
+  const moveButton = async (top: number) => {
+    place(trigger(), top, top + 32)
+    fireEvent.scroll(window)
+    await settle()
+  }
+
+  it('hides the menu while its button is wholly behind the header, and shows it back', async () => {
+    render(
+      <>
+        <header className="shell-header" />
+        {menu}
+      </>,
+    )
+    place(header(), 0, 69)
+    place(trigger(), 200, 232)
+    await userEvent.click(trigger())
+    await waitFor(() => expect(item('Arquivar')).toHaveFocus())
+    await settle()
+    expect(positioner()).not.toHaveAttribute('data-anchor-hidden')
+
+    await moveButton(30)
+    expect(positioner()).toHaveAttribute('data-anchor-hidden')
+    expect(positioner()).toHaveClass('data-anchor-hidden:opacity-0', 'data-anchor-hidden:pointer-events-none')
+    // Not seen, it keeps the focus and the keys.
+    expect(item('Arquivar')).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    await waitFor(() => expect(item('Editar')).toHaveFocus())
+
+    // A part of the button under the header's edge is in view.
+    await moveButton(60)
+    expect(positioner()).not.toHaveAttribute('data-anchor-hidden')
+
+    // The header's height is read as it is now, not as it was on opening.
+    place(header(), 0, 97)
+    fireEvent(window, new Event('resize'))
+    await settle()
+    expect(positioner()).toHaveAttribute('data-anchor-hidden')
+
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    await settle()
+    expect(trigger()).toHaveFocus()
+  })
+
+  it('does not show a menu opened with its button already behind the header', async () => {
+    render(
+      <>
+        <header className="shell-header" />
+        {menu}
+      </>,
+    )
+    place(header(), 0, 69)
+    place(trigger(), 30, 62)
+    trigger().focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(item('Arquivar')).toHaveFocus())
+    await settle()
+
+    expect(positioner()).toHaveAttribute('data-anchor-hidden')
+  })
+
+  it('shows the menu of a button that is part of the header', async () => {
+    render(<header className="shell-header">{menu}</header>)
+    place(header(), 0, 69)
+    place(trigger(), 20, 52)
+    await userEvent.click(trigger())
+    await settle()
+
+    expect(positioner()).not.toHaveAttribute('data-anchor-hidden')
+  })
+
+  it('shows the menu of a button in a dialog, which is drawn over the header', async () => {
+    render(
+      <>
+        <header className="shell-header" />
+        <Dialog open title="Editar item" onClose={() => {}}>
+          {menu}
+        </Dialog>
+      </>,
+    )
+    place(document.querySelector('.shell-header')!, 0, 69)
+    place(trigger(), 20, 52)
+    await userEvent.click(trigger())
+    await settle()
+
+    expect(positioner()).not.toHaveAttribute('data-anchor-hidden')
+  })
+})
+
 describe('inside a modal dialog', () => {
   // A popup drawn outside a modal dialog is inert, and under its backdrop.
   it('draws the menu inside the dialog, and Escape closes the menu alone', async () => {
@@ -318,9 +438,6 @@ describe('inside a modal dialog', () => {
       expect(button).toBeDisabled()
       expect(button).toHaveClass('disabled:cursor-not-allowed')
       expect(button.className).not.toMatch(/(^|\s)(disabled:)?pointer-events-none(\s|$)/)
-      button.title = 'Indisponível sem conexão'
-      expect(screen.getByTitle('Indisponível sem conexão')).toBe(button)
-      button.removeAttribute('title')
     }
   })
 })

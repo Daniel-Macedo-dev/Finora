@@ -28,6 +28,7 @@ function DropdownMenuContent({
   collisionPadding,
   container,
   positionMethod,
+  anchorHidden,
   className,
   children,
   ...props
@@ -37,7 +38,10 @@ function DropdownMenuContent({
     "align" | "alignOffset" | "side" | "sideOffset" | "collisionPadding" | "positionMethod"
   > &
   /** Where the menu is portalled: a modal <dialog> must hold its own popups. */
-  Pick<MenuPrimitive.Portal.Props, "container">) {
+  Pick<MenuPrimitive.Portal.Props, "container"> & {
+    /** The button is out of view in a way the library does not see. */
+    anchorHidden?: boolean
+  }) {
   // The portal's own box would be one more item of a flex container, gap and all.
   return (
     <MenuPrimitive.Portal container={container} className="contents">
@@ -51,6 +55,8 @@ function DropdownMenuContent({
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         positionMethod={positionMethod}
+        // Only ever added: the library's own mark is left as it is.
+        {...(anchorHidden ? { "data-anchor-hidden": "" } : undefined)}
       >
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
