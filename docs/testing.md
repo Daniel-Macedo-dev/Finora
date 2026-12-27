@@ -729,9 +729,27 @@ Há um teste por página, estado, tamanho (1000x700, 1280x800, 1920x1080) e tema
 (claro e escuro), e o título diz os quatro: `transactions menu 1000x700 dark`.
 A página carregada se chama `loaded`. Um estado sem cliques (o carregado, o de
 erro e o vazio) é fotografado com a página inteira; um estado com cliques (menu,
-diálogo, validação, recusa, foco pelo teclado) fotografa a janela.
+diálogo, validação, recusa, foco pelo teclado) fotografa a janela, salvo quando
+ele pede a página inteira (`whole`).
 Cada página do `App.tsx` tem o estado carregado, inclusive `/` (`root`) e uma
 rota desconhecida (`unknown-route`).
+
+Além do carregado, os estados de entrada, perfil, avisos e relatórios são:
+
+- entrada (`login`): validação, recusa e foco pelo teclado. A sessão expirada
+  não é coberta: nenhum código do produto a define;
+- cadastro (`register`): validação, recusa e código de recuperação;
+- recuperação de senha (`forgot-password`): validação e recusa;
+- perfil (`profile`): validação, recusa, salvo, sem código de recuperação,
+  formulário do código e código exibido;
+- avisos (`notifications`): filtro vazio, "Não lidas" vazio, erro, ações
+  recusadas, mais de uma página e o painel do sino com avisos e vazio;
+- relatório anual (`reports`): carregando, erro, ano sem lançamentos, todos os
+  meses abertos, moeda estrangeira com as taxas usadas e a marca de cotação
+  defasada (`foreign-stale`), cotação ausente e download recusado;
+- resumo do mês (`month-summary`): carregando, erro, mês sem lançamentos,
+  "Observações" aberto e com erro, erro na comparação dos seis meses, cotação
+  ausente e aviso de código de recuperação (também no Início, `dashboard`).
 
 O teste **falha** só quando o texto exigido pelo estado não aparece (ou um passo
 não acontece), quando o aplicativo faz uma chamada que a API de mentira não
@@ -792,7 +810,8 @@ fotografar, apague a pasta `before-*`: ela foi tirada com os anteriores.
 **Para acrescentar um estado**, escreva uma entrada em
 `apps/web/e2e/screen-states.ts`: página, nome do estado, caminho, `signedIn`
 (só quando for `false`), `replies` com o que a API responde de diferente, por
-método e caminho (`'GET /goals'`, com `status` quando for uma recusa), `steps`
+método e caminho (`'GET /goals'`, com `status` quando for uma recusa, `hold`
+para a chamada que fica sem resposta, no estado de carregamento), `steps`
 com os cliques e `requires`, o texto que precisa estar visível no fim. Os
 tamanhos e temas vêm sozinhos. Para um erro de leitura use um status 4xx: um
 5xx é repetido pelo aplicativo antes de aparecer. Os dados comuns ficam em

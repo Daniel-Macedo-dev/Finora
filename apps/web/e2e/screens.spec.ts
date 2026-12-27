@@ -131,9 +131,9 @@ async function capture(
     }
   })
   const waiting = inFlight(page)
-  // A plain page whole; after clicks, what the window shows.
+  // A plain page whole; after clicks, what the window shows, unless the state says otherwise.
   const shoot = () =>
-    page.screenshot({ fullPage: state.steps === undefined, animations: 'disabled', caret: 'hide' })
+    page.screenshot({ fullPage: state.whole ?? state.steps === undefined, animations: 'disabled', caret: 'hide' })
   await page.goto(`${BUILD_ORIGIN}${state.path}`)
   if (state.steps) {
     // No step until the page it starts from is done, so that a click never
@@ -141,6 +141,8 @@ async function capture(
     const start = STATES.find((other) => other.state === 'loaded' && other.path === state.path)!
     await settled(page, `${start.page} loaded`, start.requires, waiting, shoot)
     await state.steps(page)
+    // A whole page is shot from its top, or the sticky header lands in the middle of it.
+    if (state.whole) await page.evaluate(() => window.scrollTo(0, 0))
   }
   const png = await settled(page, `${state.page} ${state.state}`, state.requires, waiting, shoot)
   return { page, png }
