@@ -396,6 +396,13 @@ A versão **1.3.0** foi publicada em 26/12/2026, com a tag `v1.3.0` e as notas e
 um desenho novo para as telas na janela do aplicativo e corrige a previsão de quem
 arquivou uma conta, o envio duplicado de formulários e outras falhas.
 
+A versão **1.3.1** está preparada, ainda sem tag e sem publicação, com as notas em
+[releases/1.3.1.md](releases/1.3.1.md). São correções: o nome e o ícone do Finora nos
+avisos do Windows e na barra de tarefas, a revisão da importação de extrato e ajustes
+em orçamentos, Extrato e "Resumo do mês"; um salvamento feito no Extrato continua à
+vista quando a conferência da sessão falha. Fechar um diálogo com campos alterados
+pergunta antes de descartar.
+
 O ajuste fino do tempo de abertura fica como trabalho próprio. Fica de fora, por
 decisão: assinatura de código paga, loja, outros sistemas. Ver [desktop.md](desktop.md).
 

@@ -974,13 +974,41 @@ em `apps/web/src/`.
   (ícone nas janelas, no instalador e no atalho) e `windowsTheme.test.js` (janelas de
   abertura e de erro no tema claro ou escuro).
 
+## Cobertura do que a 1.3.1 entrega
+
+Classes de API ficam em `apps/api/src/test/java/com/finora/api/<pacote>/`; as de web
+em `apps/web/src/`.
+
+- **Pergunta antes de descartar um formulário preenchido:**
+  `components/Dialog.test.tsx`.
+- **Tela mantida enquanto um salvamento não tem resposta, inclusive o feito no
+  Extrato:** `features/auth/require-auth-save.test.tsx` e
+  `features/home/useKeptOnScreen.test.tsx`.
+- **Crédito legado, salvamento não confirmado e foco:**
+  `features/legacy-conversions/legacy-conversions.test.tsx`.
+- **"Já está lançado" com mais de uma data:**
+  `features/commitments/occurrences-link.test.tsx`.
+- **Importação de extrato:** `features/statement-imports/statement-imports.test.tsx`.
+- **Orçamento no limite e cotação antiga:**
+  `features/budgets/budgets-layout.test.tsx`,
+  `features/dashboard/insights-coverage.test.tsx` e `InsightConvertedApiTest`
+  (`insight`).
+- **Extrato com conta arquivada:** `features/home/home.test.tsx`.
+- **"Resumo do mês" e controle do mês:** `features/dashboard/month-summary.test.tsx` e
+  `components/components.test.tsx`.
+- **Casca** (`apps/desktop/shell/test/`): `guard.test.js` (a 1.3.1 é aceita como
+  atualização da 1.3.0, da 1.2.0, da 1.1.0 e da 0.0.1; voltar à 1.3.0 é recusado),
+  `icon.test.js` (nome e ícone no `Finora.exe` e o instalador) e
+  `test/startMenu.test.js` (remoção do atalho antigo "Electron"). A suíte da casca
+  tem 280 testes, todos aprovados.
+
 ## Aplicativo para Windows
 
 Casca (`apps/desktop/shell`): `npm --prefix apps/desktop/shell test` roda `node --test`
 sem dependência extra e cobre comparação de versões e recusa de versão mais antiga,
 rotação e cópia fria de backup, navegação da janela, processos sobrados, formato e
 verificação da assinatura Ed25519, o portão de decisão da atualização e o script de
-assinatura (265 testes, todos aprovados na última execução). As chaves de teste nascem
+assinatura (280 testes, todos aprovados na última execução). As chaves de teste nascem
 na memória; nenhuma chave privada vai a disco nem é impressa.
 
 API (perfil `desktop`): testes `Desktop*Test` em `apps/api/src/test/java/com/finora/api/desktop`
