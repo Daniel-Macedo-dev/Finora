@@ -5,7 +5,7 @@ você instala e usa no próprio computador. Ele mostra para onde o dinheiro est�
 ajuda a decidir **o que, quando e como comprar**, com análises determinísticas feitas
 sobre os seus próprios dados.
 
-![Tela inicial (Extrato): saldo, contas atrasadas, anotação do gasto de hoje e o que vem pela frente](docs/images/extrato.png)
+![Tela inicial (Início): saldo, contas atrasadas, anotação do gasto de hoje e o que vem pela frente](docs/images/extrato.png)
 
 ![Tela de orçamentos: as categorias em quadros separados por situação, estourado, perto do limite e saudável, com o gasto e o limite de cada uma](docs/images/orcamentos.png)
 

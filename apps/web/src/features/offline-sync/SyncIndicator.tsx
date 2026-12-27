@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom'
 import { CloudUpload, RefreshCw, TriangleAlert } from 'lucide-react'
+import { buttonVariants } from '../../components/ui/button'
 import { useOptionalVault } from '../../offline/VaultProvider'
 
 /**
@@ -25,22 +26,24 @@ export default function SyncIndicator() {
       : `${counts.total} alteração(ões) offline pendentes`
 
   return (
-    <NavLink
-      to="/offline-sync"
-      className="btn btn-ghost sync-indicator"
-      aria-label={label}
-      title={label}
-    >
-      {replaying ? (
-        <RefreshCw size={16} aria-hidden="true" />
-      ) : needsAttention > 0 ? (
-        <TriangleAlert size={16} aria-hidden="true" />
-      ) : (
-        <CloudUpload size={16} aria-hidden="true" />
-      )}
-      <span className="sync-indicator-count" aria-hidden="true">
-        {bounded}
-      </span>
-    </NavLink>
+    <span className="contents" data-kit="">
+      <NavLink
+        to="/offline-sync"
+        className={buttonVariants({ variant: 'ghost', className: 'sync-indicator text-foreground no-underline' })}
+        aria-label={label}
+        title={label}
+      >
+        {replaying ? (
+          <RefreshCw aria-hidden="true" />
+        ) : needsAttention > 0 ? (
+          <TriangleAlert aria-hidden="true" />
+        ) : (
+          <CloudUpload aria-hidden="true" />
+        )}
+        <span className="sync-indicator-count tabular-nums" aria-hidden="true">
+          {bounded}
+        </span>
+      </NavLink>
+    </span>
   )
 }

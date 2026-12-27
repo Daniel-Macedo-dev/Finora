@@ -1,7 +1,8 @@
 /**
  * Where the frame can take a person. The four places are always in sight; every
- * other destination is listed by "Ir para…". Together they are every page of
- * App.tsx that has an address of its own, which a test compares.
+ * other destination is in the menu of its group, and listed by "Ir para…".
+ * Together they are every page of App.tsx that has an address of its own, which
+ * a test compares.
  */
 
 export interface Destination {
@@ -20,7 +21,7 @@ export interface DestinationGroup {
 }
 
 export const PLACES: ReadonlyArray<Destination> = [
-  { to: '/dashboard', label: 'Extrato' },
+  { to: '/dashboard', label: 'Início' },
   { to: '/accounts', label: 'Contas' },
   { to: '/credit-cards', label: 'Cartões' },
   { to: '/budgets', label: 'Orçamentos' },
