@@ -339,6 +339,14 @@ table.data.cc-table td[data-actions] {
   word-break: normal;
 }
 
+/* A word too long for any column (a code, a pasted name) would push the amounts
+   out of view. Only a text that carries one is marked by the page and may break
+   inside it; an ordinary name is never marked. Stays after the description's
+   rule above, which has the same weight. */
+.cc-long-word {
+  overflow-wrap: anywhere;
+}
+
 /* A badge that carries user text (a category, a status) stays on one line and
    clips with an ellipsis; the title and the DOM keep the whole text. The
    max-width is a length, not a percentage, so an auto-layout table cell cannot
