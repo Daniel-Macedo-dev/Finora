@@ -220,6 +220,113 @@ test('a symbolic link as ".partial" is replaced, not followed', async (t) => {
   assert.deepEqual(fs.readdirSync(s.out), ['copia.finora'])
 })
 
+// A chosen file that is a link to ".partial": removing ".partial" would remove the old copy.
+
+test('a chosen file that is a link to its own ".partial" is refused, and its bytes stay', async (t) => {
+  for (const chain of [false, true]) {
+    const s = scratch(t)
+    fs.writeFileSync(s.partial, 'the copy of yesterday')
+    const middle = chain ? path.join(s.out, 'middle') : s.target
+    try {
+      fs.symlinkSync(s.partial, middle, 'file')
+      if (chain) fs.symlinkSync(middle, s.target, 'file')
+    } catch (error) {
+      if (error.code !== 'EPERM') throw error
+      return t.skip('this account cannot create symbolic links to files')
+    }
+    await assert.rejects(make(s), { code: 'OTHER' })
+    assert.equal(fs.readFileSync(s.target, 'utf8'), 'the copy of yesterday')
+  }
+})
+
+/**
+ * Makes the chosen file look like a link, without one on disk: `lstat` says that it is, and
+ * `realpath` of it gives what `leadsTo` returns.
+ */
+function asLink(t, s, leadsTo) {
+  const { lstat, realpath } = fsp
+  t.mock.method(fsp, 'lstat', async (file, ...rest) => {
+    const stats = await lstat(file, ...rest)
+    if (String(file) === s.target) stats.isSymbolicLink = () => true
+    return stats
+  })
+  t.mock.method(fsp, 'realpath', (file, ...rest) =>
+    String(file) === s.target ? leadsTo(realpath) : realpath(file, ...rest),
+  )
+}
+
+/** The only bytes are in ".partial", and the chosen name stands for the link to it. */
+function linkToPartial(t) {
+  const s = scratch(t)
+  fs.writeFileSync(s.partial, 'the copy of yesterday')
+  fs.writeFileSync(s.target, 'stands for the link')
+  return s
+}
+
+function assertUntouched(s) {
+  assert.equal(fs.readFileSync(s.partial, 'utf8'), 'the copy of yesterday')
+  assert.equal(fs.readFileSync(s.target, 'utf8'), 'stands for the link')
+}
+
+test('nothing is removed when the chosen file leads to ".partial", whatever would happen next', async (t) => {
+  const later = {
+    nothing: () => {},
+    'no space': () =>
+      onPartial(t, (handle) => {
+        handle.writeFile = failWith('ENOSPC')
+      }),
+    'a data folder that cannot be listed': () => t.mock.method(fsp, 'readdir', failWith('EPERM')),
+  }
+  for (const [name, arrange] of Object.entries(later)) {
+    const s = linkToPartial(t)
+    // In capital letters: the same place on this system.
+    asLink(t, s, async (realpath) => (await realpath(s.partial)).toUpperCase())
+    arrange()
+    await assert.rejects(make(s), { code: 'OTHER' }, name)
+    assertUntouched(s)
+    t.mock.restoreAll()
+  }
+})
+
+test('nothing is removed when the app cannot tell where the chosen file leads', async (t) => {
+  const cases = [
+    ['lstat', 'target', 'EPERM', 'NO_PERMISSION'],
+    ['lstat', 'target', 'EIO', 'OTHER'],
+    ['realpath', 'target', 'EACCES', 'NO_PERMISSION'],
+    ['realpath', 'target', 'ELOOP', 'OTHER'],
+    ['realpath', 'partial', 'EPERM', 'NO_PERMISSION'],
+    ['realpath', 'partial', 'EIO', 'OTHER'],
+  ]
+  for (const [method, of, system, code] of cases) {
+    const s = linkToPartial(t)
+    asLink(t, s, async (realpath) => realpath(s.partial))
+    const real = fsp[method]
+    t.mock.method(fsp, method, (file, ...rest) => (String(file) === s[of] ? failWith(system)() : real(file, ...rest)))
+    await assert.rejects(make(s), (error) => error.code === code && error.cause.code === system, `${method} ${of}`)
+    assertUntouched(s)
+    t.mock.restoreAll()
+  }
+})
+
+test('a chosen file that is a link to any other place, or to nothing, is replaced by the copy', async (t) => {
+  const places = {
+    'another file': (s) => async (realpath) => realpath(path.join(s.pgdata, 'PG_VERSION')),
+    nothing: () => failWith('ENOENT'),
+  }
+  for (const [name, place] of Object.entries(places)) {
+    for (const partial of [false, true]) {
+      const s = scratch(t)
+      fs.writeFileSync(s.target, 'stands for the link')
+      if (partial) fs.writeFileSync(s.partial, 'left by a power cut')
+      asLink(t, s, place(s))
+      await make(s)
+      t.mock.restoreAll()
+      assert.deepEqual(fs.readdirSync(s.out), ['copia.finora'], name)
+      await extract(s.target, path.join(s.dir, 'restored'))
+    }
+  }
+})
+
 // ZIP64. A real file above 4 GB would take gigabytes and minutes, so the two halves are proven
 // apart: the library is told the size of every entry (from which it chooses ZIP64 by itself), and
 // an archive written entirely in the ZIP64 form passes the check and comes back.
@@ -282,15 +389,24 @@ function simulate(t, suffix, size) {
  * taken, the packing is the lightest and the unpacking hands out larger pieces.
  */
 function onlySizes(t) {
+  // Replaced by assignment: a mock of the runner keeps the arguments of every call, and with them
+  // every block of the 4 GiB.
+  const replace = (object, name, value) => {
+    const original = object[name]
+    object[name] = value
+    t.after(() => {
+      object[name] = original
+    })
+  }
   const hash = Object.getPrototypeOf(crypto.createHash('sha256'))
-  t.mock.method(hash, 'update', function (chunk) {
+  replace(hash, 'update', function (chunk) {
     this.counted = (this.counted ?? 0) + chunk.length
     return this
   })
-  t.mock.method(hash, 'digest', function () {
+  replace(hash, 'digest', function () {
     return String(this.counted ?? 0).padStart(64, '0')
   })
-  t.mock.method(crc32, 'unsigned', () => 0)
+  replace(crc32, 'unsigned', () => 0)
   const add = yazl.ZipFile.prototype.addReadStreamLazy
   t.mock.method(yazl.ZipFile.prototype, 'addReadStreamLazy', function (name, options, open) {
     return add.call(this, name, { ...options, compressionLevel: 1 }, open)
@@ -786,6 +902,91 @@ test('a damaged ZIP that points outside the file is refused, and never ends the 
 
   const listed = (await backup.listSafetyCopies(safety, APP_VERSION)).map((copy) => copy.path)
   assert.deepEqual(listed.filter((file) => !damaged.includes(file)), valid)
+})
+
+// Entry streams that are still open when the ZIP is closed
+
+/** A ZIP with one entry stored and one deflated, each read from the file in many pieces. */
+async function twoPackings(t) {
+  const { out } = scratch(t)
+  const file = path.join(out, 'two.zip')
+  const zip = new yazl.ZipFile()
+  zip.addBuffer(crypto.randomBytes(MB), 'stored', { compress: false })
+  zip.addBuffer(crypto.randomBytes(MB), 'deflated')
+  zip.end()
+  await pipeline(zip.outputStream, fs.createWriteStream(file))
+  return file
+}
+
+async function entryOf(zip, name) {
+  for await (const entry of zip.eachEntry()) if (entry.fileName === name) return entry
+}
+
+/** Long enough for an error that comes late: one that nothing catches fails the test. */
+const late = () => new Promise((resolve) => setTimeout(resolve, 200))
+
+test('a stream that is opened and not read ends quietly, whether the reader returns or throws', async (t) => {
+  const file = await twoPackings(t)
+  for (const name of ['stored', 'deflated']) {
+    for (const thrown of [undefined, new Error('the reader gave up')]) {
+      let stream
+      const result = backup.withZip(file, async (zip) => {
+        stream = await zip.openReadStreamPromise(await entryOf(zip, name))
+        if (thrown) throw thrown
+        return 'done'
+      })
+      if (thrown) await assert.rejects(result, thrown)
+      else assert.equal(await result, 'done')
+      await late()
+      assert.equal(stream.destroyed, true, name)
+    }
+  }
+})
+
+test('a stream that is still being opened when the ZIP is closed ends quietly', async (t) => {
+  const file = await twoPackings(t)
+  for (const name of ['stored', 'deflated']) {
+    for (const thrown of [undefined, new Error('the reader gave up')]) {
+      let opening
+      const result = backup.withZip(file, async (zip) => {
+        const entry = await entryOf(zip, name)
+        opening = zip.openReadStreamPromise(entry)
+        if (thrown) throw thrown
+        return 'done'
+      })
+      if (thrown) await assert.rejects(result, thrown)
+      else assert.equal(await result, 'done')
+      const stream = await opening
+      await late()
+      assert.equal(stream.destroyed, true, name)
+    }
+  }
+})
+
+test('a stream that is still being read when the ZIP is closed fails its read', { timeout: 30_000 }, async (t) => {
+  const file = await twoPackings(t)
+  for (const name of ['stored', 'deflated']) {
+    let reading
+    await backup.withZip(file, async (zip) => {
+      const stream = await zip.openReadStreamPromise(await entryOf(zip, name))
+      reading = assert.rejects(stream.toArray(), Error, name)
+    })
+    await reading
+    await late()
+  }
+})
+
+test('damaged data in a stream that nobody reads yet fails the read that comes later', { timeout: 30_000 }, async (t) => {
+  const file = await twoPackings(t)
+  const bytes = fs.readFileSync(file)
+  // The first byte of the deflated data (after its name in the local header): no such block type.
+  bytes[bytes.indexOf('deflated') + 'deflated'.length] = 0xff
+  fs.writeFileSync(file, bytes)
+  await backup.withZip(file, async (zip) => {
+    const stream = await zip.openReadStreamPromise(await entryOf(zip, 'deflated'))
+    await late()
+    await assert.rejects(stream.toArray(), Error)
+  })
 })
 
 // Space

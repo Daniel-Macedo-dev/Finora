@@ -167,6 +167,25 @@ class HandleReader extends yauzl.RandomAccessReader {
     super()
     this.handle = handle
     this.size = size
+    this.streams = new Set() // the entry streams that are still open
+    this.ended = false
+  }
+
+  /** Takes a stream of an entry before it is handed out, so that `end` can destroy it. */
+  keep(stream) {
+    // It may fail while nobody listens: it must not end the process, and a later read must fail too.
+    stream.on('error', (error) => stream.destroy(error))
+    // Opened while the file was being closed: handed out already destroyed.
+    if (this.ended) return stream.destroy()
+    this.streams.add(stream)
+    stream.once('close', () => this.streams.delete(stream))
+    return stream
+  }
+
+  /** Destroys the streams that are still open, and those that are opened from here on. */
+  end() {
+    this.ended = true
+    for (const stream of this.streams) stream.destroy()
   }
 
   read(buffer, offset, length, position, callback) {
@@ -185,15 +204,27 @@ class HandleReader extends yauzl.RandomAccessReader {
 
 /**
  * Opens a ZIP and gives it (a yauzl ZipFile with lazy entries) to `read`. The file is closed when
- * this returns. Anything wrong in the file rejects.
+ * this returns, and the streams of entries that are still open are destroyed. Anything wrong in the
+ * file rejects.
  */
 async function withZip(file, read) {
   const handle = await fsp.open(file, 'r')
+  let reader
   try {
     const { size } = await handle.stat()
+    reader = new HandleReader(handle, size)
     const options = { autoClose: false, strictFileNames: true }
-    return await read(await yauzl.fromRandomAccessReaderPromise(new HandleReader(handle, size), size, options))
+    const zip = await yauzl.fromRandomAccessReaderPromise(reader, size, options)
+    // Every stream of an entry comes out of here. It is what the caller holds: for a packed entry
+    // yauzl wraps the stream of the reader twice, and destroying that one would not end it.
+    const open = zip.openReadStreamLowLevel
+    zip.openReadStreamLowLevel = (...args) => {
+      const callback = args.pop()
+      open.call(zip, ...args, (error, stream) => callback(error, stream && reader.keep(stream)))
+    }
+    return await read(zip)
   } finally {
+    reader?.end()
     await handle.close()
   }
 }
@@ -239,6 +270,22 @@ async function checkBackupFile(file, manifest, appVersion) {
 }
 
 /**
+ * Throws unless `target` is known not to have its bytes in `partial`, which a copy removes. When
+ * `target` is a link that leads there, straight or through other links, the old copy would be lost.
+ */
+async function requireOwnBytes(target, partial) {
+  const place = async (file) => (await fsp.realpath(file)).toLowerCase()
+  try {
+    if (!(await fsp.lstat(target)).isSymbolicLink()) return
+    if ((await place(target)) !== (await place(partial))) return
+  } catch (cause) {
+    if (cause.code === 'ENOENT') return // one of the two is not there: there are no bytes to lose
+    throw await destinationFailure(path.dirname(target), cause)
+  }
+  throw failure('OTHER', new Error(`the chosen file is a link to ${partial}`))
+}
+
+/**
  * Makes a copy of the data folder in the file `target`, replacing one that is there. The folder of
  * `target` must exist. Nothing is read while PostgreSQL may be running. The copy is written to
  * `<target>.partial`, flushed and checked, and only then renamed; a failure removes it and leaves
@@ -260,6 +307,8 @@ async function makeBackup({
   const createdAt = createdAtText(clock())
   const partial = target + PARTIAL_SUFFIX
   const folder = path.dirname(target)
+  // Ahead of the `try`: its `catch` removes `partial`.
+  await requireOwnBytes(target, partial)
   const destination = (action) =>
     action().catch(async (cause) => {
       throw await destinationFailure(folder, cause)
