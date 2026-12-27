@@ -237,7 +237,7 @@ class PurchaseAnalysisUpcomingExpensesTest extends AbstractIntegrationTest {
 
         // It moves no cash, so the only news is that the analysis does not count it.
         JsonNode expected = before.deepCopy();
-        ((ArrayNode) expected.at("/recommendation/warnings")).add("Esta análise não conta "
+        ((ArrayNode) expected.at("/recommendation/warnings")).add("O caixa desta análise não conta "
                 + "R$\u00a0900,00 em contas previstas e faturas com vencimento até "
                 + today.plusDays(30).format(BR_DATE) + ".");
         assertThat(analysis(item)).isEqualTo(expected);

@@ -14,8 +14,9 @@ import org.springframework.stereotype.Component;
 /**
  * The money expected to leave in the coming days that "Posso comprar isso?" and
  * "Compra viável" do not count, since they read only what is recorded on
- * accounts. It only reads the forecast, which already lists each movement once
- * and tells which ones merely move money between the person's own accounts.
+ * accounts. It only reads the forecast, which already lists each movement once.
+ * A transfer between the person's own accounts is silent only while neither of
+ * its sides is counted: a counted income adds money the outgoing side takes.
  */
 @Component
 public class UncountedOutflows {
@@ -35,10 +36,11 @@ public class UncountedOutflows {
      * faturas com vencimento até 05/09/2026." Empty when nothing is left out.
      */
     public Optional<String> describe(Long userId) {
-        ForecastService.ExternalMovements forecast = forecasts.externalMovements(userId, DAYS);
+        ForecastService.ExternalMovements forecast =
+                forecasts.externalMovements(userId, DAYS, UncountedOutflows::counted);
         Map<CurrencyCode, BigDecimal> totals = new EnumMap<>(CurrencyCode.class);
         for (ForecastDtos.ForecastEvent event : forecast.events()) {
-            if (event.amount().signum() < 0 && !counted(event)) {
+            if (event.amount().signum() < 0) {
                 totals.merge(CurrencyCode.parse(event.currency()), event.amount().negate(),
                         BigDecimal::add);
             }

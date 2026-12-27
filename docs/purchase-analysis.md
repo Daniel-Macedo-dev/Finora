@@ -119,13 +119,14 @@ dinheiro que sai, segundo a [previsão](forecast.md), de hoje até 30 dias à
 frente (contas atrasadas incluídas): contas previstas, faturas em aberto,
 compras recorrentes no cartão e lançamentos sem conta. Ficam fora dessa soma os
 pagamentos de fatura e os lançamentos com conta, que a análise já conta, e toda
-receita. Também não entra a transferência recorrente entre contas próprias: o
-par é o mesmo que a [previsão](forecast.md) identifica, e o dinheiro continua com
-a pessoa.
+receita. Também não entra a transferência entre contas próprias enquanto os dois
+lados ainda são só previstos (a mesma regra de par da [previsão](forecast.md)): o
+dinheiro continua com a pessoa. Se a entrada já foi lançada na outra conta, a
+análise conta esse dinheiro, e a saída ainda prevista é dita.
 
 - **Análise de compra** (`BUY_CASH`, `BUY_INSTALLMENT` e `WAIT`): último aviso de
-  `recommendation.warnings`: "Esta análise não conta R$ 1.470,88 em contas
-  previstas e faturas com vencimento até 26/01/2027."
+  `recommendation.warnings`: "O caixa desta análise não conta R$ 1.470,88 em
+  contas previstas e faturas com vencimento até 26/01/2027."
 - **Insight "Compra viável"**: última frase da mensagem: "Não conta R$ 1.470,88
   em contas previstas e faturas com vencimento até 26/01/2027."
 

@@ -321,10 +321,13 @@ relaxar nenhuma asserção.
   base primeiro; o aviso é o último em `BUY_CASH`, `BUY_INSTALLMENT` e `WAIT`;
   veredito e valores não mudam; outro usuário não muda nada; insight e análise
   dizem o mesmo valor e data; a previsão é lida uma vez por pedido e nenhuma
-  quando não há texto. Transferência recorrente entre contas próprias não é
-  dita, na análise nem no insight; o mesmo par com outra forma de pagamento, uma
-  ponta só ou as duas pontas na mesma conta são ditos; ao lado de uma conta real
-  de mesmo valor e dia, só a conta real é dita. Em
+  quando não há texto. Transferência entre contas próprias com os dois lados
+  ainda previstos não é dita, na análise nem no insight; o mesmo par com outra
+  forma de pagamento, uma ponta só ou as duas pontas na mesma conta são ditos; ao
+  lado de uma conta real de mesmo valor e dia, só a conta real é dita. Com a
+  entrada já lançada na outra conta, a saída prevista é dita, e essa entrada não
+  cancela uma segunda saída igual quando só há um par ainda previsto; com a saída
+  já lançada e a entrada prevista, nada é dito. Em
   `PurchaseAnalysisUpcomingExpensesTest`, o lançamento sem conta só acrescenta
   esse aviso.
 

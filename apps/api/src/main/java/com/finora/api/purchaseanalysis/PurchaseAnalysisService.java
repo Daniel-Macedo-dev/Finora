@@ -774,7 +774,7 @@ public class PurchaseAnalysisService {
         }
         // Last, after whatever the verdict itself warned about. It holds this same list.
         uncounted.describe(userId)
-                .ifPresent(leftOut -> warnings.add("Esta análise não conta " + leftOut));
+                .ifPresent(leftOut -> warnings.add("O caixa desta análise não conta " + leftOut));
         return verdict;
     }
 

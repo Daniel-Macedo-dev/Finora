@@ -1,6 +1,7 @@
 package com.finora.api.purchaseanalysis;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.never;
@@ -48,7 +49,7 @@ class PurchaseAnalysisUncountedBillsTest extends AbstractIntegrationTest {
 
     private static final DateTimeFormatter BR_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
-    private static final String ANALYSIS_PREFIX = "Esta análise não conta ";
+    private static final String ANALYSIS_PREFIX = "O caixa desta análise não conta ";
 
     private static final String CASH_ONLY = "A análise usa apenas o caixa atual: ainda não há "
             + "meses anteriores com transações para estimar renda e sobra mensal.";
@@ -196,6 +197,40 @@ class PurchaseAnalysisUncountedBillsTest extends AbstractIntegrationTest {
         assertBothSay(item, "R$\u00a0450,00");
     }
 
+    @Test
+    void anIncomingSideAlreadyRecordedDoesNotSilenceTheOutgoingOne() throws Exception {
+        long item = cashItem("Notebook", "100.00");
+        long savings = account(alice, "Reserva", "BRL", "0.00");
+        recurring("EXPENSE", checking, "400.00", today.plusDays(5), "PIX");
+        recorded("INCOME", savings, "400.00", today.plusDays(5), "BANK_TRANSFER");
+
+        assertBothSay(item, "R$\u00a0400,00");
+    }
+
+    @Test
+    void aRecordedIncomeDoesNotCancelASecondExpectedOutgoingSide() throws Exception {
+        long item = cashItem("Notebook", "100.00");
+        long savings = account(alice, "Reserva", "BRL", "0.00");
+        recurring("EXPENSE", checking, "400.00", today.plusDays(5), "PIX");
+        recurring("EXPENSE", checking, "400.00", today.plusDays(5), "PIX");
+        recurring("INCOME", savings, "400.00", today.plusDays(5), "BANK_TRANSFER");
+        recorded("INCOME", savings, "400.00", today.plusDays(5), "BANK_TRANSFER");
+
+        // One pair is still expected on both sides; the other expense is not.
+        assertBothSay(item, "R$\u00a0400,00");
+    }
+
+    @Test
+    void anOutgoingSideAlreadyRecordedIsAlreadyCounted() throws Exception {
+        long item = cashItem("Notebook", "100.00");
+        long savings = account(alice, "Reserva", "BRL", "0.00");
+        recorded("EXPENSE", checking, "400.00", today.plusDays(5), "PIX");
+        recurring("INCOME", savings, "400.00", today.plusDays(5), "BANK_TRANSFER");
+
+        assertThat(warnings(analysis(item))).containsExactly(CASH_ONLY);
+        assertThat(viableMessage()).isEqualTo(VIABLE_TODAY);
+    }
+
     // ── Currencies ───────────────────────────────────────────────────────────
 
     @Test
@@ -331,7 +366,7 @@ class PurchaseAnalysisUncountedBillsTest extends AbstractIntegrationTest {
 
         assertThat(viableMessages(response)).hasSize(3)
                 .allSatisfy(message -> assertThat(message).contains(" Não conta R$\u00a010,00 "));
-        verify(forecasts, times(1)).externalMovements(any(), anyInt());
+        verify(forecasts, times(1)).externalMovements(any(), anyInt(), any());
     }
 
     @Test
@@ -345,7 +380,7 @@ class PurchaseAnalysisUncountedBillsTest extends AbstractIntegrationTest {
                 .isEqualTo("NO_OPTIONS");
         assertThat(viableMessages(insights())).isEmpty();
 
-        verify(forecasts, never()).externalMovements(any(), anyInt());
+        verify(forecasts, never()).externalMovements(any(), anyInt(), any());
     }
 
     // ── Fixtures ─────────────────────────────────────────────────────────────
@@ -404,8 +439,23 @@ class PurchaseAnalysisUncountedBillsTest extends AbstractIntegrationTest {
     private void assertBothSay(long item, String amounts) throws Exception {
         String rest = amounts + " em contas previstas e faturas com vencimento até " + day(30)
                 + ".";
-        assertThat(uncounted(analysis(item))).isEqualTo(ANALYSIS_PREFIX + rest);
-        assertThat(viableMessage()).isEqualTo(VIABLE_TODAY + " Não conta " + rest);
+        JsonNode analysed = analysis(item);
+        String insight = viableMessage();
+        // Both are checked even when the first one fails.
+        assertAll(
+                () -> assertThat(uncounted(analysed)).isEqualTo(ANALYSIS_PREFIX + rest),
+                () -> assertThat(insight).isEqualTo(VIABLE_TODAY + " Não conta " + rest));
+    }
+
+    /** An entry of Alice's already recorded on an account, with a payment method. */
+    private void recorded(String type, long account, String amount, LocalDate date,
+            String method) throws Exception {
+        String category = type.equals("INCOME") ? "Salário" : "Assinaturas";
+        create(alice, "/api/transactions", """
+                {"type": "%s", "amount": %s, "description": "Lançamento", "date": "%s",
+                 "categoryId": %d, "accountId": %d, "paymentMethod": "%s"}
+                """.formatted(type, amount, date,
+                categoryId(alice, category, CategoryType.valueOf(type)), account, method));
     }
 
     private void expectedIncome(long account, String amount, LocalDate date) throws Exception {
