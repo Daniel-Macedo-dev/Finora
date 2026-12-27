@@ -349,6 +349,21 @@ describe('the menus of the bar', () => {
     expect(screen.queryByRole('link', { name: /^Relatório anual/ })).not.toBeInTheDocument()
   })
 
+  it('leaves the other menu buttons clickable after the pointer passes over one', async () => {
+    const user = userEvent.setup()
+    renderShell()
+    await openMenu(user, 'Acompanhar')
+    const list = menuButton('Acompanhar').closest('ul')!
+
+    await user.hover(menuButton('Registrar'))
+    // Base UI blocks the list in a microtask.
+    await act(async () => {})
+    expect(list.style.pointerEvents).toBe('')
+
+    await user.click(menuButton('Planejar'))
+    await waitFor(() => expect(menuLink('Metas')).toBeInTheDocument())
+  })
+
   it.each([
     [1216, 'full'],
     [1100, 'glass'],

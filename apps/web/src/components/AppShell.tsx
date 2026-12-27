@@ -211,6 +211,9 @@ function HeaderMenus({ open, onOpenChange }: { open: string | null; onOpenChange
       <NavigationMenuTrigger
         className={cn(BAR_ITEM, current && BAR_ITEM_CURRENT, 'max-sm:px-1')}
         data-current={current ? 'true' : undefined}
+        // Base UI's own handler would block the pointer on the other buttons,
+        // even with the hover change dropped below.
+        onMouseEnter={(event) => event.preventBaseUIHandler()}
       >
         {label}
       </NavigationMenuTrigger>
