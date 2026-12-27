@@ -183,7 +183,10 @@ negativo em USD nunca marca o saldo em BRL.
 - `currency`;
 - `openingBalance`;
 - `income`;
-- `accountExpenses`;
+- `accountExpenses`: todas as saídas em conta do horizonte, recorrentes
+  previstas e lançamentos com data futura; as faturas ficam em
+  `invoiceOutflows`, com os pagamentos de fatura com data futura e as compras
+  recorrentes no cartão, e o que não tem conta fica em `unassignedOutflows`;
 - `invoiceOutflows`;
 - `closingBalance`;
 - `lowestBalance` e `lowestBalanceDate`;
@@ -299,8 +302,8 @@ e com o filtro por conta a saída aparece normalmente.
     salvo o que está sem conta definida."). "sem conta definida" fica sempre na
     própria linha;
   - na mesma linha do topo, só quando há um evento
-    `RECURRING_ACCOUNT_OCCURRENCE` na lista: "Linha sem origem escrita é um
-    recorrente projetado, ainda não lançado.";
+    `RECURRING_ACCOUNT_OCCURRENCE` na lista: "Linha sem origem escrita é a
+    previsão de um recorrente, não um lançamento.";
   - duas marcas em palavras, cada uma uma vez na lista, no lugar da palavra
     "saldo" da linha: "menor saldo" no primeiro evento, na ordem da API, com
     `date` igual a `lowestBalanceDate` e `balanceAfter` igual a
@@ -336,7 +339,9 @@ e com o filtro por conta a saída aparece normalmente.
   pagamento de fatura só conta como registrado se a fatura mostrar um pagamento
   que não existia antes do envio. Numa conta que talvez já esteja lançada, a linha
   não lança nada antes de a busca por lançamentos iguais responder, também depois
-  de desfazer uma ligação; se ela falhar, diz isso e oferece conferir de novo.
+  de desfazer uma ligação; se ela falhar, diz isso e oferece conferir de novo. Quando
+  a conta de destino foi arquivada, a linha não oferece lançar e aponta para
+  Recorrentes.
 - **Resumo do mês** (`/month-summary`): não mostra previsão. A tela olha para
   trás: uma frase sobre o mês e uma grade dos seis meses até ele (entrou, saiu,
   sobrou e categorias), lida do relatório anual. O relatório só responde até o

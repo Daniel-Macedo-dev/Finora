@@ -63,7 +63,8 @@ datas relativas ao relógio.
 
 `savingsRate` e `expenseVariationPercent` passam a sair dos valores **convertidos**,
 e só quando os dois operandos estão `COMPLETE` e o denominador é maior que zero.
-Em qualquer outro caso continuam `null`, como antes.
+Em qualquer outro caso continuam `null`, como antes. A taxa de poupança é
+(receitas − despesas) ÷ receitas, em porcentagem com uma casa.
 
 ### Regras
 
@@ -147,16 +148,15 @@ pt-BR.
 
 No dashboard:
 
-- **Saldo (hero).** Com saldos em outras moedas e conversão completa, o número
-  grande é o saldo convertido, com a nota da cotação, e cada moeda continua ao lado
-  no seu valor. Sem conversão completa, o número grande segue sendo só o saldo na
-  moeda base, com o link para cadastrar a cotação. Só reais: igual a antes.
-- **Receitas, despesas e resultado do mês.** Cada um traz o valor convertido e a
-  cotação. As notas "Taxa de poupança indisponível" e "Comparação indisponível"
-  só aparecem quando falta cotação; com tudo convertido e sem receita, a nota diz
-  "Sem receitas neste mês".
-- **Cartões e compromissos.** `CurrencyStat` e `CurrencyTotal` já recebem o
-  `converted` do API; não há código por cartão.
+- **Extrato.** O saldo em destaque é o da moeda base; as outras moedas ficam ao
+  lado, cada uma no seu valor. Sem conta na moeda base, o destaque é o de outra
+  moeda. Com conversão completa, o total somado vem junto, com a cotação; sem
+  ela, a nota diz qual cotação falta, com o link para informar.
+- **Resumo do mês.** Na moeda base, a frase e a tabela usam o valor convertido;
+  sem cotação, dizem isso no lugar do número. O seletor de moeda mostra cada uma
+  das outras no seu próprio valor. As cotações usadas, a taxa de poupança e a
+  variação ficam em "Notas de conversão e comparação"; a variação e o quanto foi
+  guardado também acompanham a frase.
 
 Em `/accounts`, as regiões "Saldo das contas ativas" e "Saldo das contas
 arquivadas" agrupam as contas por moeda, com o subtotal de `byCurrency` no

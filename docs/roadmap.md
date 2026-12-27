@@ -356,7 +356,8 @@ previsão. Sem migração nem mudança de API. Ver [domain-model.md](domain-mode
 Depois da versão estável, `/dashboard` passou a mostrar um extrato datado, com
 as contas que esperam resposta respondidas na própria linha e o saldo depois de
 cada evento à frente.
-A visão geral anterior segue em "Resumo do mês" (`/month-summary`). Numa rodada
+A visão geral anterior deu lugar ao "Resumo do mês" (`/month-summary`), que
+compara seis meses e não mostra previsão. Numa rodada
 de uso, sobretudo no celular, o extrato passou a dar nome aos dois saldos, a
 dizer a compra inteira no cartão, a desfazer exatamente o que o toque registrou e
 a carregar a fonte do app sem internet. Em seguida, a tela deixou de oferecer
@@ -390,8 +391,8 @@ continua para a versão web.
 A versão **1.2.0** foi publicada em 23/12/2026, com as notas em
 [releases/1.2.0.md](releases/1.2.0.md).
 
-A versão **1.3.0** está preparada no repositório, com as notas em
-[releases/1.3.0.md](releases/1.3.0.md), **ainda sem tag e sem publicação**. Ela traz
+A versão **1.3.0** foi publicada em 26/12/2026, com a tag `v1.3.0` e as notas em
+[releases/1.3.0.md](releases/1.3.0.md). Ela traz
 um desenho novo para as telas na janela do aplicativo e corrige a previsão de quem
 arquivou uma conta, o envio duplicado de formulários e outras falhas.
 
