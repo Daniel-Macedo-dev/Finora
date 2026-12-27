@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { UnconfirmedNote } from '../../components/FormActions'
 import { errorMessage } from '../../components/states'
 import { api, ApiError } from '../../lib/api'
 import { invalidateFinancialData } from '../../lib/financialData'
@@ -17,6 +18,7 @@ import type { Transaction } from '../transactions/types'
 import Entries from './Entries'
 import { addDays, dayMonth, monthShort, refused } from './model'
 import { useFocusAfter } from './useFocusAfter'
+import { useKeptOnScreen } from './useKeptOnScreen'
 
 export type Outcome = 'recorded' | 'linked' | 'skipped' | 'moved' | 'paid' | 'reversed' | 'later'
 
@@ -117,6 +119,9 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  /** The invoice is being read before its payment: nothing is sent yet. */
+  const [reading, setReading] = useState(false)
+  const unconfirmed = useKeptOnScreen(busy, error != null && !refused(error), busy && !reading)
   /** A payment was sent and the server has not yet said whether it has it. */
   const [checking, setChecking] = useState(false)
   const [recheck, setRecheck] = useState(0)
@@ -306,7 +311,8 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
 
   function payInvoice(request: PaymentRequest) {
     void send(async () => {
-      const detail = await api.get<InvoiceDetail>(invoicePath)
+      setReading(true)
+      const detail = await api.get<InvoiceDetail>(invoicePath).finally(() => setReading(false))
       attempted.current = { request, before: new Set(detail.payments.map((line) => line.id)) }
       const payment = await pay.mutateAsync(request)
       return {
@@ -630,6 +636,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
         )}
 
         {busy && <p className="home-note" role="status">Salvando…</p>}
+        {unconfirmed && <UnconfirmedNote />}
         {error != null && (
           <p className="home-error" role="alert">
             {errorMessage(error)} <Link to={invoice ? '/credit-cards' : '/commitments'}>Conferir</Link>

@@ -99,6 +99,9 @@ describe('o formulário reaberto depois de um envio sem resposta', () => {
     await user.click(form.getByRole('button', { name: 'Adicionar transação' }))
     expect(await form.findByRole('alert')).toHaveTextContent('Não deu para confirmar se foi salvo.')
     await user.click(form.getByRole('button', { name: 'Fechar' }))
+    // What was sent may have been recorded: the question cannot say otherwise.
+    expect(screen.getByRole('alertdialog')).not.toHaveTextContent('não foram salvos')
+    await user.click(screen.getByRole('button', { name: 'Descartar' }))
 
     await user.click(screen.getByRole('button', { name: 'Nova transação' }))
     form = dialogNamed('Nova transação')

@@ -227,6 +227,8 @@ const ACTIONS = [
   {
     action: 'create',
     holds: true,
+    // Typed here, so leaving the refused form asks first.
+    typed: true,
     send: () => newRule('feira'),
     text: 'Regra “feira” não foi criada: Recusado.',
   },
@@ -253,7 +255,7 @@ describe.each([
 describe('a rule save that is still unanswered', () => {
   it.each(ACTIONS.filter((action) => action.holds))(
     '$action: keeps the dialog through X and Escape, and shows the refusal in the form',
-    async ({ send, text }) => {
+    async ({ send, text, typed }) => {
       const { sent, writes } = setup()
       await openRules()
       await send()
@@ -268,6 +270,7 @@ describe('a rule save that is still unanswered', () => {
       await waitFor(() => expect(alertTexts()).toEqual([text]))
       expect(screen.getByRole('alert').closest('form')).not.toBeNull()
       await closeDialog()
+      if (typed) await click('Descartar')
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     },
   )
@@ -333,6 +336,7 @@ describe('a rule refusal and the other rules', () => {
     await enabled('Cancelar')
 
     await click('Cancelar')
+    await click('Descartar')
     await click('Nova regra')
 
     expect(alertTexts()).toEqual([])

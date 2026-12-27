@@ -190,6 +190,7 @@ describe('editing a card again after a save that was answered in the form', () =
     await answer(server.writes[0])
     expect(await dialog().findByRole('alert')).toHaveTextContent(message)
     await user.click(dialog().getByRole('button', { name: 'Cancelar' }))
+    await user.click(screen.getByRole('button', { name: 'Descartar' }))
 
     await openEdit(user)
 

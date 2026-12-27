@@ -271,6 +271,8 @@ test('OFX XML parses; malformed and card statements are blocked safely', async (
   await expect(malformedError).toBeVisible()
   await expect(malformedError).not.toContainText(/Exception|Stack|SAX|org\./)
   await page.getByRole('button', { name: 'Cancelar' }).click()
+  await page.getByRole('button', { name: 'Descartar' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 
   // A card statement is redirected to the Cartões area.
   await uploadStatement(page, 'Conta Corrente', 'fatura.ofx', OFX_CARD)

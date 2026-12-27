@@ -263,6 +263,7 @@ describe('editing a conflicted entry end to end', () => {
     await person.click(screen.getByRole('button', { name: 'Editar e tentar de novo' }))
     await person.type(screen.getByLabelText('Descrição'), ' editado')
     await person.click(screen.getByRole('button', { name: 'Cancelar' }))
+    await person.click(screen.getByRole('button', { name: 'Descartar' }))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(api.current!.entries[0]).toEqual(before)

@@ -358,6 +358,8 @@ test('captura estados principais em todos os viewports', async ({ page }) => {
     await page.getByRole('button', { name: 'Avançar' }).click()
     await page.screenshot({ path: `${OUT}/${viewport.name}/legacy-wizard-confirm.png`, fullPage: true })
     await page.keyboard.press('Escape')
+    // The card was chosen: leaving asks first.
+    await page.getByRole('button', { name: 'Descartar' }).click()
 
     await page.getByRole('button', { name: 'Ver conversão' }).first().click()
     await page.waitForLoadState('networkidle')

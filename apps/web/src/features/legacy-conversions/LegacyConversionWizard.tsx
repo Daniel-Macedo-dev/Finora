@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { AlertOctagon, AlertTriangle } from 'lucide-react'
-import Dialog from '../../components/Dialog'
+import Dialog, { DialogCancelButton } from '../../components/Dialog'
+import { useSaveHold } from '../../components/dialogBusy'
+import { UnconfirmedNote } from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
@@ -63,6 +65,7 @@ export default function LegacyConversionWizard({
   const cards = useCreditCards()
   const preview = useConversionPreview()
   const convert = useConvertLegacy()
+  const { held, unconfirmed } = useSaveHold(convert.isPending)
 
   const effectiveDate = typedDate ?? record.date
   const activeCards = (cards.data ?? []).filter((card) => !card.archived)
@@ -179,7 +182,15 @@ export default function LegacyConversionWizard({
   }
 
   return (
-    <Dialog open title={`Converter crédito legado`} onClose={onClose} wide>
+    <Dialog
+      open
+      title={`Converter crédito legado`}
+      onClose={onClose}
+      busy={convert.isPending}
+      // The fields of a step leave the screen with it: the choices say it.
+      dirty={cardId !== '' || effectiveDate !== source.date || installments !== '1'}
+      wide
+    >
       <ol className="lc-stepper" aria-label="Etapas da conversão">
         {STEPS.map((entry, index) => (
           <li
@@ -489,15 +500,16 @@ export default function LegacyConversionWizard({
         </>
       )}
 
-      <div className="lc-wizard-footer">
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={step === 0 ? onClose : () => goToStep(step - 1)}
-          disabled={convert.isPending}
+      <div className="lc-wizard-footer" style={unconfirmed ? { flexWrap: 'wrap' } : undefined}>
+        {unconfirmed && <UnconfirmedNote />}
+        <DialogCancelButton
+          onCancel={step === 0 ? onClose : () => goToStep(step - 1)}
+          goesBack={step > 0}
+          // "Cancelar" follows the hold; "Voltar" waits for the answer.
+          disabled={step === 0 ? held : convert.isPending}
         >
           {step === 0 ? 'Cancelar' : 'Voltar'}
-        </button>
+        </DialogCancelButton>
         <span className="lc-wizard-footer-advance">
           {step < 4 ? (
             <button

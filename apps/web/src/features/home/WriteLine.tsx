@@ -10,6 +10,7 @@ import { useAccounts, useCategories } from '../shared/api'
 import { useCreateTransaction } from '../transactions/api'
 import { refused } from './model'
 import { useFocusAfter } from './useFocusAfter'
+import { useKeptOnScreen } from './useKeptOnScreen'
 
 const UNCONFIRMED = 'Não deu para confirmar se o gasto foi salvo. Confira em "Anotado hoje" antes de anotar de novo.'
 
@@ -29,6 +30,9 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
   const [categoryId, setCategoryId] = useState('')
   const [wrong, setWrong] = useState('')
   const [saved, setSaved] = useState('')
+  // What the line says under its fields may be a save that was recorded.
+  const doubt = !wrong && create.error != null && !refused(create.error)
+  const unconfirmed = useKeptOnScreen(create.isPending, doubt)
 
   const open = (accounts.data ?? []).filter((account) => !account.archived)
   const chosen = accountId ?? String(open[0]?.id ?? '')
@@ -125,7 +129,7 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
         Anotar
       </button>
       <p className="home-write-said" role="status">{saved}</p>
-      {(wrong || create.error != null) && (
+      {(wrong || unconfirmed || create.error != null) && (
         <p className="home-error home-write-wide" role="alert">{wrong || (refused(create.error) ? errorMessage(create.error) : UNCONFIRMED)}</p>
       )}
     </form>
