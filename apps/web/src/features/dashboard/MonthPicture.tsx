@@ -231,7 +231,8 @@ export default function MonthPicture({
   loading,
 }: MonthPictureProps) {
   const chosen = months[months.length - 1] as string
-  if (loading) return <Skeleton className="skeleton picture-skeleton" aria-hidden="true" />
+  // The grid's fill: the kit's `bg-muted` is faint on the page.
+  if (loading) return <Skeleton className="skeleton picture-skeleton bg-(--bg-inset)" aria-hidden="true" />
 
   // The report stops at the current year: a later month is not an empty one.
   const thisYear = currentMonth().slice(0, 4)

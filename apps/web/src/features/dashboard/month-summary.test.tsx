@@ -3,6 +3,7 @@ import { fireEvent, render, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cssRules, declaredValue } from '../../components/cascadeForTests'
 import { emptyTotals, type CurrencyCode, type CurrencyTotals } from '../../lib/money'
 import { addMonths, currentMonth } from '../../lib/month'
 import { formatMonth } from '../../lib/format'
@@ -347,6 +348,27 @@ describe('month summary failures and loading', () => {
       expect(element).toHaveAttribute('data-slot', 'skeleton')
       expect(element).toHaveAttribute('aria-hidden', 'true')
     }
+  })
+
+  // The chosen month's column is tinted with the token behind the kit's
+  // `bg-muted`: a shape filled with that cannot be seen there.
+  it('fills the loading shapes with a tone that none of their backgrounds has', async () => {
+    server(new Map([[now, { result: 1 }]]))
+    answering('/reports/annual', () => new Promise<Response>(() => {}))
+    open()
+    const table = await screen.findByRole('table')
+    // Three rows of six months, and the picture.
+    const shapes = document.querySelectorAll('.skeleton')
+    expect(shapes).toHaveLength(19)
+    // jsdom draws no utility: the fill is read from the class, the tint from the sheet.
+    for (const shape of shapes) {
+      expect(shape).toHaveClass('bg-(--bg-inset)')
+      expect(shape).not.toHaveClass('bg-muted')
+    }
+    const chosen = table.querySelectorAll('td.month-grid-chosen:has(.skeleton)')
+    expect(chosen).toHaveLength(3)
+    const sheet = cssRules('features/dashboard/dashboard.css')
+    expect(declaredValue(chosen[0]!, 'background', sheet)).toBe('var(--bg-subtle)')
   })
 })
 

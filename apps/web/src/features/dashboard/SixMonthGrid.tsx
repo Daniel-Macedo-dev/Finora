@@ -153,7 +153,8 @@ export default function SixMonthGrid({
                   {notYet(month) ? (
                     <span className="month-grid-ahead">Ainda sem comparação</span>
                   ) : loading && !reports[index] ? (
-                    <Skeleton className="skeleton month-grid-skeleton" aria-hidden="true" />
+                    // Not the kit's `bg-muted`: it is the chosen column's own tint.
+                    <Skeleton className="skeleton month-grid-skeleton bg-(--bg-inset)" aria-hidden="true" />
                   ) : (
                     <Figure
                       cell={totalCell(reports[index], key)}
