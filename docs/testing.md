@@ -321,8 +321,12 @@ relaxar nenhuma asserção.
   base primeiro; o aviso é o último em `BUY_CASH`, `BUY_INSTALLMENT` e `WAIT`;
   veredito e valores não mudam; outro usuário não muda nada; insight e análise
   dizem o mesmo valor e data; a previsão é lida uma vez por pedido e nenhuma
-  quando não há texto. Em `PurchaseAnalysisUpcomingExpensesTest`, o lançamento
-  sem conta só acrescenta esse aviso.
+  quando não há texto. Transferência recorrente entre contas próprias não é
+  dita, na análise nem no insight; o mesmo par com outra forma de pagamento, uma
+  ponta só ou as duas pontas na mesma conta são ditos; ao lado de uma conta real
+  de mesmo valor e dia, só a conta real é dita. Em
+  `PurchaseAnalysisUpcomingExpensesTest`, o lançamento sem conta só acrescenta
+  esse aviso.
 
 - `PurchaseAnalysisEngineTest` fixa a data de referência (2026-07-15) e cobre os
   cenários críticos: à vista mais barato e seguro; à vista violando a reserva;

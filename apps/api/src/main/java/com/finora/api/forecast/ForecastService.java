@@ -164,6 +164,29 @@ public class ForecastService {
             openings.merge(account.getCurrency(), balance, BigDecimal::add);
         }
 
+        Movements movements = movements(userId, today, end, accountId);
+        return summarize(today, end, accountId,
+                settings.forUser(userId).getBaseCurrency(), openings, movements.events(),
+                movements.transferLegs());
+    }
+
+    /**
+     * What the next {@code days} days expect to move, without the two legs of
+     * each transfer between own accounts. It only reads and works out no balance.
+     */
+    public ExternalMovements externalMovements(Long userId, int days) {
+        LocalDate today = LocalDate.now(clock);
+        LocalDate end = today.plusDays(days);
+        Movements movements = movements(userId, today, end, null);
+        // The legs are these very instances: filtered here, before any copy is made.
+        return new ExternalMovements(end, settings.forUser(userId).getBaseCurrency(),
+                movements.events().stream()
+                        .filter(event -> !movements.transferLegs().contains(event))
+                        .toList());
+    }
+
+    /** The window's events in order, and which of them are own-transfer legs. */
+    private Movements movements(Long userId, LocalDate today, LocalDate end, Long accountId) {
         // One bulk load feeds both recurring collectors: the active definitions
         // and every occurrence row that can matter, grouped by definition. It
         // has no upper bound because an occurrence scheduled beyond the horizon
@@ -225,9 +248,7 @@ public class ForecastService {
                 .toList();
 
         // Paired after the account filter: one account alone sees its money leave.
-        return summarize(today, end, accountId,
-                settings.forUser(userId).getBaseCurrency(), openings, events,
-                ownTransferLegs(events, methods));
+        return new Movements(events, ownTransferLegs(events, methods));
     }
 
     /** The events that only move money between the person's own accounts. */
@@ -732,6 +753,16 @@ public class ForecastService {
                 List.copyOf(summaries),
                 sealed,
                 only == null ? List.of() : only.months());
+    }
+
+    /** Events without balances, and the last day of the window they cover. */
+    public record ExternalMovements(LocalDate through, CurrencyCode baseCurrency,
+            List<ForecastDtos.ForecastEvent> events) {
+    }
+
+    /** {@code transferLegs} holds instances of {@code events}, compared by identity. */
+    private record Movements(List<ForecastDtos.ForecastEvent> events,
+            Set<ForecastDtos.ForecastEvent> transferLegs) {
     }
 
     /** What identifies an invoice: one per card and reference month. */

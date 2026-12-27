@@ -2,6 +2,7 @@ package com.finora.api.purchaseanalysis;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -31,6 +32,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -137,6 +140,60 @@ class PurchaseAnalysisUncountedBillsTest extends AbstractIntegrationTest {
 
         assertThat(warnings(analysis(item))).containsExactly(CASH_ONLY);
         assertThat(viableMessage()).isEqualTo(VIABLE_TODAY);
+    }
+
+    // ── Recurring transfers between own accounts ─────────────────────────────
+
+    @Test
+    void aRecurringTransferBetweenOwnAccountsIsNotSaid() throws Exception {
+        long item = cashItem("Notebook", "100.00");
+        long savings = account(alice, "Reserva", "BRL", "0.00");
+        recurring("EXPENSE", checking, "400.00", today.plusDays(5), "PIX");
+        recurring("INCOME", savings, "400.00", today.plusDays(5), "BANK_TRANSFER");
+
+        assertThat(warnings(analysis(item))).containsExactly(CASH_ONLY);
+        assertThat(viableMessage()).isEqualTo(VIABLE_TODAY);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"DEBIT, DEBIT", "PIX, DEBIT", "DEBIT, BANK_TRANSFER", ","})
+    void thePairPaidAnotherWayIsSaid(String paidBy, String receivedBy) throws Exception {
+        long item = cashItem("Notebook", "100.00");
+        long savings = account(alice, "Reserva", "BRL", "0.00");
+        recurring("EXPENSE", checking, "400.00", today.plusDays(5), paidBy);
+        recurring("INCOME", savings, "400.00", today.plusDays(5), receivedBy);
+
+        assertBothSay(item, "R$\u00a0400,00");
+    }
+
+    @Test
+    void oneLegAloneIsSaid() throws Exception {
+        long item = cashItem("Notebook", "100.00");
+        recurring("EXPENSE", checking, "400.00", today.plusDays(5), "PIX");
+
+        assertBothSay(item, "R$\u00a0400,00");
+    }
+
+    @Test
+    void anExpenseAndAnIncomeOnOneAccountAreNotATransfer() throws Exception {
+        long item = cashItem("Notebook", "100.00");
+        recurring("EXPENSE", checking, "400.00", today.plusDays(5), "PIX");
+        recurring("INCOME", checking, "400.00", today.plusDays(5), "PIX");
+
+        assertBothSay(item, "R$\u00a0400,00");
+    }
+
+    @Test
+    void besideARealBillOnlyTheBillIsSaid() throws Exception {
+        long item = cashItem("Notebook", "100.00");
+        long savings = account(alice, "Reserva", "BRL", "0.00");
+        recurring("EXPENSE", checking, "400.00", today.plusDays(5), "PIX");
+        recurring("INCOME", savings, "400.00", today.plusDays(5), "BANK_TRANSFER");
+        // The same day and amount as the transfer: one income cancels one expense only.
+        bill(alice, checking, "400.00", today.plusDays(5));
+        bill(alice, checking, "50.00", today.plusDays(5));
+
+        assertBothSay(item, "R$\u00a0450,00");
     }
 
     // ── Currencies ───────────────────────────────────────────────────────────
@@ -274,7 +331,7 @@ class PurchaseAnalysisUncountedBillsTest extends AbstractIntegrationTest {
 
         assertThat(viableMessages(response)).hasSize(3)
                 .allSatisfy(message -> assertThat(message).contains(" Não conta R$\u00a010,00 "));
-        verify(forecasts, times(1)).forecastForUser(any(), any(), any());
+        verify(forecasts, times(1)).externalMovements(any(), anyInt());
     }
 
     @Test
@@ -288,7 +345,7 @@ class PurchaseAnalysisUncountedBillsTest extends AbstractIntegrationTest {
                 .isEqualTo("NO_OPTIONS");
         assertThat(viableMessages(insights())).isEmpty();
 
-        verify(forecasts, never()).forecastForUser(any(), any(), any());
+        verify(forecasts, never()).externalMovements(any(), anyInt());
     }
 
     // ── Fixtures ─────────────────────────────────────────────────────────────
@@ -329,6 +386,26 @@ class PurchaseAnalysisUncountedBillsTest extends AbstractIntegrationTest {
             throws Exception {
         commitment(owner, categoryId(owner, "Assinaturas", CategoryType.EXPENSE), account, amount,
                 date);
+    }
+
+    /** A recurring entry of Alice's with a payment method; null leaves it unsaid. */
+    private void recurring(String type, long account, String amount, LocalDate date,
+            String method) throws Exception {
+        String category = type.equals("INCOME") ? "Salário" : "Assinaturas";
+        create(alice, "/api/commitments", """
+                {"description": "Recorrente", "amount": %s, "categoryId": %d,
+                 "cadence": "YEARLY", "startDate": "%s", "targetKind": "ACCOUNT_TRANSACTION",
+                 "accountId": %d, "paymentMethod": %s}
+                """.formatted(amount,
+                categoryId(alice, category, CategoryType.valueOf(type)), date, account,
+                method == null ? "null" : "\"" + method + "\""));
+    }
+
+    private void assertBothSay(long item, String amounts) throws Exception {
+        String rest = amounts + " em contas previstas e faturas com vencimento até " + day(30)
+                + ".";
+        assertThat(uncounted(analysis(item))).isEqualTo(ANALYSIS_PREFIX + rest);
+        assertThat(viableMessage()).isEqualTo(VIABLE_TODAY + " Não conta " + rest);
     }
 
     private void expectedIncome(long account, String amount, LocalDate date) throws Exception {

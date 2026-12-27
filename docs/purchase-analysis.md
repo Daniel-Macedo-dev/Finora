@@ -119,7 +119,9 @@ dinheiro que sai, segundo a [previsão](forecast.md), de hoje até 30 dias à
 frente (contas atrasadas incluídas): contas previstas, faturas em aberto,
 compras recorrentes no cartão e lançamentos sem conta. Ficam fora dessa soma os
 pagamentos de fatura e os lançamentos com conta, que a análise já conta, e toda
-receita.
+receita. Também não entra a transferência recorrente entre contas próprias: o
+par é o mesmo que a [previsão](forecast.md) identifica, e o dinheiro continua com
+a pessoa.
 
 - **Análise de compra** (`BUY_CASH`, `BUY_INSTALLMENT` e `WAIT`): último aviso de
   `recommendation.warnings`: "Esta análise não conta R$ 1.470,88 em contas

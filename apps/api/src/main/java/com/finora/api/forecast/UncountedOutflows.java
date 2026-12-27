@@ -14,7 +14,8 @@ import org.springframework.stereotype.Component;
 /**
  * The money expected to leave in the coming days that "Posso comprar isso?" and
  * "Compra viável" do not count, since they read only what is recorded on
- * accounts. It only reads the forecast, which already lists each movement once.
+ * accounts. It only reads the forecast, which already lists each movement once
+ * and tells which ones merely move money between the person's own accounts.
  */
 @Component
 public class UncountedOutflows {
@@ -34,7 +35,7 @@ public class UncountedOutflows {
      * faturas com vencimento até 05/09/2026." Empty when nothing is left out.
      */
     public Optional<String> describe(Long userId) {
-        ForecastDtos.ForecastResponse forecast = forecasts.forecastForUser(userId, DAYS, null);
+        ForecastService.ExternalMovements forecast = forecasts.externalMovements(userId, DAYS);
         Map<CurrencyCode, BigDecimal> totals = new EnumMap<>(CurrencyCode.class);
         for (ForecastDtos.ForecastEvent event : forecast.events()) {
             if (event.amount().signum() < 0 && !counted(event)) {
@@ -46,7 +47,7 @@ public class UncountedOutflows {
             return Optional.empty();
         }
         // The base currency first, then catalogue order.
-        CurrencyCode base = CurrencyCode.parse(forecast.baseCurrency());
+        CurrencyCode base = forecast.baseCurrency();
         List<String> amounts = new ArrayList<>(totals.size());
         BigDecimal inBase = totals.remove(base);
         if (inBase != null) {
@@ -54,7 +55,7 @@ public class UncountedOutflows {
         }
         totals.forEach((currency, total) -> amounts.add(MoneyRules.format(total, currency)));
         return Optional.of("%s em contas previstas e faturas com vencimento até %s."
-                .formatted(enumerate(amounts), PtBrFormat.date(forecast.to())));
+                .formatted(enumerate(amounts), PtBrFormat.date(forecast.through())));
     }
 
     /** Invoice payments and entries with an account are already in the calculation. */
