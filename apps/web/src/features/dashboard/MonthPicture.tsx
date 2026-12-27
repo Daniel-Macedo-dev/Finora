@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import Money from '../../components/Money'
+import { Skeleton } from '../../components/ui/skeleton'
 import { formatMonth } from '../../lib/format'
 import { formatMoney, type CurrencyCode } from '../../lib/money'
 import { currentMonth } from '../../lib/month'
@@ -230,7 +231,7 @@ export default function MonthPicture({
   loading,
 }: MonthPictureProps) {
   const chosen = months[months.length - 1] as string
-  if (loading) return <div className="skeleton picture-skeleton" aria-hidden="true" />
+  if (loading) return <Skeleton className="skeleton picture-skeleton" aria-hidden="true" />
 
   // The report stops at the current year: a later month is not an empty one.
   const thisYear = currentMonth().slice(0, 4)
