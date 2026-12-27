@@ -5,6 +5,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { todayIso } from '../../lib/month'
 import { ConnectionProvider } from '../../offline/connection'
+import DateField from './DateField'
+import { isoToDisplay } from './dateInput'
 import TransactionsPage from './TransactionsPage'
 import type { Transaction } from './types'
 
@@ -15,6 +17,7 @@ import type { Transaction } from './types'
 
 const CATEGORY = { id: 1, name: 'Alimentação', type: 'EXPENSE', active: true, isDefault: false }
 const DETAIL = 'Recusa sintética do servidor.'
+const ACCOUNT = { id: 7, name: 'Conta exemplo', currency: 'BRL', archived: false }
 
 const ROW: Transaction = {
   id: 1,
@@ -66,6 +69,7 @@ beforeEach(() => {
       }
       if (path === '/settings') return json({ baseCurrency: 'BRL' })
       if (path === '/categories') return json([CATEGORY])
+      if (path === '/accounts') return json([ACCOUNT])
       if (path === '/transactions') {
         return json({ content: [listed], page: 0, size: 20, totalElements: 1, totalPages: 1 })
       }
@@ -100,6 +104,16 @@ async function openForm() {
   const user = await openPage()
   await user.click(screen.getByRole('button', { name: 'Nova transação' }))
   const dialog = screen.getByRole('dialog', { name: 'Nova transação' })
+  const form = within(dialog)
+  await form.findByRole('option', { name: 'Alimentação' })
+  return { user, dialog, form }
+}
+
+async function openEdit() {
+  const user = await openPage()
+  await user.click(screen.getByRole('button', { name: `Ações de ${listed.description}` }))
+  await user.click(screen.getByRole('menuitem', { name: 'Editar' }))
+  const dialog = screen.getByRole('dialog', { name: 'Editar transação' })
   const form = within(dialog)
   await form.findByRole('option', { name: 'Alimentação' })
   return { user, dialog, form }
@@ -191,6 +205,193 @@ describe('o calendário do formulário', SLOW, () => {
     expect(await form.findByText('Use uma data válida, como 09/12/2026.')).toBeInTheDocument()
     expect(field).toHaveAttribute('aria-invalid', 'true')
     expect(writes).toHaveLength(0)
+  })
+})
+
+const OPENERS = { Nova: openForm, Editar: openEdit }
+type Mode = keyof typeof OPENERS
+
+type User = ReturnType<typeof userEvent.setup>
+type Form = ReturnType<typeof within>
+
+const QUESTION = { name: 'Descartar o que você preencheu?' }
+
+/** The three ways a person leaves the form. */
+const WAYS_OUT = {
+  Escape: async (_user: User, _form: Form, dialog: HTMLElement) => pressEscape(dialog),
+  Cancelar: (user: User, form: Form) => user.click(form.getByRole('button', { name: 'Cancelar' })),
+  Fechar: (user: User, form: Form) => user.click(form.getByRole('button', { name: 'Fechar' })),
+}
+
+const today = new Date()
+/** A day of this month that is not today: the 10th, or the 11th on the 10th. */
+const otherDay = new Date(today.getFullYear(), today.getMonth(), today.getDate() === 10 ? 11 : 10)
+const written = (day: Date) => isoToDisplay(todayIso(day))
+
+async function pick(user: User, form: Form, day: Date) {
+  const opener = form.getByRole('button', { name: 'Abrir calendário' })
+  await user.click(opener)
+  const name = day.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
+  await user.click(await screen.findByRole('button', { name: new RegExp(`\\b${name}`) }))
+  await waitFor(() => expect(calendarOf()).toBeNull())
+  await waitFor(() => expect(opener).toHaveFocus())
+}
+
+describe('o dia escolhido no calendário conta como preenchido', SLOW, () => {
+  const cases = (Object.keys(OPENERS) as Mode[]).flatMap((mode) =>
+    (Object.keys(WAYS_OUT) as Array<keyof typeof WAYS_OUT>).map((way) => [mode, way] as const),
+  )
+
+  it.each(cases)('%s: sair por %s pergunta, e continuar mantém o dia', async (mode, way) => {
+    const { user, dialog, form } = await OPENERS[mode]()
+    await pick(user, form, otherDay)
+
+    await WAYS_OUT[way](user, form, dialog)
+    const question = screen.getByRole('alertdialog', QUESTION)
+    await user.click(within(question).getByRole('button', { name: 'Continuar preenchendo' }))
+
+    expect(dialog).toBeInTheDocument()
+    expect(form.getByLabelText('Data')).toHaveValue(written(otherDay))
+  })
+
+  it('pergunta também quando o dia é escolhido pelo teclado', async () => {
+    const { user, dialog, form } = await openForm()
+    const opener = form.getByRole('button', { name: 'Abrir calendário' })
+    act(() => opener.focus())
+    await user.keyboard('{Enter}')
+    const grid = await screen.findByRole('grid')
+    await waitFor(() => expect(grid).toContainElement(document.activeElement as HTMLElement))
+    await user.keyboard('{ArrowRight}{Enter}')
+    await waitFor(() => expect(calendarOf()).toBeNull())
+    await waitFor(() => expect(opener).toHaveFocus())
+
+    pressEscape(dialog)
+
+    expect(screen.getByRole('alertdialog', QUESTION)).toBeInTheDocument()
+  })
+
+  it.each(Object.keys(OPENERS) as Mode[])('%s: o dia original de volta fecha sem perguntar', async (mode) => {
+    const { user, dialog, form } = await OPENERS[mode]()
+    await pick(user, form, otherDay)
+    await pick(user, form, today)
+
+    pressEscape(dialog)
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(dialog).not.toBeInTheDocument()
+  })
+
+  it.each(Object.keys(OPENERS) as Mode[])('%s: escolher o dia que já estava não é preencher', async (mode) => {
+    const { user, dialog, form } = await OPENERS[mode]()
+    await pick(user, form, today)
+
+    pressEscape(dialog)
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(dialog).not.toBeInTheDocument()
+  })
+
+  it('avisa uma vez só, por um evento do próprio campo', async () => {
+    const onChange = vi.fn()
+    const native = vi.fn()
+    const user = userEvent.setup()
+    const { container } = render(<DateField aria-label="Data" value="09/03/2026" onChange={onChange} />)
+    container.addEventListener('input', native)
+
+    await user.click(screen.getByRole('button', { name: 'Abrir calendário' }))
+    await user.click(await screen.findByRole('button', { name: /\b12 de março de 2026/ }))
+
+    expect(onChange.mock.calls).toEqual([['12/03/2026']])
+    expect(native).toHaveBeenCalledTimes(1)
+    expect(native.mock.calls[0][0].target).toBe(screen.getByLabelText('Data'))
+  })
+
+  it.each(['digitado', 'escolhido'])('o dia %s é salvo com o mesmo pedido', async (how) => {
+    const { user, form } = await openForm()
+    await fill(user, form)
+    const field = form.getByLabelText('Data')
+    await user.clear(field)
+    if (how === 'digitado') {
+      await user.type(field, '09032026')
+    } else {
+      await user.type(field, '12032026')
+      await pick(user, form, new Date(2026, 2, 9))
+    }
+
+    await user.click(form.getByRole('button', { name: 'Adicionar transação' }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+
+    expect(writes[0].body).toEqual({
+      type: 'EXPENSE',
+      amount: 12.34,
+      currency: 'BRL',
+      description: 'Almoço',
+      date: '2026-03-09',
+      categoryId: 1,
+      accountId: null,
+      paymentMethod: null,
+      notes: null,
+    })
+  })
+
+  it('não oferece dia anterior a 01/01/1900', async () => {
+    const { user, form } = await openForm()
+    const field = form.getByLabelText('Data')
+    await user.clear(field)
+    await user.type(field, '01011900')
+    await user.click(form.getByRole('button', { name: 'Abrir calendário' }))
+    const grid = await screen.findByRole('grid')
+    const first = within(grid).getByRole('button', { name: /\b1 de janeiro de 1900/ })
+    await waitFor(() => expect(first).toHaveFocus())
+
+    expect(within(grid).queryByRole('button', { name: /de 1899/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Ir para o mês anterior' })).toHaveAttribute('aria-disabled', 'true')
+    for (const key of ['{ArrowLeft}', '{ArrowUp}', '{Home}', '{PageUp}', '{Shift>}{PageUp}{/Shift}']) {
+      await user.keyboard(key)
+      expect(first).toHaveFocus()
+    }
+    await user.keyboard('{Enter}')
+    expect(field).toHaveValue('01/01/1900')
+  })
+})
+
+/**
+ * Each control changed on its own, then the form left. The answers are those of
+ * the form before the kit: a field asks, the two "Tipo" buttons do not.
+ */
+describe('o que cada controle conta como preenchido', SLOW, () => {
+  const CONTROLS: Array<[Mode, string, (user: User, form: Form) => Promise<unknown>, boolean]> = [
+    ['Nova', 'Valor', (user, form) => user.type(form.getByLabelText('Valor (BRL)'), '5'), true],
+    ['Nova', 'Moeda', (user, form) => user.selectOptions(form.getByLabelText('Moeda'), 'USD'), true],
+    ['Nova', 'Data digitada', (user, form) => user.clear(form.getByLabelText('Data')), true],
+    ['Nova', 'Descrição', (user, form) => user.type(form.getByLabelText('Descrição'), 'a'), true],
+    ['Nova', 'Categoria', (user, form) => user.selectOptions(form.getByLabelText('Categoria'), '1'), true],
+    ['Nova', 'Conta', (user, form) => user.selectOptions(form.getByLabelText('Conta (opcional)'), '7'), true],
+    ['Nova', 'Forma de pagamento', (user, form) => user.selectOptions(form.getByLabelText('Forma de pagamento (opcional)'), 'PIX'), true],
+    ['Nova', 'Observações', (user, form) => user.type(form.getByLabelText('Observações (opcional)'), 'a'), true],
+    ['Nova', 'Tipo', (user, form) => user.click(form.getByRole('button', { name: 'Receita' })), false],
+    ['Editar', 'Tipo', (user, form) => user.click(form.getByRole('button', { name: 'Receita' })), false],
+    [
+      'Nova',
+      'calendário só folheado',
+      async (user, form) => {
+        await user.click(form.getByRole('button', { name: 'Abrir calendário' }))
+        await user.click(await screen.findByRole('button', { name: 'Ir para o próximo mês' }))
+        await user.keyboard('{Escape}')
+        await waitFor(() => expect(calendarOf()).toBeNull())
+      },
+      false,
+    ],
+  ]
+
+  it.each(CONTROLS)('%s, só %s: pergunta ao sair conforme o controle', async (mode, _name, change, asks) => {
+    const { user, dialog, form } = await OPENERS[mode]()
+    await change(user, form)
+
+    await WAYS_OUT.Cancelar(user, form)
+
+    expect(screen.queryByRole('alertdialog', QUESTION) !== null).toBe(asks)
+    expect(dialog.isConnected).toBe(asks)
   })
 })
 

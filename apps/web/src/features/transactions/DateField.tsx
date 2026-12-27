@@ -30,6 +30,17 @@ function dayOf(text: string): Date | undefined {
 const weekdayName = (day: Date) => day.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')
 
 /**
+ * Puts the text in the input as typing would: the field's own `onChange` takes
+ * it from there, and the dialog around it sees that the person filled it in.
+ */
+function enter(input: HTMLInputElement, text: string) {
+  // The prototype's setter goes round React's record of the value, which would
+  // otherwise take the event for one that changed nothing.
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+/**
  * A date typed as dd/mm/aaaa, with a calendar beside it. The other props go to
  * the input, so a label wired to this field names what is typed.
  */
@@ -89,7 +100,7 @@ export default function DateField({ value, onChange, ...input }: DateFieldProps)
           defaultMonth={selected}
           selected={selected}
           onSelect={(day) => {
-            onChange(isoToDisplay(todayIso(day)))
+            enter(groupRef.current!.querySelector('input')!, isoToDisplay(todayIso(day)))
             setOpen(false)
           }}
         />
