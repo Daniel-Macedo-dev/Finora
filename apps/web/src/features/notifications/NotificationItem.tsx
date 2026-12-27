@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import Money from '../../components/Money'
 import { writeFailure } from '../../components/states'
@@ -24,16 +25,24 @@ export default function NotificationItem({ notification }: { notification: Finor
   const restore = useRestoreNotification()
   const snooze = useSnoozeNotification()
   const busy = read.isPending || unread.isPending || dismiss.isPending || restore.isPending || snooze.isPending
+  // `done`: the item already shows what was asked, by whatever route it got there.
+  // A snooze is for a given time, which the item's state does not answer.
   const actions = [
-    { mutation: read, name: 'Marcar como lida', failed: 'Não foi possível marcar como lida' },
-    { mutation: unread, name: 'Marcar como não lida', failed: 'Não foi possível marcar como não lida' },
-    { mutation: dismiss, name: 'Dispensar', failed: 'Não foi possível dispensar' },
-    { mutation: restore, name: 'Restaurar', failed: 'Não foi possível restaurar' },
-    { mutation: snooze, name: 'Adiar 1 dia', failed: 'Não foi possível adiar' },
+    { mutation: read, done: !notification.unread, name: 'Marcar como lida', failed: 'Não foi possível marcar como lida' },
+    { mutation: unread, done: notification.unread, name: 'Marcar como não lida', failed: 'Não foi possível marcar como não lida' },
+    { mutation: dismiss, done: notification.dismissed, name: 'Dispensar', failed: 'Não foi possível dispensar' },
+    { mutation: restore, done: !notification.dismissed, name: 'Restaurar', failed: 'Não foi possível restaurar' },
+    { mutation: snooze, done: false, name: 'Adiar 1 dia', failed: 'Não foi possível adiar' },
   ]
-  const refused = actions.find(({ mutation }) => mutation.isError)
+  const refused = actions.find(({ mutation, done }) => mutation.isError && !done)
   /** A new attempt takes back what the last one said, whichever button made it. */
   const forget = () => actions.forEach(({ mutation }) => mutation.reset())
+  // An overtaken refusal is dropped, not hidden: it must not return with the old state.
+  useEffect(() => {
+    actions.forEach(({ mutation, done }) => {
+      if (mutation.isError && done) mutation.reset()
+    })
+  })
   return (
     <article className={`notification-item severity-${notification.severity.toLowerCase()} ${notification.unread ? 'is-unread' : ''}`}>
       <div className="notification-copy">
