@@ -559,7 +559,7 @@
      account and the method get the widest of the text tracks. */
   .tx-row {
     grid-template-columns:
-      8px minmax(0, 2fr) minmax(5.25rem, 1fr) minmax(0, 3fr) minmax(7.5rem, auto) var(--space-5);
+      8px minmax(0, 2fr) minmax(5.25rem, 1fr) minmax(0, 3fr) minmax(8.5rem, auto) var(--space-5);
     grid-template-areas: 'dot main cat pay amount menu';
   }
 

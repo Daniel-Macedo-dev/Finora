@@ -111,7 +111,7 @@ describe('contrato da folha de estilo de transações', () => {
     expect(grids.length).toBeGreaterThanOrEqual(3)
     for (const rule of grids) {
       // The amount is never given a flexible track that can squeeze it to nothing.
-      expect(rule.body).toMatch(/\bauto\b|minmax\(7\.5rem, auto\)/)
+      expect(rule.body).toMatch(/\bauto\b|minmax\(8\.5rem, auto\)/)
       expect(rule.body).toMatch(/var\(--target-min\)|var\(--space-5\)/)
     }
   })
@@ -220,7 +220,15 @@ describe('contrato da janela do aplicativo (a partir de 48rem, o md: do kit)', (
   it('o menu da linha vem depois do valor, numa faixa de largura fixa', () => {
     const row = windowRule('.tx-row')
     expect(row).toMatch(/grid-template-areas\s*:\s*'dot main cat pay amount menu'/)
-    expect(row).toMatch(/minmax\(7\.5rem, auto\) var\(--space-5\)/)
+    expect(row).toMatch(/minmax\(8\.5rem, auto\) var\(--space-5\)/)
+  })
+
+  // Each row is its own grid: a track narrower than the amount's own floor
+  // would say one width and lay out another.
+  it('a faixa do valor e a largura mínima do valor são a mesma', () => {
+    const track = /minmax\(([\d.]+rem), auto\) var\(--space-5\)/.exec(windowRule('.tx-row'))?.[1]
+    expect(track).toBeDefined()
+    expect(/min-width\s*:\s*([\d.]+rem)/.exec(windowRule('.tx-row .tx-amount'))?.[1]).toBe(track)
   })
 
   it('a conta quebra em linhas sem ser cortada, e a forma de pagamento não quebra', () => {
