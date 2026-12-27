@@ -13,7 +13,11 @@ import {
   type SyntheticEvent,
 } from 'react'
 import { X } from 'lucide-react'
+import { cn } from 'cn'
 import { DialogBusyContext, useSaveHold, useStayWhileHeld, wasLastSaveRefused } from './dialogBusy'
+import { AlertDialogDescription, AlertDialogFooter } from './ui/alert-dialog'
+import { Button } from './ui/button'
+import { DialogHeader as KitHeader, DialogTitle as KitTitle, dialogContentClass } from './ui/dialog'
 import './Dialog.css'
 
 interface DialogProps {
@@ -30,11 +34,14 @@ interface DialogProps {
   dirty?: boolean
   /** false while nothing is worth keeping; a refused save overrides it. */
   askBeforeClose?: boolean
+  /** Draws the dialog, its question and its footer buttons with the interface kit. */
+  kit?: boolean
 }
 
 interface DialogGuard {
   /** Runs `proceed` at once, or after asking when what was typed would be lost. */
   requestClose: (proceed: () => void) => void
+  kit: boolean
 }
 
 const DialogContext = createContext<DialogGuard | null>(null)
@@ -136,6 +143,7 @@ export default function Dialog({
   busy = false,
   dirty = false,
   askBeforeClose = true,
+  kit = false,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -182,8 +190,9 @@ export default function Dialog({
         if (latest.current.needsAsking()) setQuestion({ proceed })
         else proceed()
       },
+      kit,
     }),
-    [],
+    [kit],
   )
 
   // Chromium lets a page refuse only the first `cancel`, so Esc is stopped at
@@ -265,7 +274,9 @@ export default function Dialog({
     <DialogContext value={guard}>
       <dialog
         ref={ref}
-        className={`dialog ${wide ? 'dialog-wide' : ''}`}
+        // `dialog` stays on the kit's look too: it holds the page still behind.
+        className={kit ? cn('dialog', dialogContentClass, wide && 'sm:max-w-2xl') : `dialog ${wide ? 'dialog-wide' : ''}`}
+        data-kit={kit ? '' : undefined}
         aria-label={title}
         // Both bubble from inside: a nested dialog, a dismissed file picker.
         onClose={(event) => {
@@ -286,13 +297,19 @@ export default function Dialog({
           }
         }}
       >
-        <DialogHeader title={title} disabled={held} onClose={() => guard.requestClose(() => onClose())} />
-        <div className="dialog-body">
+        <DialogHeader
+          kit={kit}
+          title={title}
+          disabled={held}
+          onClose={() => guard.requestClose(() => onClose())}
+        />
+        <div className={kit ? 'dialog-body flex min-h-0 flex-col gap-4 p-0' : 'dialog-body'}>
           <DialogBusyContext.Provider value={tellFooterSave}>{children}</DialogBusyContext.Provider>
         </div>
       </dialog>
       {question && (
         <DiscardQuestion
+          kit={kit}
           onKeep={() => setQuestion(null)}
           onDiscard={() => {
             setQuestion(null)
@@ -308,9 +325,28 @@ interface DialogHeaderProps {
   title: string
   onClose: () => void
   disabled?: boolean
+  kit: boolean
 }
 
-function DialogHeader({ title, onClose, disabled }: DialogHeaderProps) {
+function DialogHeader({ title, onClose, disabled, kit }: DialogHeaderProps) {
+  if (kit) {
+    return (
+      <KitHeader>
+        {/* Room for the button, which sits over the corner. */}
+        <KitTitle className="pr-8">{title}</KitTitle>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="absolute top-2 right-2"
+          onClick={onClose}
+          disabled={disabled}
+          aria-label="Fechar"
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </KitHeader>
+    )
+  }
   return (
     <div className="dialog-header">
       <h2 className="dialog-title">{title}</h2>
@@ -332,7 +368,7 @@ function DialogHeader({ title, onClose, disabled }: DialogHeaderProps) {
 const QUESTION = 'Descartar o que você preencheu?'
 
 /** Asked over the form, which stays as it is underneath. */
-function DiscardQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+function DiscardQuestion({ kit, onKeep, onDiscard }: { kit: boolean; onKeep: () => void; onDiscard: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const keep = useRef<HTMLButtonElement>(null)
   const textId = useId()
@@ -346,31 +382,48 @@ function DiscardQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard:
     }
   }, [])
 
+  const lost = 'Se você descartar, o que está nestes campos se perde.'
+
   // The buttons only move the screen along: the offline sweep leaves them on.
   return (
     <dialog
       ref={ref}
       role="alertdialog"
-      className="dialog"
+      className={kit ? cn('dialog', dialogContentClass) : 'dialog'}
+      data-kit={kit ? '' : undefined}
       aria-label={QUESTION}
       aria-describedby={textId}
       onClose={onKeep}
       onCancel={onKeep}
     >
-      <DialogHeader title={QUESTION} onClose={onKeep} />
-      <div className="dialog-body">
-        <p id={textId} className="dialog-question-text">
-          Se você descartar, o que está nestes campos se perde.
-        </p>
-        <div className="form-footer">
-          <button ref={keep} type="button" className="btn btn-secondary" onClick={onKeep} data-offline-allowed="true">
-            Continuar preenchendo
-          </button>
-          <button type="button" className="btn btn-danger" onClick={onDiscard} data-offline-allowed="true">
-            Descartar
-          </button>
+      <DialogHeader kit={kit} title={QUESTION} onClose={onKeep} />
+      {kit ? (
+        <>
+          <AlertDialogDescription id={textId}>{lost}</AlertDialogDescription>
+          <AlertDialogFooter>
+            <Button ref={keep} variant="outline" onClick={onKeep} data-offline-allowed="true">
+              Continuar preenchendo
+            </Button>
+            <Button variant="destructive" onClick={onDiscard} data-offline-allowed="true">
+              Descartar
+            </Button>
+          </AlertDialogFooter>
+        </>
+      ) : (
+        <div className="dialog-body">
+          <p id={textId} className="dialog-question-text">
+            {lost}
+          </p>
+          <div className="form-footer">
+            <button ref={keep} type="button" className="btn btn-secondary" onClick={onKeep} data-offline-allowed="true">
+              Continuar preenchendo
+            </button>
+            <button type="button" className="btn btn-danger" onClick={onDiscard} data-offline-allowed="true">
+              Descartar
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </dialog>
   )
 }
@@ -391,13 +444,16 @@ export function DialogCancelButton({
   children = 'Cancelar',
 }: DialogCancelButtonProps) {
   const dialog = useContext(DialogContext)
+  const leave = () => (dialog && !goesBack ? dialog.requestClose(onCancel) : onCancel())
+  if (dialog?.kit) {
+    return (
+      <Button variant="outline" className="h-auto min-h-8 py-1 whitespace-normal" onClick={leave} disabled={disabled}>
+        {children}
+      </Button>
+    )
+  }
   return (
-    <button
-      type="button"
-      className="btn btn-secondary"
-      onClick={() => (dialog && !goesBack ? dialog.requestClose(onCancel) : onCancel())}
-      disabled={disabled}
-    >
+    <button type="button" className="btn btn-secondary" onClick={leave} disabled={disabled}>
       {children}
     </button>
   )

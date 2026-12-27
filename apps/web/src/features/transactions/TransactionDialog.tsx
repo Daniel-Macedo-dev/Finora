@@ -102,6 +102,7 @@ export default function TransactionDialog({
       title={editing ? 'Editar transação' : 'Nova transação'}
       onClose={onClose}
       wide
+      kit
     >
       <ConnectedForm
         key={editing?.id ?? 'new'}

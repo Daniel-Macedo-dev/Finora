@@ -1,9 +1,12 @@
 import { useId, type ReactElement, cloneElement } from 'react'
+import { Field, FieldDescription, FieldError, FieldLabel } from './ui/field'
 
 interface FormFieldProps {
   label: string
   error?: string
   hint?: string
+  /** Draws the field with the interface kit's parts. */
+  kit?: boolean
   children: ReactElement<Record<string, unknown>>
 }
 
@@ -11,7 +14,7 @@ interface FormFieldProps {
  * Wires label, hint and validation message to the wrapped control with the
  * correct id / aria-describedby / aria-invalid associations.
  */
-export default function FormField({ label, error, hint, children }: FormFieldProps) {
+export default function FormField({ label, error, hint, kit, children }: FormFieldProps) {
   const id = useId()
   const errorId = `${id}-error`
   const hintId = `${id}-hint`
@@ -23,6 +26,17 @@ export default function FormField({ label, error, hint, children }: FormFieldPro
     'aria-invalid': error ? true : undefined,
     'aria-describedby': describedBy,
   })
+
+  if (kit) {
+    return (
+      <Field>
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        {control}
+        {hint && !error && <FieldDescription id={hintId}>{hint}</FieldDescription>}
+        {error && <FieldError id={errorId}>{error}</FieldError>}
+      </Field>
+    )
+  }
 
   return (
     <div className="field">

@@ -336,9 +336,17 @@ describe('large text on the transactions page', () => {
     expect(declaresIn(tx, '@container tx-pagination', '.tx-pagination-info', 'flex-basis', /^100%$/)).toBe(true)
   })
 
-  it.each(['.ledger-empty-cta', '.tx-form > .form-footer .btn'])('lets the label wrap inside %s', (selector) => {
+  it.each(['.ledger-empty-cta'])('lets the label wrap inside %s', (selector) => {
     expect(declares(tx, selector, 'white-space', /^normal$/)).toBe(true)
   })
+
+  // The footer of the kit dialog: both buttons say it themselves.
+  it.each(['components/FormActions.tsx', 'components/Dialog.tsx'])(
+    'lets the label of the kit footer button of %s wrap',
+    (path) => {
+      expect(readFileSync(join(srcDir, path), 'utf8')).toMatch(/className="h-auto min-h-8 py-1 whitespace-normal"/)
+    },
+  )
 
   it('stacks the form fields when the sheet is narrow for the text', () => {
     expect(declares(tx, '.tx-form', 'container', /^tx-form \/ inline-size$/)).toBe(true)

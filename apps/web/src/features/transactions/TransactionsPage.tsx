@@ -1,10 +1,16 @@
 import { useState, type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { ChevronDown, Ellipsis, FileUp, ListFilter, Plus } from 'lucide-react'
-import ActionMenu from '../../components/ActionMenu'
+import { ChevronDown, FileUp, ListFilter, Plus } from 'lucide-react'
+import { cn } from 'cn'
+import { AlertDialogDescription, AlertDialogFooter } from '../../components/ui/alert-dialog'
+import { Badge } from '../../components/ui/badge'
+import { Button, buttonVariants } from '../../components/ui/button'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia } from '../../components/ui/empty'
+import { Input } from '../../components/ui/input'
+import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select'
 import PageHeader from '../../components/PageHeader'
-import MonthPicker from '../../components/MonthPicker'
+import MonthPicker, { type MonthPickerButtonProps } from '../../components/MonthPicker'
 import Money from '../../components/Money'
 import Dialog from '../../components/Dialog'
 import { ErrorState, LoadingCards, errorMessage, writeFailure } from '../../components/states'
@@ -27,6 +33,7 @@ import TransactionDialog from './TransactionDialog'
 import { dotColor } from './categoryDot'
 import EmptyLedger from './EmptyLedger'
 import PaymentText from './PaymentText'
+import RowMenu from './RowMenu'
 import { useDeleteTransaction, useTransactions } from './api'
 import type { Transaction } from './types'
 import { useOptionalVault } from '../../offline/VaultProvider'
@@ -113,6 +120,18 @@ function groupByDay<T extends { item: Transaction }>(rows: T[]): { date: string;
     }
   }
   return groups
+}
+
+/** The month stepper's buttons as this page draws them. */
+function MonthButton({ part, className, ...props }: MonthPickerButtonProps) {
+  return (
+    <Button
+      variant="ghost"
+      size={part === 'step' ? 'icon' : 'default'}
+      className={cn(part === 'today' && 'month-picker-today', className)}
+      {...props}
+    />
+  )
 }
 
 export default function TransactionsPage() {
@@ -304,24 +323,26 @@ export default function TransactionsPage() {
 
   return (
     <>
+      {/* What the kit's reset reaches; the dialogs below mark themselves. */}
+      <div className="contents" data-kit="">
       <PageHeader
         title="Transações"
         actions={
           <>
             <Link
               to="/statement-imports"
-              className="btn btn-secondary tx-import"
+              className={cn(buttonVariants({ variant: 'outline' }), 'tx-import')}
               aria-label="Importar extrato"
               title="Importar extrato"
             >
-              <FileUp size={16} strokeWidth={1.5} aria-hidden="true" />
+              <FileUp strokeWidth={1.5} aria-hidden="true" />
               <span className="tx-import-label">Importar extrato</span>
             </Link>
             {!emptyLedger && (
-              <button type="button" className="btn btn-primary" onClick={openCreate}>
-                <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+              <Button onClick={openCreate}>
+                <Plus strokeWidth={1.75} aria-hidden="true" />
                 Nova transação
-              </button>
+              </Button>
             )}
           </>
         }
@@ -334,21 +355,24 @@ export default function TransactionsPage() {
             setMonth(value)
             resetToFirstPage()
           }}
+          // An outline, not a border: the 32px arrows fill the 32px group.
+          className="min-h-8 border-0 outline-1 -outline-offset-1 outline-input outline-solid"
+          button={MonthButton}
         />
-        <button
-          type="button"
-          className="btn btn-secondary tx-filter-toggle"
+        <Button
+          variant="outline"
+          className="tx-filter-toggle md:hidden"
           data-reads-only
           aria-expanded={filtersOpen}
           aria-controls="tx-filters"
           onClick={() => setFiltersOpen((value) => !value)}
         >
-          <ListFilter size={16} strokeWidth={1.5} aria-hidden="true" />
+          <ListFilter strokeWidth={1.5} aria-hidden="true" />
           {activeFilterCount > 0 ? `Filtros: ${activeFilterCount}` : 'Filtros'}
-        </button>
+        </Button>
         <div id="tx-filters" className="tx-filters" data-open={filtersOpen ? 'true' : 'false'}>
-          <input
-            className="input tx-search"
+          <Input
+            className="tx-search"
             type="search"
             placeholder="Buscar por nome ou loja"
             aria-label="Buscar por descrição"
@@ -358,8 +382,8 @@ export default function TransactionsPage() {
               resetToFirstPage()
             }}
           />
-          <select
-            className="select tx-filter"
+          <NativeSelect
+            className="tx-filter w-full"
             aria-label="Filtrar por tipo"
             value={type}
             onChange={(event) => {
@@ -367,12 +391,12 @@ export default function TransactionsPage() {
               resetToFirstPage()
             }}
           >
-            <option value="">Entradas e saídas</option>
-            <option value="EXPENSE">Só despesas</option>
-            <option value="INCOME">Só receitas</option>
-          </select>
-          <select
-            className="select tx-filter"
+            <NativeSelectOption value="">Entradas e saídas</NativeSelectOption>
+            <NativeSelectOption value="EXPENSE">Só despesas</NativeSelectOption>
+            <NativeSelectOption value="INCOME">Só receitas</NativeSelectOption>
+          </NativeSelect>
+          <NativeSelect
+            className="tx-filter w-full"
             aria-label="Filtrar por categoria"
             value={categoryId}
             onChange={(event) => {
@@ -380,13 +404,13 @@ export default function TransactionsPage() {
               resetToFirstPage()
             }}
           >
-            <option value="">Todas as categorias</option>
+            <NativeSelectOption value="">Todas as categorias</NativeSelectOption>
             {(categories.data ?? []).map((category) => (
-              <option key={category.id} value={category.id}>
+              <NativeSelectOption key={category.id} value={category.id}>
                 {category.name} ({category.type === 'EXPENSE' ? 'despesa' : 'receita'})
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
+          </NativeSelect>
         </div>
       </div>
 
@@ -405,16 +429,22 @@ export default function TransactionsPage() {
           <EmptyLedger month={month} onCreate={openCreate} />
         </div>
       ) : data && rows.length === 0 ? (
-        <div ref={emptyActionRef} className="tx-nomatch tx-alone" role="status">
-          <HorizonteEmBranco />
-          <h2 className="tx-nomatch-title">Nada por aqui com esses filtros</h2>
-          <p className="tx-nomatch-body">
-            Tente outro nome ou outra categoria, ou limpe os filtros para ver o mês inteiro.
-          </p>
-          <button type="button" className="btn btn-secondary" onClick={clearFilters} data-reads-only>
-            Limpar filtros
-          </button>
-        </div>
+        <Empty ref={emptyActionRef} className="tx-nomatch tx-alone w-auto flex-none" role="status">
+          <EmptyHeader>
+            <EmptyMedia>
+              <HorizonteEmBranco />
+            </EmptyMedia>
+            <h2 className="text-sm font-medium tracking-tight">Nada por aqui com esses filtros</h2>
+            <EmptyDescription>
+              Tente outro nome ou outra categoria, ou limpe os filtros para ver o mês inteiro.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button variant="outline" onClick={clearFilters} data-reads-only>
+              Limpar filtros
+            </Button>
+          </EmptyContent>
+        </Empty>
       ) : data ? (
         <>
           <StaleTotalsWarning pendingCount={vault?.counts.total ?? 0} />
@@ -504,7 +534,10 @@ export default function TransactionsPage() {
                     {day.rows.map(({ item: transaction, pending }) => (
                       <li
                         key={transaction.id}
-                        className={pending ? 'tx-row tx-pending' : 'tx-row'}
+                        className={cn(
+                          'tx-row p-2 text-sm hover:bg-muted/50 focus-within:bg-muted/50 has-aria-expanded:bg-muted/50',
+                          pending && 'tx-pending',
+                        )}
                         data-glide={glideOf.has(transaction.id) ? '' : undefined}
                         style={
                           glideOf.has(transaction.id)
@@ -524,9 +557,9 @@ export default function TransactionsPage() {
                           </span>
                           {/* An income says so in words as well as in its sign and tone. */}
                           {transaction.type === 'INCOME' && (
-                            <span className="tx-kind" data-tone="positive">
+                            <Badge className="tx-kind bg-success-soft text-success" data-tone="positive">
                               Entrada
-                            </span>
+                            </Badge>
                           )}
                           {pending && <PendingBadge state={pending} />}
                         </div>
@@ -544,19 +577,20 @@ export default function TransactionsPage() {
                           }
                         >
                           {transaction.legacyCredit && !transaction.financiallyActive ? (
-                            <span
-                              className="badge badge-positive"
+                            <Badge
+                              className="bg-success-soft text-success"
                               title="Este crédito legado foi convertido em uma compra de cartão real; o registro original permanece apenas como histórico."
                             >
                               Convertida em compra
-                            </span>
+                            </Badge>
                           ) : transaction.legacyCredit ? (
                             <Link
                               to="/legacy-credit"
-                              className="tx-payment-link"
+                              // The kit's 24px size: the row stays as tall as the others.
+                              className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }), 'tx-payment-link px-0')}
                               title="Registro de crédito anterior à área de Cartões. Abra a página de crédito legado para convertê-lo em uma compra real."
                             >
-                              <span className="badge badge-warning">Crédito legado</span>
+                              <Badge className="bg-warning-soft text-warning">Crédito legado</Badge>
                             </Link>
                           ) : transaction.paymentMethod || transaction.account ? (
                             <PaymentText
@@ -579,25 +613,20 @@ export default function TransactionsPage() {
                           plus
                         />
                         <div className="tx-menu" data-reveal="">
-                          <ActionMenu
+                          <RowMenu
                             label={`Ações de ${transaction.description}`}
-                            trigger={
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-icon tx-menu-button"
-                                aria-label={`Ações de ${transaction.description}`}
-                              >
-                                <Ellipsis size={16} strokeWidth={1.5} aria-hidden="true" />
-                              </button>
-                            }
                             // A converted source is a protected audit record: the
                             // backend rejects edits and deletion, so the actions
                             // are not offered.
-                            items={
+                            actions={
                               transaction.financiallyActive
                                 ? [
                                     { label: 'Editar', onSelect: () => openEdit(transaction) },
-                                    { label: 'Excluir', onSelect: () => deletion.open(transaction) },
+                                    {
+                                      label: 'Excluir',
+                                      danger: true,
+                                      onSelect: () => deletion.open(transaction),
+                                    },
                                   ]
                                 : [{ label: 'Ver conversão', to: '/legacy-credit' }]
                             }
@@ -614,61 +643,54 @@ export default function TransactionsPage() {
 
           {data.totalPages > 1 && (
             <nav className="tx-pagination" aria-label="Paginação" data-reads-only>
-              <button
-                type="button"
-                className="btn btn-secondary"
+              <Button
+                variant="outline"
                 disabled={page === 0}
                 onClick={() => setPage((value) => value - 1)}
               >
                 Anterior
-              </button>
+              </Button>
               <span className="tx-pagination-info">
                 Página {data.page + 1} de {data.totalPages}
               </span>
-              <button
-                type="button"
-                className="btn btn-secondary"
+              <Button
+                variant="outline"
                 disabled={data.page + 1 >= data.totalPages}
                 onClick={() => setPage((value) => value + 1)}
               >
                 Próxima
-              </button>
+              </Button>
             </nav>
           )}
         </>
       ) : null}
+      </div>
 
       <TransactionDialog open={formOpen} editing={editing} onClose={() => setFormOpen(false)} />
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
-      <Dialog open={deleting !== null} title="Excluir transação" onClose={deletion.close}>
-        <p className="tx-delete-message">
+      <Dialog kit open={deleting !== null} title="Excluir transação" onClose={deletion.close}>
+        <AlertDialogDescription className="wrap-anywhere">
           {`Excluir "${deleting?.description}"? Essa ação não pode ser desfeita.`}
-        </p>
+        </AlertDialogDescription>
         {deletion.error != null && (
-          <div role="alert" className="field-error tx-delete-error">
+          <div role="alert" className="field-error">
             {errorMessage(deletion.error)}
           </div>
         )}
-        <div className="form-footer">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={deletion.close}
-            disabled={deletion.sending}
-          >
+        <AlertDialogFooter>
+          <Button variant="outline" onClick={deletion.close} disabled={deletion.sending}>
             Cancelar
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
+          </Button>
+          <Button
+            variant="destructive"
             onClick={handleDelete}
             disabled={deletion.sending || deletion.blocked}
           >
             {deletion.sending ? 'Aguarde…' : 'Excluir'}
-          </button>
-        </div>
+          </Button>
+        </AlertDialogFooter>
       </Dialog>
     </>
   )

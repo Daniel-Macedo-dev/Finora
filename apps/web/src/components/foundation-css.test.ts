@@ -679,12 +679,6 @@ describe('the refined shared components', () => {
     const CASES: Array<[string, string, string, Partial<typeof SHARED>]> = [
       ['a plain footer', '<form>@</form>', 'index.css', SHARED],
       [
-        'the transaction form',
-        '<form class="tx-form">@</form>',
-        'features/transactions/transactions.css',
-        { padding: 'var(--space-3)', border: DIVIDER },
-      ],
-      [
         'the commitment sheet',
         '<div class="commitment-sheet"><form>@</form></div>',
         'features/commitments/commitments.css',
