@@ -14,6 +14,8 @@ export interface PairSummary {
   latest: ExchangeRate
   /** The rates of the pair, as the API wrote them, oldest date first. */
   series: string[]
+  /** The `rateDate` of the first point of `series`. */
+  firstRateDate: string
 }
 
 /**
@@ -42,6 +44,7 @@ export function summarizePairs(rows: readonly ExchangeRate[]): PairSummary[] {
       to: latest.to,
       latest,
       series: byDate.map((row) => row.rate),
+      firstRateDate: byDate[0].rateDate,
     }
   })
 }

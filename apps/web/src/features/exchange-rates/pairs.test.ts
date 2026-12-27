@@ -72,6 +72,20 @@ describe('summarizePairs', () => {
     ])
   })
 
+  it('hands over the date of the first point of its series', () => {
+    const rows = [
+      rate({ id: 1, rateDate: '2026-12-09' }),
+      rate({ id: 2, rateDate: '2026-11-30' }),
+      rate({ id: 3, rateDate: '2026-12-05' }),
+      rate({ id: 4, from: 'EUR', rateDate: '2026-12-04' }),
+    ]
+
+    expect(summarizePairs(rows).map((pair) => pair.firstRateDate)).toEqual([
+      '2026-11-30',
+      '2026-12-04',
+    ])
+  })
+
   it('has nothing to show for no rows', () => {
     expect(summarizePairs([])).toEqual([])
   })

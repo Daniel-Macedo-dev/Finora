@@ -84,8 +84,9 @@ describe('large text on a narrow screen', () => {
   const fx = readRules('features/exchange-rates/exchange-rates.css')
 
   it('lets the rate count drop under the list heading', () => {
-    const rules = declarationsFor(fx, '.fx-list-head')
-    expect(rules.some((body) => /(^|[;\s])flex-wrap:\s*wrap\s*(;|$)/.test(body))).toBe(true)
+    // The heading and its count are the shared Section's, whose head wraps.
+    const section = readFileSync(join(srcDir, 'components/Section.tsx'), 'utf8')
+    expect(section).toMatch(/<div className="[^"]*\bflex-wrap\b[^"]*">\s*\{\/\*/)
   })
 
   it('scrolls the rate table inside its own box when the list is narrow for the text', () => {

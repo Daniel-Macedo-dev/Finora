@@ -409,6 +409,44 @@ describe('InvoiceDetailPage tables', () => {
     }
   })
 
+  function renderNames(description: string, merchant: string, accountName: string) {
+    stubApi({
+      '/credit-cards/1': CARD,
+      '/credit-cards/1/invoices/9': {
+        ...DETAIL,
+        installments: [{ ...DETAIL.installments[0], description, merchant }],
+        adjustments: [{ ...DETAIL.adjustments[0], description: `Ajuste ${description}` }],
+        payments: [{ ...DETAIL.payments[0], accountName }],
+      },
+    })
+    renderAt(
+      <Routes>
+        <Route path="/credit-cards/:cardId/invoices/:invoiceId" element={<InvoiceDetailPage />} />
+      </Routes>,
+      '/credit-cards/1/invoices/9',
+    )
+  }
+
+  it('marks a text with a word too long for its column, so only that one may break', async () => {
+    const word = 'Supermercadoatacadista'.repeat(10)
+    const [description, merchant, account] = [200, 150, 100].map((n) => word.slice(0, n))
+    renderNames(description, merchant, account)
+    for (const text of [description, merchant, `Ajuste ${description}`, account]) {
+      expect(await screen.findByText(text)).toHaveClass('cc-long-word')
+    }
+    // Declared after `.cc-desc-text`, which has the same weight, so it wins.
+    const rule = css.search(/\.cc-long-word\s*\{\s*overflow-wrap:\s*anywhere;/)
+    expect(rule).toBeGreaterThan(css.search(/\.cc-desc-text\s*\{/))
+  })
+
+  it('leaves ordinary names unmarked, a long description with spaces included', async () => {
+    const spaced = 'Compra de material para a reforma da cozinha e da sala '.repeat(4).trim()
+    renderNames(spaced, 'Eletrodomésticos Central', 'Conta corrente Banco Aurora')
+    for (const text of [spaced, 'Eletrodomésticos Central', 'Conta corrente Banco Aurora']) {
+      expect(await screen.findByText(text)).not.toHaveClass('cc-long-word')
+    }
+  })
+
   it('renders single long word descriptions with the plain description class', async () => {
     stubApi({
       '/credit-cards/1': CARD,

@@ -31,7 +31,7 @@ test('um usuário novo vê o convite e registra a primeira cotação', async ({ 
   const dialog = page.getByRole('dialog', { name: 'Nova cotação' })
   await dialog.getByLabel('Moeda de origem').selectOption('USD')
   await dialog.getByLabel('Moeda de destino').selectOption('BRL')
-  await dialog.getByLabel('Data da cotação').fill('2026-11-10')
+  await dialog.getByLabel('Data da cotação').fill('10/11/2026')
   await dialog.getByLabel('Taxa').fill('5,4321')
   await dialog.getByRole('button', { name: 'Registrar cotação' }).click()
 
@@ -61,18 +61,18 @@ test('o servidor recusa data futura, mesmo par e data repetidos e moedas iguais,
   await page.getByRole('button', { name: 'Nova cotação' }).click()
   const dialog = page.getByRole('dialog', { name: 'Nova cotação' })
 
-  // Future date: the input's own `max` keeps the picker honest, but a typed date
+  // Future date: the calendar's `max` keeps the picker honest, but a typed date
   // still reaches the API, whose answer is the one that counts.
   await dialog.getByLabel('Moeda de origem').selectOption('EUR')
   await dialog.getByLabel('Moeda de destino').selectOption('BRL')
-  await dialog.getByLabel('Data da cotação').fill('2099-01-01')
+  await dialog.getByLabel('Data da cotação').fill('01/01/2099')
   await dialog.getByLabel('Taxa').fill('6,10')
   await dialog.getByRole('button', { name: 'Registrar cotação' }).click()
   await expect(dialog.getByLabel('Data da cotação')).toHaveAccessibleDescription(/não pode ser futura/)
 
   // Same pair and date as the seeded rate.
   await dialog.getByLabel('Moeda de origem').selectOption('USD')
-  await dialog.getByLabel('Data da cotação').fill('2026-11-10')
+  await dialog.getByLabel('Data da cotação').fill('10/11/2026')
   await dialog.getByRole('button', { name: 'Registrar cotação' }).click()
   await expect(dialog.getByLabel('Data da cotação')).toHaveAccessibleDescription(
     /já tem uma cotação para este par nesta data/,
@@ -80,7 +80,7 @@ test('o servidor recusa data futura, mesmo par e data repetidos e moedas iguais,
 
   // Same currency on both sides.
   await dialog.getByLabel('Moeda de destino').selectOption('USD')
-  await dialog.getByLabel('Data da cotação').fill('2026-11-11')
+  await dialog.getByLabel('Data da cotação').fill('11/11/2026')
   await dialog.getByRole('button', { name: 'Registrar cotação' }).click()
   await expect(dialog.getByLabel('Moeda de destino')).toHaveAccessibleDescription(
     /diferente da moeda de origem/,
@@ -341,7 +341,7 @@ test.describe('visual', () => {
     const dialog = page.getByRole('dialog', { name: 'Nova cotação' })
     await dialog.getByLabel('Moeda de origem').selectOption('USD')
     await dialog.getByLabel('Moeda de destino').selectOption('BRL')
-    await dialog.getByLabel('Data da cotação').fill('2026-11-11')
+    await dialog.getByLabel('Data da cotação').fill('11/11/2026')
     await dialog.getByLabel('Taxa').fill('5,5')
     await dialog.getByRole('button', { name: 'Registrar cotação' }).click()
     await expect(dialog.getByLabel('Data da cotação')).toHaveAccessibleDescription(

@@ -99,6 +99,15 @@ describe('escolha do arquivo', () => {
     expect(within(dialog).getByRole('button', { name: 'Pré-visualizar' })).toBeDisabled()
   })
 
+  it('fecha o passo com o rodapé do kit', async () => {
+    setup()
+    renderPage()
+    const dialog = await openImport()
+
+    const cancel = within(dialog).getByRole('button', { name: 'Cancelar' })
+    expect(cancel.closest('[data-slot="dialog-footer"]')).not.toBeNull()
+  })
+
   it('recusa um arquivo que não é CSV sem chamar o servidor', async () => {
     const api = setup()
     renderPage()
