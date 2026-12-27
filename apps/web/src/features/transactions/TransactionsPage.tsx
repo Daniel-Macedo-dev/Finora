@@ -11,7 +11,11 @@ import { Input } from '../../components/ui/input'
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select'
 import PageHeader from '../../components/PageHeader'
 import MonthPicker, { type MonthPickerButtonProps } from '../../components/MonthPicker'
+import ListRow from '../../components/ListRow'
 import Money from '../../components/Money'
+import Pagination from '../../components/Pagination'
+import Section from '../../components/Section'
+import Stat from '../../components/Stat'
 import Dialog from '../../components/Dialog'
 import { ErrorState, LoadingCards, errorMessage, writeFailure } from '../../components/states'
 import { HorizonteEmBranco, Marco, Regua } from '../../components/signature'
@@ -485,24 +489,15 @@ export default function TransactionsPage() {
                           <dt className="visually-hidden">Moeda</dt>
                           <dd>{line.currency}</dd>
                         </div>
-                        <div className="tx-stat">
-                          <dt>Receitas</dt>
-                          <dd>
-                            <Money value={line.income} currency={line.currency} signed />
-                          </dd>
-                        </div>
-                        <div className="tx-stat">
-                          <dt>Despesas</dt>
-                          <dd>
-                            <Money value={line.expense} currency={line.currency} />
-                          </dd>
-                        </div>
-                        <div className="tx-stat">
-                          <dt>Saldo</dt>
-                          <dd>
-                            <Money value={line.result} currency={line.currency} signed />
-                          </dd>
-                        </div>
+                        <Stat label="Receitas">
+                          <Money value={line.income} currency={line.currency} signed />
+                        </Stat>
+                        <Stat label="Despesas">
+                          <Money value={line.expense} currency={line.currency} />
+                        </Stat>
+                        <Stat label="Saldo">
+                          <Money value={line.result} currency={line.currency} signed />
+                        </Stat>
                       </dl>
                     ))}
                   </div>
@@ -512,156 +507,143 @@ export default function TransactionsPage() {
             </div>
 
             <div className="tx-ledger">
-              <h2 ref={headingRef} tabIndex={-1} className="visually-hidden">
-                Lista de transações
-              </h2>
-              {days.map((day, dayIndex) => (
-                // The group is what its date sticks within: it leaves with its day.
-                <div className="tx-day-group" key={day.date}>
-                  <h3 className="tx-day">
-                    {/* The slot stays on every day, so the dates line up. */}
-                    <span className="tx-day-mark">
-                      {day.date === today && <Marco size="sm" settle delay="80ms" />}
-                    </span>
-                    <time dateTime={day.date}>{formatDayHeading(day.date)}</time>
-                    {dayNote(day.date) && <span className="tx-day-note">{dayNote(day.date)}</span>}
-                    <Regua
-                      sweep={dayIndex < SWEEP_DAYS}
-                      delay={dayIndex < SWEEP_DAYS ? `${dayIndex * 60}ms` : undefined}
-                    />
-                  </h3>
-                  <ul className="tx-list">
-                    {day.rows.map(({ item: transaction, pending }) => (
-                      <li
-                        key={transaction.id}
-                        className={cn(
-                          'tx-row p-2 text-sm hover:bg-muted/50 focus-within:bg-muted/50 has-aria-expanded:bg-muted/50',
-                          pending && 'tx-pending',
-                        )}
-                        data-glide={glideOf.has(transaction.id) ? '' : undefined}
-                        style={
-                          glideOf.has(transaction.id)
-                            ? ({ '--glide-index': glideOf.get(transaction.id) } as CSSProperties)
-                            : undefined
-                        }
-                      >
-                        <span
-                          className="tx-dot"
-                          data-category-mark=""
-                          style={{ backgroundColor: dotColor(transaction.category.id) }}
-                          aria-hidden="true"
-                        />
-                        <div className="tx-main">
-                          <span className="tx-description" title={transaction.description}>
-                            {transaction.description}
-                          </span>
-                          {/* An income says so in words as well as in its sign and tone. */}
-                          {transaction.type === 'INCOME' && (
-                            <Badge className="tx-kind bg-success-soft text-success" data-tone="positive">
-                              Entrada
-                            </Badge>
-                          )}
-                          {pending && <PendingBadge state={pending} />}
-                        </div>
-                        <span className="tx-category" title={transaction.category.name}>
-                          {transaction.category.name}
-                        </span>
-                        <div
-                          className="tx-payment"
-                          data-empty={
-                            !transaction.legacyCredit &&
-                            !transaction.paymentMethod &&
-                            !transaction.account
-                              ? ''
+              <Section title="Lista de transações" titleHidden headingRef={headingRef}>
+                {days.map((day, dayIndex) => (
+                  // The group is what its date sticks within: it leaves with its day.
+                  <div className="tx-day-group" key={day.date}>
+                    <h3 className="tx-day">
+                      {/* The slot stays on every day, so the dates line up. */}
+                      <span className="tx-day-mark">
+                        {day.date === today && <Marco size="sm" settle delay="80ms" />}
+                      </span>
+                      <time dateTime={day.date}>{formatDayHeading(day.date)}</time>
+                      {dayNote(day.date) && <span className="tx-day-note">{dayNote(day.date)}</span>}
+                      <Regua
+                        sweep={dayIndex < SWEEP_DAYS}
+                        delay={dayIndex < SWEEP_DAYS ? `${dayIndex * 60}ms` : undefined}
+                      />
+                    </h3>
+                    <ul className="tx-list">
+                      {day.rows.map(({ item: transaction, pending }) => (
+                        <ListRow
+                          key={transaction.id}
+                          className={cn('tx-row grid', pending && 'tx-pending')}
+                          data-glide={glideOf.has(transaction.id) ? '' : undefined}
+                          style={
+                            glideOf.has(transaction.id)
+                              ? ({ '--glide-index': glideOf.get(transaction.id) } as CSSProperties)
                               : undefined
                           }
-                        >
-                          {transaction.legacyCredit && !transaction.financiallyActive ? (
-                            <Badge
-                              className="bg-success-soft text-success"
-                              title="Este crédito legado foi convertido em uma compra de cartão real; o registro original permanece apenas como histórico."
-                            >
-                              Convertida em compra
-                            </Badge>
-                          ) : transaction.legacyCredit ? (
-                            <Link
-                              to="/legacy-credit"
-                              // The kit's 24px size: the row stays as tall as the others.
-                              className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }), 'tx-payment-link px-0')}
-                              title="Registro de crédito anterior à área de Cartões. Abra a página de crédito legado para convertê-lo em uma compra real."
-                            >
-                              <Badge className="bg-warning-soft text-warning">Crédito legado</Badge>
-                            </Link>
-                          ) : transaction.paymentMethod || transaction.account ? (
-                            <PaymentText
-                              account={transaction.account?.name}
-                              method={
-                                transaction.paymentMethod
-                                  ? PAYMENT_METHOD_LABELS[transaction.paymentMethod]
-                                  : null
-                              }
+                          lead={
+                            <span
+                              className="tx-dot"
+                              data-category-mark=""
+                              style={{ backgroundColor: dotColor(transaction.category.id) }}
+                              aria-hidden="true"
                             />
-                          ) : null}
-                        </div>
-                        <Money
-                          className="tx-amount"
-                          value={
-                            transaction.type === 'EXPENSE' ? -transaction.amount : transaction.amount
                           }
-                          currency={transaction.currency}
-                          signed={transaction.type === 'INCOME'}
-                          plus
+                          title={
+                            <div className="tx-main">
+                              <span className="tx-description" title={transaction.description}>
+                                {transaction.description}
+                              </span>
+                              {/* An income says so in words as well as in its sign and tone. */}
+                              {transaction.type === 'INCOME' && (
+                                <Badge className="tx-kind bg-success-soft text-success" data-tone="positive">
+                                  Entrada
+                                </Badge>
+                              )}
+                              {pending && <PendingBadge state={pending} />}
+                            </div>
+                          }
+                          columns={
+                            <>
+                              <span className="tx-category" title={transaction.category.name}>
+                                {transaction.category.name}
+                              </span>
+                              <div
+                                className="tx-payment"
+                                data-empty={
+                                  !transaction.legacyCredit &&
+                                  !transaction.paymentMethod &&
+                                  !transaction.account
+                                    ? ''
+                                    : undefined
+                                }
+                              >
+                                {transaction.legacyCredit && !transaction.financiallyActive ? (
+                                  <Badge
+                                    className="bg-success-soft text-success"
+                                    title="Este crédito legado foi convertido em uma compra de cartão real; o registro original permanece apenas como histórico."
+                                  >
+                                    Convertida em compra
+                                  </Badge>
+                                ) : transaction.legacyCredit ? (
+                                  <Link
+                                    to="/legacy-credit"
+                                    // The kit's 24px size: the row stays as tall as the others.
+                                    className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }), 'tx-payment-link px-0')}
+                                    title="Registro de crédito anterior à área de Cartões. Abra a página de crédito legado para convertê-lo em uma compra real."
+                                  >
+                                    <Badge className="bg-warning-soft text-warning">Crédito legado</Badge>
+                                  </Link>
+                                ) : transaction.paymentMethod || transaction.account ? (
+                                  <PaymentText
+                                    account={transaction.account?.name}
+                                    method={
+                                      transaction.paymentMethod
+                                        ? PAYMENT_METHOD_LABELS[transaction.paymentMethod]
+                                        : null
+                                    }
+                                  />
+                                ) : null}
+                              </div>
+                            </>
+                          }
+                          value={
+                            <Money
+                              className="tx-amount"
+                              value={
+                                transaction.type === 'EXPENSE' ? -transaction.amount : transaction.amount
+                              }
+                              currency={transaction.currency}
+                              signed={transaction.type === 'INCOME'}
+                              plus
+                            />
+                          }
+                          actions={
+                            <div className="tx-menu" data-reveal="">
+                              <RowMenu
+                                label={`Ações de ${transaction.description}`}
+                                // A converted source is a protected audit record: the
+                                // backend rejects edits and deletion, so the actions
+                                // are not offered.
+                                actions={
+                                  transaction.financiallyActive
+                                    ? [
+                                        { label: 'Editar', onSelect: () => openEdit(transaction) },
+                                        {
+                                          label: 'Excluir',
+                                          danger: true,
+                                          onSelect: () => deletion.open(transaction),
+                                        },
+                                      ]
+                                    : [{ label: 'Ver conversão', to: '/legacy-credit' }]
+                                }
+                              />
+                            </div>
+                          }
+                          note={refusals.of(transaction.id).map(refusalNote)}
                         />
-                        <div className="tx-menu" data-reveal="">
-                          <RowMenu
-                            label={`Ações de ${transaction.description}`}
-                            // A converted source is a protected audit record: the
-                            // backend rejects edits and deletion, so the actions
-                            // are not offered.
-                            actions={
-                              transaction.financiallyActive
-                                ? [
-                                    { label: 'Editar', onSelect: () => openEdit(transaction) },
-                                    {
-                                      label: 'Excluir',
-                                      danger: true,
-                                      onSelect: () => deletion.open(transaction),
-                                    },
-                                  ]
-                                : [{ label: 'Ver conversão', to: '/legacy-credit' }]
-                            }
-                          />
-                        </div>
-                        {refusals.of(transaction.id).map(refusalNote)}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </Section>
             </div>
           </section>
 
-          {data.totalPages > 1 && (
-            <nav className="tx-pagination" aria-label="Paginação" data-reads-only>
-              <Button
-                variant="outline"
-                disabled={page === 0}
-                onClick={() => setPage((value) => value - 1)}
-              >
-                Anterior
-              </Button>
-              <span className="tx-pagination-info">
-                Página {data.page + 1} de {data.totalPages}
-              </span>
-              <Button
-                variant="outline"
-                disabled={data.page + 1 >= data.totalPages}
-                onClick={() => setPage((value) => value + 1)}
-              >
-                Próxima
-              </Button>
-            </nav>
-          )}
+          <Pagination page={data.page} totalPages={data.totalPages} onChange={setPage} />
         </>
       ) : null}
       </div>

@@ -147,8 +147,8 @@
 }
 
 /* The list heading takes the focus after a delete. It is hidden from view, so
-   the panel it names draws the ring. */
-.tx-panel:has(.tx-ledger > h2:focus-visible) {
+   the panel around it draws the ring. */
+.tx-panel:has(.tx-ledger h2:focus-visible) {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -226,6 +226,8 @@
   padding: var(--space-xs) 0;
 }
 
+/* The figures are the shared Stat parts; the currency cell is the page's own. */
+:where(.tx-summary) [data-slot='stat'],
 .tx-stat {
   display: flex;
   align-items: baseline;
@@ -233,12 +235,14 @@
   min-width: max-content;
 }
 
+:where(.tx-summary) [data-slot='stat'] dt,
 .tx-stat dt {
   color: var(--ink-muted);
   font-size: var(--fs-label);
   line-height: var(--lh-label);
 }
 
+:where(.tx-summary) [data-slot='stat'] dd,
 .tx-stat dd {
   margin: 0;
   font-size: var(--fs-body-md);
@@ -291,6 +295,7 @@
     padding: var(--space-sm) 0;
   }
 
+  :where(.tx-summary) [data-slot='stat'],
   .tx-stat {
     flex: 0 0 12rem;
     flex-direction: row;
@@ -373,21 +378,14 @@
 
 /* Phone: line 1 the description, line 2 the category; the dot, the amount and
    the menu span both. From 640px everything is one line, 41px with its menu.
-   The padding, the text size and the hover tint are the kit's table row. */
+   The row is the shared ListRow, with its padding, rule, text and tint; this
+   sheet gives its grid. */
 .tx-row {
   position: relative;
-  display: grid;
   grid-template-columns: 8px minmax(0, 1fr) auto var(--target-min);
   grid-template-areas:
     'dot main amount menu'
     'dot cat amount menu';
-  align-items: center;
-  column-gap: var(--space-sm);
-  border-bottom: 1px solid var(--border);
-}
-
-.tx-row:last-child {
-  border-bottom: 0;
 }
 
 .tx-pending {
@@ -395,9 +393,7 @@
 }
 
 /* A refused delete, on its own line under the row it is about. */
-.tx-row > .tx-refusal {
-  grid-column: 1 / -1;
-  min-width: 0;
+.tx-row .tx-refusal {
   padding-top: var(--space-xs);
   overflow-wrap: anywhere;
 }
@@ -424,8 +420,11 @@
   border-radius: var(--radius-full);
 }
 
-.tx-main {
+.tx-row > [data-slot='list-row-main'] {
   grid-area: main;
+}
+
+.tx-main {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
@@ -576,34 +575,6 @@
      columns out of line with the others. */
   .tx-row .tx-amount {
     min-width: 8.5rem;
-  }
-}
-
-/* ---------- pagination ---------- */
-
-.tx-pagination {
-  container: tx-pagination / inline-size;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm) clamp(var(--space-xs), 50vw - 7rem, var(--space-md));
-  margin-top: var(--space-md);
-}
-
-.tx-pagination-info {
-  color: var(--ink-secondary);
-  font-size: var(--fs-label);
-  font-variant-numeric: lining-nums tabular-nums;
-  text-align: center;
-}
-
-/* On the smallest phones the page count gives way first, so that "Próxima" does
-   not drop to a second line at normal text. */
-@media (max-width: 359.98px) {
-  .tx-pagination-info {
-    flex: 1 1 0%;
-    min-width: min-content;
   }
 }
 
@@ -885,22 +856,22 @@
     border-radius: var(--radius-lg);
   }
 
-  .tx-panel:has(.tx-ledger > h2:focus-visible) {
+  .tx-panel:has(.tx-ledger h2:focus-visible) {
     outline: 0;
   }
 
-  .tx-ledger:has(> h2:focus-visible) {
+  .tx-ledger:has(h2:focus-visible) {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
 
   /* Nothing is clipped here (a row's focus ring must show), so the tinted ends
      round their own corners inside the card's. */
-  .tx-ledger > h2 + .tx-day-group > .tx-day {
+  .tx-ledger h2 + .tx-day-group > .tx-day {
     border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
   }
 
-  .tx-ledger > .tx-day-group:last-child > .tx-list > .tx-row:last-child {
+  .tx-ledger .tx-day-group:last-child > .tx-list > .tx-row:last-child {
     border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
   }
 
@@ -946,12 +917,12 @@
   /* The pages sit under the entries but inside the grid's reach, so the column
      stays put down to "Próxima": the grid gets a last row as tall as they are,
      and they are drawn over its left side. */
-  .tx-panel:has(+ .tx-pagination) {
+  .tx-panel:has(+ [data-slot='pagination']) {
     grid-template-rows: auto calc(var(--target-min) + var(--space-md));
     margin-bottom: calc(-1 * (var(--target-min) + var(--space-md)));
   }
 
-  .tx-pagination {
+  .tx-panel + [data-slot='pagination'] {
     position: relative;
     margin-right: calc(var(--tx-column) + var(--space-md));
   }
@@ -1007,18 +978,18 @@
   }
 
   /* The balance is what its currency comes to: ruled off, larger and heavier. */
-  .tx-summary-row > .tx-stat:last-child {
+  .tx-summary-row > [data-slot='stat']:last-child {
     margin-top: var(--space-xs);
     padding-top: var(--space-xs);
     border-top: 1px solid var(--border-rule);
   }
 
-  .tx-summary-row > .tx-stat:last-child dt {
+  .tx-summary-row > [data-slot='stat']:last-child dt {
     color: var(--ink-primary);
     font-weight: var(--fw-strong);
   }
 
-  .tx-summary-row > .tx-stat:last-child .money {
+  .tx-summary-row > [data-slot='stat']:last-child .money {
     font-size: var(--fs-body-lg);
     font-weight: var(--fw-strong);
     line-height: 1.25;
@@ -1026,6 +997,7 @@
 
   /* A figure too long for the label's line takes the next one, still ending at
      the right edge. */
+  :where(.tx-summary) [data-slot='stat'],
   .tx-stat {
     flex: none;
     flex-wrap: wrap;
@@ -1033,6 +1005,7 @@
     min-width: 0;
   }
 
+  :where(.tx-summary) [data-slot='stat'] dd,
   .tx-stat dd {
     margin-left: auto;
   }
@@ -1101,7 +1074,6 @@
       'dot main menu'
       'dot cat menu'
       'dot amount amount';
-    column-gap: var(--space-sm);
   }
 
   .tx-row .tx-amount {
@@ -1129,16 +1101,10 @@
   }
 
   /* A figure drops under its label. */
+  :where(.tx-summary) [data-slot='stat'],
   .tx-stat {
     flex-wrap: wrap;
     min-width: 0;
-  }
-}
-
-@container tx-pagination (max-width: 17rem) {
-  .tx-pagination-info {
-    order: -1;
-    flex-basis: 100%;
   }
 }
 
