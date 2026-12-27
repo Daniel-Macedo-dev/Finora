@@ -578,13 +578,8 @@ describe('the refined shared components', () => {
   describe('the segmented control', () => {
     const segmentedCss = readFileSync(join(srcDir, 'components', 'Segmented.css'), 'utf8')
 
-    it('raises the chosen option without a coloured bottom border or a brass inset', () => {
-      const active = rule(segmentedCss, ".segmented-option[aria-pressed='true']")
-      expect(active).toContain('background: var(--bg-surface)')
-      expect(active).not.toMatch(/border-bottom|inset|--brand/)
-      expect(rule(segmentedCss, '.segmented[data-datum]')).toContain('background: var(--bg-subtle)')
-      expect(rule(segmentedCss, '.segmented-option')).toContain('min-height: var(--target-min)')
-      expect(segmentedCss).not.toMatch(/border-bottom/)
+    it('takes the chosen option look from the kit: no coloured bottom border, brass or rule of its own', () => {
+      expect(segmentedCss).not.toMatch(/border-bottom|inset|--brand|box-shadow|transition/)
     })
 
     it('keeps the shared focus ring: nothing removes or replaces the outline', () => {
@@ -594,25 +589,10 @@ describe('the refined shared components', () => {
     it('scopes every rule to the component, apart from a page sheet with the same class names', () => {
       const bare = segmentedCss.replace(/\/\*[\s\S]*?\*\//g, '')
       const selectors = [...bare.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap((match) => match[1].trim().split(','))
-      expect(selectors.length).toBeGreaterThan(8)
+      expect(selectors.length).toBeGreaterThanOrEqual(2)
       for (const selector of selectors) {
-        expect(selector.trim()).toMatch(/^\.segmented\[data-datum\]/)
+        expect(selector.replace(/^[^{]*@media[^{]*\{/, '').trim()).toMatch(/^\.kit-segmented\b/)
       }
-    })
-
-    it('draws a calibrated 1px rule and an 8px solid-core brass datum under the options', () => {
-      expect(rule(segmentedCss, '.segmented-rule')).toMatch(/height: 1px;[\s\S]*background: var\(--border-rule\)/)
-      const core = rule(segmentedCss, '.segmented-datum-core')
-      expect(core).toMatch(/width: 8px;\s*height: 8px/)
-      expect(core).toContain('background: var(--brand)')
-      expect(rule(segmentedCss, '.segmented-datum')).toContain('translateX(calc(var(--segmented-index, 0) * 100%))')
-    })
-
-    it('slides the datum only inside the no-preference motion block', () => {
-      const block = segmentedCss.slice(segmentedCss.indexOf('@media (prefers-reduced-motion: no-preference)'))
-      expect(block).toMatch(/\.segmented-datum\s*\{[^}]*transition:\s*transform/)
-      const outside = withoutNoPreferenceBlocks(segmentedCss)
-      expect(outside).not.toMatch(/transition/)
     })
   })
 
