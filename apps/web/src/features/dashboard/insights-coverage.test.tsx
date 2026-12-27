@@ -263,6 +263,26 @@ describe('InsightsPanel — cotação com mais de 30 dias', () => {
     }
   })
 
+  it('dá o mesmo motivo a orçamentos retidos só pela cotação antiga', () => {
+    render(
+      <InsightsPanel
+        data={data({
+          insights: [],
+          aggregateCoverage: {
+            complete: false,
+            missingCurrencies: [],
+            unavailableRules: ['BUDGET_STATUS'],
+            staleRules: ['BUDGET_STATUS'],
+          },
+        })}
+      />,
+    )
+    expect(
+      screen.getByText(/Cotação com mais de 30 dias: o acompanhamento de orçamentos\./),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/ainda não pode converter/)).not.toBeInTheDocument()
+  })
+
   it('não acusa falta de conversão quando só há cotação antiga', () => {
     render(<InsightsPanel data={STALE} />)
     expect(screen.queryByText(/ainda não pode converter com segurança/)).not.toBeInTheDocument()

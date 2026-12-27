@@ -122,9 +122,10 @@ ou item em moeda estrangeira.
 `BudgetStatus.INCOMPLETE` e `RATE_STALE` existem para que um orçamento cuja
 categoria tem gastos em outra moeda nunca seja chamado de estourado, de saudável
 ou de qualquer coisa a partir de uma parte do gasto, ou de uma cotação velha. Esses
-orçamentos não geram insight; entram na cobertura como `BUDGET_STATUS`. Essa regra
-**não** aparece em `staleRules`: a retenção de `budgetAlerts` não aponta moeda nem
-motivo e não foi alterada nesta fatia (ver `converted-totals.md`, "Orçamentos").
+orçamentos não geram insight; entram na cobertura como `BUDGET_STATUS`. Quando só a
+idade da cotação retém (`RATE_STALE`), a regra aparece também em `staleRules`, sem
+moeda. Se houver no mês um orçamento `INCOMPLETE`, a cotação faltando vence: a
+moeda entra em `missingCurrencies` e `BUDGET_STATUS` fica fora de `staleRules`.
 
 ## Contrato
 
@@ -229,8 +230,8 @@ fase e não foi alterado aqui.
 
 - **Sem cotação, nada é estimado.** Nenhuma regra agregada é aproximada: sem
   cotação, ou com uma de mais de 30 dias, ela é retida e explicada na cobertura.
-- `BUDGET_STATUS` nunca aparece em `staleRules`, porque `budgetAlerts` o retém sem
-  moeda nem motivo.
+- `BUDGET_STATUS` é uma regra só para o mês inteiro: com um orçamento sem cotação e
+  outro com cotação antiga, a cobertura só explica a cotação que falta.
 - Histórico estrangeiro que soma zero é `baseComplete` com média nula: `GOAL_OFF_PACE`
   fica em silêncio (antes retinha com lista vazia).
 - A fatia de `CATEGORY_DOMINANT` é limitada a 100%: com créditos no mês, a

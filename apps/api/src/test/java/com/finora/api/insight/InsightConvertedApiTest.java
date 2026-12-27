@@ -825,6 +825,29 @@ class InsightConvertedApiTest extends AbstractIntegrationTest {
         }
     }
 
+    @Test
+    void aBudgetHeldOnlyForAnOldRateIsAStaleRuleUnlessAnotherLacksARate() throws Exception {
+        budget(user, "Lazer", "400.00");
+        expense(user, "Lazer", "100.00", month.atDay(1), CurrencyCode.USD);
+        rate(user, CurrencyCode.USD, CurrencyCode.BRL, month.atDay(1).minusDays(31), "5.00");
+
+        JsonNode oldOnly = insights(user);
+
+        assertThat(unavailable(oldOnly)).contains("BUDGET_STATUS");
+        assertThat(stale(oldOnly)).contains("BUDGET_STATUS");
+        assertThat(missing(oldOnly)).isEmpty();
+
+        // A second budget with no rate at all: a fresh dollar rate would not release the rule.
+        budget(user, "Alimentação", "600.00");
+        expense(user, "Alimentação", "10.00", month.atDay(1), CurrencyCode.GBP);
+
+        JsonNode beside = insights(user);
+
+        assertThat(unavailable(beside)).contains("BUDGET_STATUS");
+        assertThat(stale(beside)).doesNotContain("BUDGET_STATUS");
+        assertThat(missing(beside)).containsExactly("GBP");
+    }
+
     // ── JPY: the converted figures keep the yen's zero decimals ──────────────
 
     @Test
