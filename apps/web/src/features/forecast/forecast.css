@@ -1054,7 +1054,7 @@ li.forecast-provisional-note {
 
   :where(.forecast-event[data-single]) .forecast-event-date,
   :where(.forecast-event[data-single]) .forecast-event-amount {
-    padding-top: calc(var(--space-md) - var(--space-xs));
+    padding-top: calc((var(--row-height) - 1lh) / 2);
   }
 }
 
@@ -1122,6 +1122,11 @@ li.forecast-provisional-note {
   .forecast-event-ask,
   .forecast-event-amount {
     padding-top: 0;
+  }
+
+  /* A stacked date keeps its own room above, not the one-line row's centring. */
+  :where(.forecast-event[data-single]) .forecast-event-date {
+    padding-top: calc(var(--space-md) - var(--space-xs));
   }
 
   .forecast-event-meta {
