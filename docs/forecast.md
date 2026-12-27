@@ -322,7 +322,7 @@ e com o filtro por conta a saída aparece normalmente.
 
   A web não soma nem calcula mínimos: todo valor é o que a API mandou, e as
   marcas só comparam a data e o saldo de cada evento com os do resumo.
-- **Extrato** (`/dashboard`, `features/home`): a primeira tela. Diz em frase
+- **Início** (`/dashboard`, `features/home`): a primeira tela. Diz em frase
   quanto há e se cobre os próximos 30 dias, mostra as contas que esperam
   resposta (uma linha cada, que abre com a resposta e o desfazer), o dia de hoje
   e o que vem pela frente, dia a dia, com o saldo depois de cada evento. Os

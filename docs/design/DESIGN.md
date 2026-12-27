@@ -363,7 +363,7 @@ Regras: títulos com `text-wrap: balance`, parágrafos com `pretty`; linha de le
 A moldura é papel e tinta e fica quieta: a tela é o conteúdo. De cima para baixo:
 
 1. **Avisos** de conexão e de nova versão, só quando existem.
-2. **Cabeçalho** fixo, um só, fora do `<main>`: a marca, os quatro lugares (Extrato, Contas, Cartões, Orçamentos), o indicador de sincronização e o sino, "Ir para…" e "Anotar gasto".
+2. **Cabeçalho** fixo, um só, fora do `<main>`: a marca, os quatro lugares (Início, Contas, Cartões, Orçamentos), os quatro menus das outras telas (Acompanhar, Registrar, Planejar, Ajustes), o indicador de sincronização e o sino, "Ir para…" e "Anotar gasto".
 3. **Conteúdo** dentro da mesma moldura dos avisos e do cabeçalho: até 1600 px, centrada. O que se lê fica numa linha de até 1080 px que começa na borda esquerda da moldura, a mesma da marca; a página não é centrada dentro dela. Os quadros largos (Orçamentos, a lista de Cartões com mais de um cartão, o mural de Metas e o gráfico da Lista de desejos) usam a moldura inteira, e o título da página ocupa a mesma largura: começa na mesma borda e as ações terminam na borda direita do quadro. Sem quadro (lista vazia, erro ou um cartão sozinho), o título fica na linha de leitura; em Metas, todo estado fica dentro do mural, e o título o acompanha. As barras fixas no pé (Crédito legado e Importar extrato) seguem a borda e a linha da sua página. Entrar, criar conta e recuperar a senha não têm cabeçalho e mantêm o seu próprio leiaute.
 
 Não há lateral, barra inferior nem folha "Mais".
@@ -380,16 +380,20 @@ Formulários: 8 px entre o rótulo e o campo, 20 px entre campos.
 
 ### Navegação
 
-**Quatro lugares sempre à vista**, na mesma ordem em qualquer largura: **Extrato** (`/dashboard`), **Contas**, **Cartões** e **Orçamentos**, na marcação `nav` "Navegação principal". São texto sem ícone; o lugar atual leva tinta cheia, peso 600 e um traço de 3 px em `ink-primary` embaixo (`aria-current="page"`). Nada de latão.
+**Quatro lugares sempre à vista**, na mesma ordem em qualquer largura: **Início** (`/dashboard`), **Contas**, **Cartões** e **Orçamentos**, na marcação `nav` "Navegação principal". São texto sem ícone; o lugar atual leva tinta cheia, peso 600 e um traço de 3 px em `ink-primary` embaixo (`aria-current="page"`). Nada de latão.
 
-**"Ir para…"** (botão, ou Ctrl+K / Cmd+K) abre o `Dialog` compartilhado com um campo e todos os outros destinos, cada um com poucas palavras sobre o que há nele:
+**Quatro menus com as outras telas**, no mesmo `nav`, depois dos lugares (o `navigation-menu` do kit):
 
 - **Acompanhar:** Resumo do mês, Transações, Relatório anual.
 - **Registrar:** Importar extrato, Recorrentes, Crédito legado.
 - **Planejar:** Metas, Previsão, Lista de desejos.
 - **Ajustes:** Câmbio, Configurações, Minha conta, Notificações, Sincronização offline.
 
-O campo filtra enquanto se digita, sem diferenciar acentos nem maiúsculas; as setas percorrem os links, Enter abre (no campo, o primeiro resultado, que fica marcado), Escape fecha e o foco volta para onde estava. A partir de 640 px a lista completa usa duas colunas, para não esconder nada abaixo da dobra. No rodapé ficam o painel do usuário (iniciais, primeiro nome) e o botão de sair, com o aviso de cópia offline de sempre. Em tela de toque o campo não recebe o foco sozinho, para o teclado não cobrir a lista. Os grupos não dão nome às listas, para não colidirem com os rótulos de campo das páginas. Um teste compara os lugares e a lista com as rotas do `App.tsx`: página nova entra num dos dois.
+Cada item tem o nome e poucas palavras sobre o que há nele, e o nome acessível do link diz os dois. O menu abre com clique, Enter, Espaço ou seta para baixo, nunca só com o ponteiro por cima; um de cada vez; Escape fecha e devolve o foco ao botão; Tab segue adiante; setas para os lados andam entre os botões; mudar de página fecha. O menu que tem a página atual leva tinta cheia, peso 600 e o mesmo traço, e o link dela, `aria-current="page"`. A superfície fica sobre o cabeçalho e a página e, quando não cabe na janela, rola por dentro. Um teste compara os lugares e os menus com as rotas do `App.tsx`: página nova entra num dos dois.
+
+**Uma linha só** a partir de 900 px, sem quebrar nem cortar rótulo, com 8 px ou mais entre os itens. A moldura mede a linha, e não a janela, porque o indicador de sincronização, a barra de rolagem e o texto ampliado mudam o que cabe. Quando não cabe, a linha cede nesta ordem: as palavras de "Ir para…" (fica a lupa, com o nome para leitor de tela) e depois os quatro menus, que viram um só, **"Mais telas"**, com os quatro grupos e seus títulos lado a lado, só com os nomes. Não há outra forma de esconder uma tela. A medida conta "Anotar gasto" mesmo quando o Início o esconde, para a linha não mudar ao rolar. Abaixo de 900 px os menus são sempre "Mais telas" (duas colunas abaixo de 640 px, e uma quando o texto ampliado não deixa caber duas).
+
+**"Ir para…"** (botão, ou Ctrl+K / Cmd+K) abre o `Dialog` compartilhado com um campo e os destinos dos quatro menus, nos mesmos grupos e com as mesmas palavras. O campo filtra enquanto se digita, sem diferenciar acentos nem maiúsculas; as setas percorrem os links, Enter abre (no campo, o primeiro resultado, que fica marcado), Escape fecha e o foco volta para onde estava. A partir de 640 px a lista completa usa duas colunas, para não esconder nada abaixo da dobra. No rodapé ficam o painel do usuário (iniciais, primeiro nome) e o botão de sair, com o aviso de cópia offline de sempre. Em tela de toque o campo não recebe o foco sozinho, para o teclado não cobrir a lista. Os grupos não dão nome às listas, para não colidirem com os rótulos de campo das páginas.
 
 **"Anotar gasto"** abre, de qualquer página, o mesmo formulário de transação da lista, com a mesma criação e a mesma fila offline. Depois de salvar, a pessoa fica onde estava e um aviso curto confirma.
 
@@ -397,7 +401,7 @@ Sem conexão, só a cópia offline desbloqueada sem internet recebe lançamentos
 
 O estado normal é silencioso. O que foge dele aparece sem abrir nada: não lidas no sino, itens pendentes ou com falha no indicador de sincronização, faixa de sem conexão ou de nova versão e o aviso de modo offline no topo do conteúdo.
 
-### Extrato (primeira tela)
+### Início (primeira tela)
 
 Poucas palavras, na ordem em que se usa: a frase (quanto há e se cobre o previsto), as contas que esperam resposta, hoje com a linha de anotar, e o que vem pela frente. A partir de 900 px o que vem pela frente fica numa segunda coluna.
 
@@ -410,7 +414,7 @@ Poucas palavras, na ordem em que se usa: a frase (quanto há e se cobre o previs
 - **Latão** é apenas a linha de hoje.
 - **Sem conexão:** o que precisa do servidor é dito uma vez; com a cópia offline, a frase aponta o "Anotar gasto" do topo, que entra na fila. Botão desabilitado não é um bloco preenchido.
 - **Conta vazia:** o primeiro passo e o contorno do que vai aparecer, sem formulário morto.
-- **Cabeçalho no celular:** uma linha (marca, sino, "Ir para" como lupa com nome) e os lugares.
+- **Cabeçalho no celular:** uma linha (marca, sino, "Ir para" como lupa com nome) e, embaixo, os lugares e "Mais telas".
 
 ### Resumo do mês
 
@@ -552,7 +556,7 @@ O produto é um aplicativo para Windows: desenha-se nos tamanhos da janela, 1280
 
 O leiaute de celular descrito neste documento (abaixo de 900 px) existe no código, mas não é alvo de desenho e não recebe trabalho novo.
 
-A navegação fica no topo em qualquer largura. Abaixo de 900 px o cabeçalho tem duas linhas (marca, sino e as duas ações; embaixo, os quatro lugares de ponta a ponta) e, a 320 px, as ações podem descer para uma linha própria; a partir de 900, uma linha só. A dica "Ctrl K" aparece só a partir de 900 px e com ponteiro fino. "Ir para…" é uma folha inferior de altura fixa abaixo de 640 px e um diálogo perto do topo acima disso. Abaixo de 900 px os filtros da lista de transações ficam atrás de um botão "Filtros" que mostra quantos estão ativos. Tabelas reflowam abaixo de 640 px; a folha de formulário rola por conta própria, com o rodapé de ações sempre à vista. Nenhuma tela tem rolagem horizontal, e nenhum valor monetário é cortado.
+A navegação fica no topo em qualquer largura. Abaixo de 900 px o cabeçalho tem duas linhas (marca, sino e as duas ações; embaixo, os quatro lugares e "Mais telas") e, a 320 px ou com o texto ampliado, os itens descem para mais linhas; a partir de 900, uma linha só. A dica "Ctrl K" aparece só a partir de 900 px, com ponteiro fino e quando a linha tem espaço para as palavras de "Ir para…". "Ir para…" é uma folha inferior de altura fixa abaixo de 640 px e um diálogo perto do topo acima disso. Abaixo de 900 px os filtros da lista de transações ficam atrás de um botão "Filtros" que mostra quantos estão ativos. Tabelas reflowam abaixo de 640 px; a folha de formulário rola por conta própria, com o rodapé de ações sempre à vista. Nenhuma tela tem rolagem horizontal, e nenhum valor monetário é cortado.
 
 ## Do's and Don'ts
 
