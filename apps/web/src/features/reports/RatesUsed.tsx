@@ -1,14 +1,16 @@
 import { Clock } from 'lucide-react'
+import { Badge } from '../../components/ui/badge'
 import type { AppliedRate } from '../../lib/money'
 import { formatIsoDate, formatRate, staleSummaryText, staleText } from './figures'
 
 /** The amber chip of a stale quotation: an icon and words, never colour alone. */
 export function StaleChip({ text }: { text: string }) {
   return (
-    <span className="badge badge-warning report-stale">
+    // The words can be long: the badge grows and wraps instead of cutting them.
+    <Badge className="h-auto min-h-5 shrink py-px whitespace-normal bg-warning-soft text-warning" data-kit="self">
       <Clock size={12} strokeWidth={2} aria-hidden="true" />
       {text}
-    </span>
+    </Badge>
   )
 }
 
