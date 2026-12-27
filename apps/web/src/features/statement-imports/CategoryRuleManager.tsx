@@ -1,6 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import Dialog, { DialogBusy, DialogCancelButton } from '../../components/Dialog'
+import Dialog, { DialogCancelButton } from '../../components/Dialog'
+import { useFooterBusy } from '../../components/dialogBusy'
+import { UnconfirmedNote } from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { placeRefusals, type Refusal } from '../../components/useRecordConfirmation'
 import { EmptyState, ErrorState, LoadingCards, writeFailure } from '../../components/states'
@@ -96,6 +98,7 @@ function RuleForm({
 
   const categories = useCategories(transactionType)
   const accounts = useAccounts()
+  const { unconfirmed } = useFooterBusy(saving)
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -245,8 +248,8 @@ function RuleForm({
       <RefusalList refusals={refusals} />
 
       <div className="form-footer">
-        <DialogBusy busy={saving} />
-        <DialogCancelButton onCancel={onCancel} disabled={busy} />
+        {unconfirmed && <UnconfirmedNote />}
+        <DialogCancelButton onCancel={onCancel} disabled={busy && !unconfirmed} />
         <button type="submit" className="btn btn-primary" disabled={busy}>
           {saving ? 'Salvando…' : initial ? 'Salvar regra' : 'Criar regra'}
         </button>
@@ -293,6 +296,8 @@ export default function CategoryRuleManager({ open = true, onClose }: CategoryRu
 
   function closeForm() {
     if (formKey !== null) {
+      // Left without its answer: that save does not hold the next form.
+      if (sentForm === form) (form?.rule ? updateRule : createRule).reset()
       forget(formKey)
       setForm(null)
     }

@@ -10,6 +10,7 @@ import { useIsImporting, usePatchItem, useRefusedItemSaves, useUndoItem } from '
 import CategoryRuleManager from './CategoryRuleManager'
 import ConfirmImportSection from './ConfirmImportSection'
 import DuplicateReview from './DuplicateReview'
+import ImportCurrencyNotice from './ImportCurrencyNotice'
 import ImportItemEditor from './ImportItemEditor'
 import { itemDisplayState, isUncategorized } from './item-state'
 import {
@@ -83,7 +84,8 @@ function signedAmount(item: StatementItem): number | null {
 /**
  * Review workbench of a parsed batch: totals, filters, inclusion control,
  * per-item category assignment, duplicate review and item editing. The
- * confirmation section at the bottom creates the real transactions.
+ * confirmation section creates the real transactions; its button stays at the
+ * bottom of the window.
  */
 export default function ImportPreview({ batch }: ImportPreviewProps) {
   const [filter, setFilter] = useState<ItemFilter>('ALL')
@@ -92,6 +94,15 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
   const [reviewingItem, setReviewingItem] = useState<StatementItem | null>(null)
   const [rulesOpen, setRulesOpen] = useState(false)
   const [undoingItem, setUndoingItem] = useState<StatementItem | null>(null)
+  // The acknowledgement is scoped to the destination it was given for. Keeping
+  // the account id rather than a boolean means changing the account clears the
+  // consent by construction: the assumption the user agreed to no longer holds.
+  const [acknowledgedFor, setAcknowledgedFor] = useState<number | null>(null)
+  const acknowledged = acknowledgedFor === batch.accountId
+  // A currency still to be confirmed blocks the import, so it is asked above the rows.
+  const asksCurrency =
+    batch.currency.currencyAcknowledgementRequired &&
+    (batch.status === 'PREVIEW_READY' || batch.status === 'PARTIALLY_COMPLETED')
   const patchItem = usePatchItem()
   // A change made during the import could miss it, so rows are closed meanwhile.
   const importing = useIsImporting()
@@ -201,10 +212,10 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
     )
   }
 
-  function renderDuplicateCell(item: StatementItem) {
+  function renderDuplicate(item: StatementItem) {
     if (item.duplicateStatus === 'UNIQUE') {
-      // Nothing to decide: plain muted text, not a pill competing with the status.
-      return <span className="si-unique">{DUPLICATE_STATUS_LABELS.UNIQUE}</span>
+      // Nothing to decide: said to assistive technology, not drawn on every row.
+      return <span className="visually-hidden">{DUPLICATE_STATUS_LABELS.UNIQUE}</span>
     }
     const badgeClass =
       item.duplicateStatus === 'POSSIBLE_DUPLICATE' ? 'badge-warning' : 'badge-negative'
@@ -237,6 +248,7 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
         {message && item.status !== 'IMPORTED' && (
           <span className="si-status-message">{message}</span>
         )}
+        {renderDuplicate(item)}
       </div>
     )
   }
@@ -244,6 +256,15 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
   return (
     <>
       <h2 className="visually-hidden">Pré-visualização e revisão dos lançamentos</h2>
+      {asksCurrency && (
+        <ImportCurrencyNotice
+          currency={batch.currency}
+          format={batch.format}
+          accountName={batch.accountName}
+          acknowledged={acknowledged}
+          onAcknowledgedChange={(next) => setAcknowledgedFor(next ? batch.accountId : null)}
+        />
+      )}
       {/* Four figures read as a ruled line of the ledger, not four cards. */}
       <div className="si-summary">
         <div className="stat-card">
@@ -272,9 +293,11 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
               totals.withinFileDuplicateCount}
           </span>
           <span className="stat-footnote">
-            {totals.possibleDuplicateCount > 0
-              ? `${totals.possibleDuplicateCount} exigem decisão`
-              : 'Nenhuma decisão pendente'}
+            {totals.possibleDuplicateCount === 0
+              ? 'Nenhuma decisão pendente'
+              : totals.possibleDuplicateCount === 1
+                ? '1 exige decisão'
+                : `${totals.possibleDuplicateCount} exigem decisão`}
           </span>
         </div>
         <div className="stat-card">
@@ -354,106 +377,106 @@ export default function ImportPreview({ batch }: ImportPreviewProps) {
       {/* Stays mounted when closed: a rule refused afterwards is shown here. */}
       <CategoryRuleManager open={rulesOpen} onClose={() => setRulesOpen(false)} />
 
-      <div className="table-wrap sticky si-ledger si-items">
-        <table className="data reflow si-table">
-          <caption className="visually-hidden">Lançamentos do extrato</caption>
-          <thead>
-            <tr>
-              <th scope="col">Incluir</th>
-              <th scope="col">Data</th>
-              <th scope="col">Descrição</th>
-              <th scope="col" data-numeric>
-                Valor ({totals.currency})
-              </th>
-              <th scope="col">Categoria</th>
-              <th scope="col">Duplicidade</th>
-              <th scope="col">Situação</th>
-              <th scope="col">
-                <span className="visually-hidden">Ações</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((item) => (
-              <tr key={item.id} className={item.included ? undefined : 'si-row-excluded'}>
-                <td className="si-c-include">
-                  <input
-                    type="checkbox"
-                    aria-label={`Incluir ${item.description ?? `linha ${item.sourceIndex}`}`}
-                    checked={item.included}
-                    disabled={!editable(batch, item) || patchItem.isPending || importing}
-                    onChange={(event) =>
-                      patchItem.mutate({
-                        batchId: batch.id,
-                        itemId: item.id,
-                        patch: { included: event.target.checked },
-                      })
-                    }
-                  />
-                </td>
-                <td className="si-c-date" data-secondary>
-                  {formatDate(item.postedDate)}
-                </td>
-                <td className="si-description">
-                  {item.description ?? '—'}
-                  {item.memo && <span className="si-memo">{item.memo}</span>}
-                </td>
-                <td data-numeric>
-                  {/* Only income is tinted; the sign and currency say the rest. */}
-                  <Money
-                    value={signedAmount(item)}
-                    currency={item.currency}
-                    signed={item.type === 'INCOME'}
-                  />
-                </td>
-                <td className="si-c-category">{renderCategoryCell(item)}</td>
-                <td
-                  className="si-c-duplicate"
-                  data-unique={item.duplicateStatus === 'UNIQUE' ? '' : undefined}
-                >
-                  {renderDuplicateCell(item)}
-                </td>
-                <td className="si-c-status">{renderStatusCell(item)}</td>
-                <td data-actions>
-                  <div className="si-actions">
-                    {editable(batch, item) && (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => setEditingItem(item)}
-                        disabled={importing}
-                        aria-label={`Editar ${item.description ?? `linha ${item.sourceIndex}`}`}
-                      >
-                        <Pencil size={16} aria-hidden="true" />
-                      </button>
-                    )}
-                    {item.status === 'IMPORTED' && (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => setUndoingItem(item)}
-                        disabled={undoItem.isPending}
-                        aria-label={`Desfazer importação de ${item.description ?? `linha ${item.sourceIndex}`}`}
-                      >
-                        <Undo2 size={16} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {filtered.length === 0 && (
+      {/* The box whose width picks one row or one card per transaction. */}
+      <div className="si-items-box">
+        <div className="table-wrap sticky si-ledger si-items">
+          <table className="data reflow si-table">
+            <caption className="visually-hidden">Lançamentos do extrato</caption>
+            <thead>
               <tr>
-                <td colSpan={8} className="si-empty-row">
-                  Nenhum lançamento corresponde ao filtro.
-                </td>
+                <th scope="col">Incluir</th>
+                <th scope="col">Data</th>
+                <th scope="col">Descrição</th>
+                <th scope="col" data-numeric>
+                  Valor ({totals.currency})
+                </th>
+                <th scope="col">Categoria</th>
+                <th scope="col">Situação</th>
+                <th scope="col">
+                  <span className="visually-hidden">Ações</span>
+                </th>
               </tr>
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {filtered.map((item) => (
+                <tr key={item.id} className={item.included ? undefined : 'si-row-excluded'}>
+                  <td className="si-c-include">
+                    <input
+                      type="checkbox"
+                      aria-label={`Incluir ${item.description ?? `linha ${item.sourceIndex}`}`}
+                      checked={item.included}
+                      disabled={!editable(batch, item) || patchItem.isPending || importing}
+                      onChange={(event) =>
+                        patchItem.mutate({
+                          batchId: batch.id,
+                          itemId: item.id,
+                          patch: { included: event.target.checked },
+                        })
+                      }
+                    />
+                  </td>
+                  <td className="si-c-date" data-secondary>
+                    {formatDate(item.postedDate)}
+                  </td>
+                  <td className="si-description">
+                    {item.description ?? '—'}
+                    {item.memo && <span className="si-memo">{item.memo}</span>}
+                  </td>
+                  <td data-numeric>
+                    {/* Only income is tinted; the sign and currency say the rest. */}
+                    <Money
+                      value={signedAmount(item)}
+                      currency={item.currency}
+                      signed={item.type === 'INCOME'}
+                    />
+                  </td>
+                  <td className="si-c-category">{renderCategoryCell(item)}</td>
+                  <td className="si-c-status">{renderStatusCell(item)}</td>
+                  <td data-actions>
+                    <div className="si-actions">
+                      {editable(batch, item) && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => setEditingItem(item)}
+                          disabled={importing}
+                          aria-label={`Editar ${item.description ?? `linha ${item.sourceIndex}`}`}
+                        >
+                          <Pencil size={16} aria-hidden="true" />
+                        </button>
+                      )}
+                      {item.status === 'IMPORTED' && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => setUndoingItem(item)}
+                          disabled={undoItem.isPending}
+                          aria-label={`Desfazer importação de ${item.description ?? `linha ${item.sourceIndex}`}`}
+                        >
+                          <Undo2 size={16} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {filtered.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="si-empty-row">
+                    Nenhum lançamento corresponde ao filtro.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      <ConfirmImportSection batch={batch} />
+      <ConfirmImportSection
+        batch={batch}
+        acknowledged={acknowledged}
+        onAcknowledgedChange={(next) => setAcknowledgedFor(next ? batch.accountId : null)}
+      />
 
       {undoItem.isError && (
         <p className="field-error" role="alert">

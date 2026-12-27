@@ -1,5 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import Dialog, { DialogBusy, DialogCancelButton } from '../../components/Dialog'
+import Dialog, { DialogCancelButton } from '../../components/Dialog'
+import { useSaveHold } from '../../components/dialogBusy'
+import { UnconfirmedNote } from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import { ApiError } from '../../lib/api'
 import { errorMessage } from '../../components/states'
@@ -74,6 +76,18 @@ export default function StatementUploadDialog({
     [accounts.data],
   )
   const chosenAccount = eligibleAccounts.find((account) => String(account.id) === accountId)
+  const { held, unconfirmed } = useSaveHold(upload.isPending)
+
+  // This dialog stays mounted while closed, so what was chosen goes with the
+  // closing. Left after a send, answered or not, a late answer no longer moves
+  // the page or speaks in a form it was not sent from.
+  function close() {
+    upload.reset()
+    setFile(null)
+    setAccountId('')
+    setLocalError(null)
+    onClose()
+  }
 
   function handleFileChange(selected: File | null) {
     if (!selected) {
@@ -103,23 +117,11 @@ export default function StatementUploadDialog({
     )
   }
 
-  // This dialog stays mounted while closed, so what was chosen goes with the
-  // closing. Not while the file is on its way: its answer is still to be told.
-  function handleClose() {
-    if (!upload.isPending) {
-      setAccountId('')
-      setFile(null)
-      setLocalError(null)
-      upload.reset()
-    }
-    onClose()
-  }
-
   const serverError = upload.isError ? errorMessage(upload.error) : null
   const serverCode = upload.error instanceof ApiError ? upload.error.code : undefined
 
   return (
-    <Dialog open={open} title="Importar extrato bancário" onClose={handleClose}>
+    <Dialog open={open} busy={upload.isPending} title="Importar extrato bancário" onClose={close}>
       <form onSubmit={handleSubmit} noValidate className="si-upload-form">
         <FormField
           label="Conta de destino"
@@ -168,8 +170,8 @@ export default function StatementUploadDialog({
         )}
 
         <div className="form-footer">
-          <DialogBusy busy={upload.isPending} />
-          <DialogCancelButton onCancel={handleClose} />
+          {unconfirmed && <UnconfirmedNote />}
+          <DialogCancelButton onCancel={close} disabled={held} />
           <button
             type="submit"
             className="btn btn-primary"

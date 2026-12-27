@@ -765,9 +765,48 @@
   grid-column: 1 / -1;
 }
 
+/* The header of an open import is short: the way back sits beside the name, and
+   the destination shares a line with the facts about the file. */
 @media (min-width: 640px) {
   .si-destination-field select {
     max-width: 40rem;
+  }
+
+  .si-batch-header {
+    gap: var(--space-sm);
+    margin-bottom: var(--space-sm);
+  }
+
+  .si-batch-title .si-back {
+    margin-bottom: 0;
+  }
+
+  .si-batch-header .si-callout {
+    margin: 0;
+    padding-block: var(--space-sm);
+  }
+
+  .si-batch-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-xs) var(--space-md);
+    padding-block: var(--space-sm);
+  }
+
+  .si-destination-field {
+    display: grid;
+    flex: 1 1 20rem;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    column-gap: var(--space-sm);
+  }
+
+  .si-destination-field dt {
+    display: flex;
+    align-items: center;
+    min-height: var(--control-height);
+    margin: 0;
   }
 }
 
@@ -815,38 +854,41 @@
   grid-column: 1;
 }
 
+/* One line of figures right above the list: each number with its words beside
+   it, so the rows start high in the window. */
 @media (min-width: 640px) {
   .si-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: var(--space-xl);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    column-gap: var(--space-lg);
+    margin-bottom: var(--space-sm);
   }
 
   .si-summary .stat-card {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-xs);
+    grid-template-columns: auto auto;
+    grid-template-areas:
+      'value label'
+      'value note';
+    justify-content: start;
+    align-content: center;
+    column-gap: var(--space-sm);
+    padding: var(--space-sm) 0;
+    border-top: 0;
+  }
+
+  .si-summary .stat-label {
+    grid-area: label;
   }
 
   .si-summary .stat-value {
+    grid-area: value;
     text-align: left;
   }
-}
 
-@media (min-width: 1280px) {
-  .si-summary {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    column-gap: 0;
-  }
-
-  .si-summary .stat-card {
-    padding-inline: var(--space-lg);
-    border-left: 1px solid var(--border);
-  }
-
-  .si-summary .stat-card:first-child {
-    padding-left: 0;
-    border-left: 0;
+  .si-summary .stat-footnote {
+    grid-area: note;
+    margin: 0;
   }
 }
 
@@ -886,6 +928,16 @@
   align-items: stretch;
   flex-direction: column;
   gap: var(--space-md);
+}
+
+/* A wrapping column measures its second line as two lines tall; it has nothing
+   to wrap here. */
+@media (min-width: 640px) {
+  .si-toolbar {
+    flex-wrap: nowrap;
+    gap: var(--space-sm);
+    margin-bottom: var(--space-sm);
+  }
 }
 
 /* Situation filters that are also the labelled counts. */
@@ -993,11 +1045,6 @@
   border-bottom-right-radius: 0;
 }
 
-.si-unique {
-  color: var(--ink-muted);
-  font-size: var(--fs-label);
-}
-
 /* The control that unlocks the import: its edge says "to do". */
 .select.si-category-select.is-missing {
   border-color: var(--warning);
@@ -1097,6 +1144,31 @@
 
 .si-mapping-preview {
   margin-top: var(--space-lg);
+}
+
+.si-sample-head,
+.si-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+  margin-bottom: var(--space-sm);
+}
+
+.si-sample-head .si-subtitle,
+.si-preview-head .si-subtitle {
+  margin: 0;
+}
+
+.si-preview-head {
+  justify-content: flex-start;
+}
+
+.si-preview-sample {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--fs-label);
 }
 
 .si-rules {
@@ -1258,6 +1330,34 @@ td > .si-refusal:last-child {
   color: var(--ink-secondary);
 }
 
+/* The sample and the form are read together: compact rows, narrower fields. */
+@media (min-width: 640px) {
+  .si-ledger table.data.si-raw th,
+  .si-ledger table.data.si-raw td {
+    height: 2rem;
+    padding-block: var(--space-xs);
+  }
+
+  .si-ledger table.data.si-raw tbody tr {
+    height: 2rem;
+  }
+
+  .si-raw-preview,
+  .si-mapping-grid {
+    margin-bottom: var(--space-md);
+  }
+
+  .si-mapping-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+    gap: var(--space-sm) var(--space-md);
+  }
+
+  .si-amount-mode,
+  .si-header-field {
+    grid-column: span 2;
+  }
+}
+
 /* ── Duplicate review ───────────────────────────────────────────────────── */
 
 .si-duplicate-compare {
@@ -1283,7 +1383,7 @@ td > .si-refusal:last-child {
 .si-duplicate-compare ~ .form-footer .btn,
 .si-mapping-grid ~ .form-footer .btn,
 .si-confirm .form-footer .btn,
-.si-items ~ dialog .form-footer .btn,
+.si-items-box ~ dialog .form-footer .btn,
 .si-results > .btn {
   white-space: normal;
   padding-block: var(--space-xs);
@@ -1355,6 +1455,76 @@ td > .si-refusal:last-child {
 
 .si-results {
   padding-top: var(--space-md);
+}
+
+/* What is about to be imported, what blocks it and the one button. */
+.si-bar-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
+}
+
+.si-bar-count {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.si-bar-notes {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+  font-size: var(--fs-caption);
+  line-height: 1.3;
+}
+
+/* Inside the bar a blocker is a line of text beside the button, not a panel. */
+.si-bar-notes .si-callout {
+  margin: 0;
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+
+.si-bar-notes .si-callout-icon {
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0;
+}
+
+.si-bar-notes p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* From the Windows widths up it stays at the bottom of the window. The page
+   keeps room under its last line, and a focused control is scrolled clear. */
+@media (min-width: 640px) {
+  .si-bar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 40;
+    border-top: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+  }
+
+  .si-bar-inner {
+    max-width: calc(var(--page-max-width) + var(--page-gutter) * 2);
+    min-height: 4rem;
+    margin-inline: auto;
+    padding: var(--space-sm) var(--page-gutter);
+  }
+
+  .app-main:has(.si-bar) {
+    padding-bottom: 6rem;
+  }
+
+  html:has(.si-bar) {
+    scroll-padding-bottom: 6rem;
+  }
 }
 
 .si-result-list {
@@ -1487,12 +1657,95 @@ td > .si-refusal:last-child {
   }
 }
 
-/* ── Items: the eight columns need about 1000px of content, which the page
-   only has from a 1400px window up. Below it every row is a card whose
-   controls are all on screen (the shared contract only reflows under 640, so
-   its rules are restated here for the wider range). ───────────────────────── */
+/* ── Items: one row per transaction while the box holds the seven columns.
+   Narrower than that every row is a card whose controls are all on screen (the
+   shared contract only reflows under 640, so its rules are restated here for
+   the wider range). The query is the box's width, in rem, so it follows the
+   text size. ───────────────────────────────────────────────────────────────── */
 
-@media (max-width: 1399.98px) {
+.si-items-box {
+  container: si-items / inline-size;
+}
+
+/* The page is the only scroll box: the list is as tall as its rows and the
+   header stays under the app's. */
+.table-wrap.sticky.si-items {
+  max-height: none;
+  overflow: visible;
+}
+
+.si-items table.data th {
+  top: var(--topbar-height);
+}
+
+.si-items th:first-child {
+  border-top-left-radius: calc(var(--radius-md) - 1px);
+}
+
+.si-items th:last-child {
+  border-top-right-radius: calc(var(--radius-md) - 1px);
+}
+
+/* Columns take what their content needs; the description gets the rest. The
+   twin class outranks the wider cell padding of table.data. */
+.si-items table.data th,
+.si-items table.data td {
+  padding-inline: var(--space-sm);
+}
+
+.si-items th:nth-child(3) {
+  width: 100%;
+}
+
+.si-items .si-description {
+  min-width: 9rem;
+  max-width: none;
+}
+
+.si-items .si-c-date {
+  white-space: nowrap;
+}
+
+.si-items .si-category-cell {
+  min-width: 13rem;
+  gap: 0;
+}
+
+.si-items .si-category-cell select {
+  width: 100%;
+}
+
+.si-items .si-rule-hint {
+  line-height: 1.2;
+}
+
+.si-items .si-status-cell {
+  min-width: 10rem;
+  max-width: 11rem;
+  gap: 0;
+}
+
+.si-items table.data td {
+  padding-block: var(--space-xs);
+}
+
+.si-items table.data td.si-c-category {
+  padding-block: calc(var(--space-xs) / 2);
+}
+
+/* The duplicate button keeps its whole words; a longer one takes two lines. */
+.si-ledger .si-status-cell .si-badge-button .badge {
+  white-space: normal;
+}
+
+/* Keyboard focus stays clear of the column titles stuck under the app header. */
+@media (min-width: 900px) {
+  .si-items tbody :is(input, select, button) {
+    scroll-margin-top: calc(var(--row-height) + var(--space-sm));
+  }
+}
+
+@container si-items (width < 56rem) {
   .table-wrap.sticky.si-items {
     max-height: none;
     overflow: hidden;
@@ -1517,7 +1770,7 @@ td > .si-refusal:last-child {
   }
 
   /* Checkbox in its own column; then description and amount, date and the row
-     button, category, duplicate state, status. */
+     button, status, category. */
   .si-items table.data.reflow tbody tr {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -1546,7 +1799,7 @@ td > .si-refusal:last-child {
 
   .si-items table.data.reflow tbody tr td.si-c-include {
     grid-column: 1;
-    grid-row: 1 / span 5;
+    grid-row: 1 / span 4;
   }
 
   .si-items table.data.reflow tbody tr td[data-numeric] {
@@ -1588,16 +1841,6 @@ td > .si-refusal:last-child {
     padding-top: var(--space-xs);
   }
 
-  .si-items table.data.reflow tbody tr td.si-c-duplicate {
-    grid-column: 2 / -1;
-    grid-row: 5;
-  }
-
-  /* Nothing to decide: no row for it. */
-  .si-items table.data.reflow tbody tr td.si-c-duplicate[data-unique] {
-    display: none;
-  }
-
   /* One fill per row: the shared hover tint paints cell by cell and leaves
      stepped seams on a grid row. */
   .si-items table.data.reflow tbody tr:hover td {
@@ -1611,17 +1854,26 @@ td > .si-refusal:last-child {
     padding: var(--space-lg) 0;
   }
 
-  .si-category-cell {
+  .si-items .si-category-cell {
     min-width: 0;
+    gap: var(--space-xs);
   }
 
-  .si-category-cell select {
-    width: 100%;
+  .si-items .si-category-cell select {
     max-width: 22rem;
   }
 
-  .si-status-cell {
+  .si-items .si-rule-hint {
     max-width: none;
+  }
+
+  .si-items .si-status-cell {
+    max-width: none;
+    gap: var(--space-xs);
+  }
+
+  .si-items .si-c-date {
+    white-space: normal;
   }
 }
 
@@ -1676,10 +1928,6 @@ td > .si-refusal:last-child {
 
   .si-items table.data.reflow tbody tr td.si-c-category {
     order: 6;
-  }
-
-  .si-items table.data.reflow tbody tr td.si-c-duplicate {
-    order: 7;
   }
 
   .si-items .si-actions {

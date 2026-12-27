@@ -258,6 +258,27 @@ class PurchaseAnalysisUpcomingExpensesTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aChainOfTransfersOnOneDayChangesNothing() throws Exception {
+        long savings = account(alice, "Reserva", "BRL", "0.00");
+        long investment = account(alice, "Investimento", "BRL", "0.00");
+        long item = cashItem("800.00");
+        JsonNode before = analysis(item);
+
+        // The rows come back in no set order, so each account takes each place once.
+        long[][] chains = {
+                {checking, savings, investment}, {checking, investment, savings},
+                {savings, checking, investment}, {savings, investment, checking},
+                {investment, checking, savings}, {investment, savings, checking}};
+        for (int i = 0; i < chains.length; i++) {
+            LocalDate date = today.plusDays(i + 1);
+            transfer(chains[i][0], chains[i][1], "900.00", date, "PIX");
+            transfer(chains[i][1], chains[i][2], "900.00", date, "PIX");
+        }
+
+        assertThat(analysis(item)).isEqualTo(before);
+    }
+
+    @Test
     void oneIncomeCancelsOnlyOneTransferLeg() throws Exception {
         long savings = account(alice, "Reserva", "BRL", "0.00");
         transfer(checking, savings, "900.00", today.plusDays(1), "PIX");

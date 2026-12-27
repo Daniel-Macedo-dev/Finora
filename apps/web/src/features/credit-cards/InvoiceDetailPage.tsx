@@ -376,7 +376,7 @@ export default function InvoiceDetailPage() {
             {data.payments.length === 0 ? (
               <EmptyState
                 title="Nenhum pagamento registrado nesta fatura ainda."
-                description="O pagamento reduz o saldo da conta escolhida, mas não cria uma nova despesa."
+                description="O pagamento reduz o saldo da conta escolhida na data dele, mas não cria uma nova despesa."
               />
             ) : (
               <div

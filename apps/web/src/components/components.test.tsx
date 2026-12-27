@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -6,7 +7,9 @@ import MonthPicker from './MonthPicker'
 import FormField from './FormField'
 import { ErrorState } from './states'
 import { ApiError } from '../lib/api'
+import { formatMonth } from '../lib/format'
 import { formatMoney } from '../lib/money'
+import { currentMonth } from '../lib/month'
 import { money } from '../test/money'
 
 describe('Money', () => {
@@ -113,6 +116,28 @@ describe('MonthPicker', () => {
   it('shows the readable month label', () => {
     render(<MonthPicker month="2026-07" onChange={() => {}} />)
     expect(screen.getByText('Julho de 2026')).toBeInTheDocument()
+  })
+
+  it('keeps the focus on the month name after "Mês atual" leaves, never on an arrow', async () => {
+    const user = userEvent.setup()
+    function Stateful() {
+      const [month, setMonth] = useState('2020-01')
+      return <MonthPicker month={month} onChange={setMonth} />
+    }
+    render(<Stateful />)
+
+    screen.getByRole('button', { name: 'Mês atual' }).focus()
+    await user.keyboard('{Enter}')
+
+    expect(screen.queryByRole('button', { name: 'Mês atual' })).not.toBeInTheDocument()
+    const word = formatMonth(currentMonth())
+    const name = screen.getByText(word.charAt(0).toUpperCase() + word.slice(1))
+    expect(name).toHaveFocus()
+    // Focusable by script only: Tab goes from one arrow to the other.
+    expect(name).toHaveAttribute('tabindex', '-1')
+    screen.getByRole('button', { name: 'Mês anterior' }).focus()
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Próximo mês' })).toHaveFocus()
   })
 })
 

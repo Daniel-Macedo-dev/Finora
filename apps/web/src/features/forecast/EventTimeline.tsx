@@ -75,7 +75,7 @@ function listNaming(events: ForecastEvent[], filteredAccountId: number | null, o
   const note = [
     named && `Tudo em ${only[1]}${events.some((event) => event.unassigned) ? ', salvo o que está sem conta definida' : ''}.`,
     events.some((event) => event.source === SILENT_SOURCE) &&
-      'Linha sem origem escrita é um recorrente projetado, ainda não lançado.',
+      'Linha sem origem escrita é a previsão de um recorrente, não um lançamento.',
   ]
     .filter(Boolean)
     .join(' ')

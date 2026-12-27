@@ -1,9 +1,21 @@
 import { useState, type ReactNode } from 'react'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import AccountsPage from '../features/accounts/AccountsPage'
+import OccurrencesDialog from '../features/commitments/OccurrencesDialog'
+import type { Commitment } from '../features/commitments/types'
+import { useLatestExchangeRates } from '../features/exchange-rates/api'
+import ExchangeRatesPage from '../features/exchange-rates/ExchangeRatesPage'
+import ImportDialog from '../features/exchange-rates/ImportDialog'
+import { todayIso } from '../lib/month'
+import { ConnectionProvider, createQueryClient } from '../offline/connection'
+import InvoicePaymentForm from '../features/credit-cards/InvoicePaymentForm'
+import type { InvoiceSummary } from '../features/credit-cards/types'
+import WishlistItemForm from '../features/wishlist/WishlistItemForm'
+import { SaveAnsweredContext, useUnanswered } from './dialogBusy'
 import LegacyConversionDetail from '../features/legacy-conversions/LegacyConversionDetail'
 import LegacyConversionWizard from '../features/legacy-conversions/LegacyConversionWizard'
 import CategoryRuleManager from '../features/statement-imports/CategoryRuleManager'
@@ -403,21 +415,45 @@ describe('what counts as changed', () => {
 })
 
 describe('a save', () => {
-  it('unanswered: Escape and Fechar close with no question, and Cancelar stays disabled', async () => {
-    const save = () => new Promise<void>(() => {})
+  it('unanswered: Escape, Fechar and Cancelar do not close and nothing is asked, until it is refused', async () => {
+    let refuse = () => {}
+    const save = () => new Promise<void>((_, reject) => { refuse = () => reject(new Error('recusado')) })
     const { user, ways } = await open(<Page form={(close) => <Form close={close} save={save} />} />)
-    for (const way of ['Escape', 'Fechar'] as const) {
-      await user.type(field('Nome'), 'Café')
-      await user.click(inForm().getByRole('button', { name: 'Salvar' }))
-      expect(inForm().getByRole('button', { name: 'Cancelar' })).toBeDisabled()
-      await ways[way]()
-      gone()
-      await user.click(opener())
-    }
-    // Nothing is left waiting in the new opening.
     await user.type(field('Nome'), 'Café')
-    await ways.Fechar()
+    await user.click(inForm().getByRole('button', { name: 'Salvar' }))
+
+    // Once, twice and held.
+    escape()
+    escape()
+    escape({ repeat: true })
+    for (const name of ['Fechar', 'Cancelar']) {
+      expect(inForm().getByRole('button', { name })).toBeDisabled()
+      await user.click(inForm().getByRole('button', { name }))
+    }
+    expect(question()).not.toBeInTheDocument()
+    expect(field('Nome')).toHaveValue('Café')
+
+    await act(async () => refuse())
+    await ways.Escape()
     asked()
+  })
+
+  it('answered, while what it changed is still being read: closes with no question', async () => {
+    const save = () => new Promise<void>(() => {})
+    const { user, ways } = await open(
+      <Page
+        form={(close) => (
+          <SaveAnsweredContext.Provider value>
+            <Form close={close} save={save} />
+          </SaveAnsweredContext.Provider>
+        )}
+      />,
+    )
+    await user.type(field('Nome'), 'Café')
+    await user.click(inForm().getByRole('button', { name: 'Salvar' }))
+
+    await ways.Fechar()
+    gone()
   })
 
   it('refused: the values remain and closing asks', async () => {
@@ -453,6 +489,248 @@ describe('a save', () => {
     await user.click(button('Ocultar rodapé'))
     await ways.Fechar()
     asked()
+  })
+})
+
+describe('a save refused while what it changed is still being read', () => {
+  const totals = {
+    baseCurrency: 'BRL', byCurrency: [], homogeneous: true, homogeneousCurrency: 'BRL',
+    nativeTotal: 0, baseComplete: true, baseTotal: 0, unconvertedCurrencies: [],
+  }
+  const rate = { id: 1, from: 'USD', to: 'BRL', rateDate: '2026-03-10', rate: '5.40000000', source: 'MANUAL', version: 1 }
+  const preview = {
+    totalRows: 1, valid: [], invalid: [],
+    duplicates: [{ line: 2, from: 'USD', to: 'BRL', rateDate: '2026-03-10', rate: '6', existingRate: '5.4', reason: 'DUPLICATE_IN_DATABASE' }],
+  }
+  const commitment = {
+    id: 2, description: 'Internet', amount: 99.9, currency: 'BRL', category: { id: 1, name: 'Casa', type: 'EXPENSE' },
+    cadence: 'MONTHLY', dueDay: 5, startDate: '2026-01-05', endDate: null, active: true, targetKind: 'ACCOUNT_TRANSACTION',
+  } as unknown as Commitment
+  const today = todayIso()
+  const occurrences = {
+    from: today, to: today,
+    occurrences: [{
+      commitmentId: 2, scheduledDate: today, effectiveDate: today, status: 'SCHEDULED', transactionId: null,
+      cardPurchaseId: null, purchaseCardId: null, linked: false, confirmationDue: true, afterEnd: false, failureMessage: null,
+    }],
+  }
+  const reads: Record<string, unknown> = {
+    '/accounts/overview': { accounts: [], totals, archivedTotals: totals },
+    '/exchange-rates': { content: [rate], page: 0, size: 20, totalElements: 1, totalPages: 1 },
+    '/commitments/2/occurrences': occurrences,
+    [`/commitments/2/occurrences/${today}/link-candidates`]: [
+      { source: 'TRANSACTION', id: 7, description: 'Fibra', date: today, amount: 99.9, currency: 'BRL', likely: false },
+    ],
+  }
+
+  /** The write waits for the test's answer; from then on no read is answered. */
+  async function answeredThenReading(ui: ReactNode, rereadsByItself = false) {
+    const server = { answered: false, answer: (_response: Response) => {} }
+    document.cookie = 'XSRF-TOKEN=token'
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input).split('?')[0].replace(/^.*\/api/, '')
+      if (path === '/exchange-rates/import/preview') return json(preview)
+      if ((init?.method ?? 'GET') !== 'GET') {
+        return new Promise<Response>((resolve) => {
+          server.answer = (response) => {
+            server.answered = true
+            resolve(response)
+          }
+        })
+      }
+      return server.answered ? new Promise<Response>(() => {}) : json(reads[path] ?? [])
+    }))
+    const client = createQueryClient({ queries: { retry: false } })
+    if (!rereadsByItself) {
+      // These mutations read again only once accepted: here a refusal does too.
+      const defaults = client.getDefaultOptions()
+      client.setDefaultOptions({
+        ...defaults,
+        mutations: { ...defaults.mutations, onError: () => client.invalidateQueries() },
+      })
+    }
+    const user = userEvent.setup()
+    render(
+      <QueryClientProvider client={client}>
+        <ConnectionProvider>
+          <MemoryRouter>{ui}</MemoryRouter>
+        </ConnectionProvider>
+      </QueryClientProvider>,
+    )
+    return { user, server }
+  }
+
+  const inDialog = () => within(screen.getByRole('dialog'))
+
+  /** Something on screen for the import to read again. */
+  function Ledger() {
+    useLatestExchangeRates()
+    return null
+  }
+
+  type User = ReturnType<typeof userEvent.setup>
+
+  const refusal = () =>
+    new Response(JSON.stringify({ detail: 'Recusado.' }), { status: 422, headers: { 'Content-Type': 'application/problem+json' } })
+  const imported = { totalRows: 1, created: 0, overwritten: 1, skipped: 0, duplicatesInFile: 0, invalid: 0 }
+  const closed = vi.fn()
+  const formGone = () => expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+  const forms: {
+    what: string
+    ui: ReactNode
+    rereads?: boolean
+    send: (user: User) => Promise<void>
+    kept: () => void
+    accepted: unknown
+    left: () => void
+  }[] = [
+    {
+      what: 'a new account',
+      accepted: { id: 9 },
+      left: formGone,
+      ui: <AccountsPage />,
+      send: async (user) => {
+        await user.click(await screen.findByRole('button', { name: 'Nova conta' }))
+        await user.type(inDialog().getByLabelText('Nome da conta'), 'Carteira')
+        await user.click(inDialog().getByRole('button', { name: /Criar|Salvar|Adicionar/ }))
+      },
+      kept: () => expect(inDialog().getByLabelText('Nome da conta')).toHaveValue('Carteira'),
+    },
+    {
+      what: 'a corrected rate',
+      accepted: rate,
+      left: formGone,
+      ui: <ExchangeRatesPage />,
+      send: async (user) => {
+        await user.click(await screen.findByRole('button', { name: /^Ações da cotação USD/ }))
+        await user.click(screen.getByRole('menuitem', { name: /Editar|Corrigir/ }))
+        await user.clear(inDialog().getByLabelText('Taxa'))
+        await user.type(inDialog().getByLabelText('Taxa'), '5,55')
+        await user.click(inDialog().getByRole('button', { name: /Salvar|Atualizar|Corrigir/ }))
+      },
+      kept: () => expect(inDialog().getByLabelText('Taxa')).toHaveValue('5,55'),
+    },
+    {
+      what: 'a rate import',
+      accepted: imported,
+      left: () => expect(closed).toHaveBeenCalled(),
+      ui: (
+        <>
+          <Ledger />
+          <ImportDialog open onClose={() => closed()} onImported={() => {}} />
+        </>
+      ),
+      send: async (user) => {
+        await user.upload(
+          inDialog().getByLabelText('Arquivo CSV'),
+          new File(['data'], 'cotacoes.csv', { type: 'text/csv' }),
+        )
+        await user.click(inDialog().getByRole('button', { name: 'Pré-visualizar' }))
+        await user.click(await inDialog().findByRole('radio', { name: 'Substituir pela taxa do arquivo' }))
+        await user.click(inDialog().getByRole('button', { name: 'Importar cotações' }))
+      },
+      kept: () => expect(inDialog().getByRole('radio', { name: 'Substituir pela taxa do arquivo' })).toBeChecked(),
+    },
+    {
+      what: 'a linked entry',
+      accepted: {},
+      left: () => expect(screen.queryByRole('dialog', { name: /^Já está lançado/ })).not.toBeInTheDocument(),
+      ui: <OccurrencesDialog commitment={commitment} />,
+      rereads: true,
+      send: async (user) => {
+        await user.click(await screen.findByRole('button', { name: 'Já está lançado' }))
+        const link = () => within(screen.getByRole('dialog', { name: /^Já está lançado/ }))
+        await user.click(await link().findByRole('radio', { name: /Fibra/ }))
+        await user.click(link().getByRole('button', { name: 'Vincular' }))
+      },
+      kept: () => expect(screen.getByRole('radio', { name: /Fibra/ })).toBeChecked(),
+    },
+  ]
+
+  /** The X of the form on top: the linking one opens over the list of dates. */
+  const fechar = () => within(screen.getAllByRole('dialog').at(-1)!).getByRole('button', { name: 'Fechar' })
+
+  async function sendAndAnswer(answer: () => void) {
+    await waitFor(() => expect(fechar()).toBeDisabled())
+    await act(async () => answer())
+    await waitFor(() => expect(fechar()).toBeEnabled())
+  }
+
+  it.each(forms)('$what, refused: the values remain and Escape and Fechar ask', async ({ ui, rereads, send, kept }) => {
+    const { user, server } = await answeredThenReading(ui, rereads)
+    await send(user)
+    await sendAndAnswer(() => server.answer(refusal()))
+
+    escape()
+    expect(question()).toBeInTheDocument()
+    await user.click(keep())
+    await user.click(fechar())
+    expect(question()).toBeInTheDocument()
+    await user.click(keep())
+    kept()
+  })
+
+  it.each(forms)('$what, accepted: closes with no question', async ({ ui, rereads, send, accepted, left }) => {
+    closed.mockClear()
+    const { user, server } = await answeredThenReading(ui, rereads)
+    await send(user)
+    await sendAndAnswer(() => server.answer(json(accepted)))
+
+    await user.click(fechar())
+    expect(question()).not.toBeInTheDocument()
+    left()
+  })
+
+  it('the same values sent again after a refusal are held, and nothing is asked', async () => {
+    const variables = { nome: 'Café' }
+    const server = { accept: () => {}, refuse: () => {} }
+    function Resent({ close }: { close: () => void }) {
+      const save = useMutation({
+        mutationFn: (_sent: typeof variables) =>
+          new Promise<void>((resolve, reject) => {
+            server.accept = () => resolve()
+            server.refuse = () => reject(new Error('recusado'))
+          }),
+        // What is read again never arrives.
+        onSettled: () => new Promise<void>(() => {}),
+      })
+      const sending = useUnanswered(save)
+      return (
+        // As "Já está lançado" passes it: answered and still pending, do not ask.
+        <Dialog open title="Novo item" onClose={close} busy={sending} askBeforeClose={!save.isPending}>
+          <input aria-label="Nome" />
+          <button type="button" onClick={() => save.mutate(variables)}>Salvar</button>
+        </Dialog>
+      )
+    }
+    const user = userEvent.setup()
+    render(withData(<Mounted>{(close) => <Resent close={close} />}</Mounted>))
+    await user.type(field('Nome'), 'Café')
+
+    await user.click(button('Salvar'))
+    await sendAndAnswer(() => server.refuse())
+    await user.click(fechar())
+    asked()
+    await user.click(keep())
+
+    await user.click(button('Salvar'))
+    await waitFor(() => expect(fechar()).toBeDisabled())
+    escape()
+    await user.click(fechar())
+    expect(question()).not.toBeInTheDocument()
+    expect(form()).toBeInTheDocument()
+
+    await sendAndAnswer(() => server.refuse())
+    await user.click(fechar())
+    asked()
+    await user.click(keep())
+
+    // Accepted after the refusals: nothing is left to lose.
+    await user.click(button('Salvar'))
+    await sendAndAnswer(() => server.accept())
+    await user.click(fechar())
+    gone()
   })
 })
 
@@ -596,6 +874,85 @@ describe('Importar extrato bancário', () => {
   })
 })
 
+describe('pagamento de fatura', () => {
+  const invoice = { outstandingAmount: 200, currency: 'BRL' } as InvoiceSummary
+
+  async function openPayment() {
+    vi.stubGlobal('fetch', vi.fn(async () => json([])))
+    return open(
+      withData(
+        <Page
+          form={(close) => (
+            <InvoicePaymentForm
+              invoice={invoice}
+              defaultAccountId={null}
+              busy={false}
+              submitError={null}
+              onSubmit={() => {}}
+              onCancel={close}
+            />
+          )}
+        />,
+      ),
+    )
+  }
+
+  it('asks about a partial amount left off screen by choosing the full one', async () => {
+    const { user, ways } = await openPayment()
+    await user.click(inForm().getByRole('button', { name: 'Valor parcial' }))
+    await user.type(field('Valor parcial (BRL)'), '50')
+    await user.click(inForm().getByRole('button', { name: /Total em aberto/ }))
+    expect(field('Valor parcial (BRL)')).not.toBeVisible()
+
+    await ways.Cancelar()
+    asked()
+    await user.click(keep())
+    await user.click(inForm().getByRole('button', { name: 'Valor parcial' }))
+    expect(field('Valor parcial (BRL)')).toBeVisible()
+    expect(field('Valor parcial (BRL)')).toHaveValue('50')
+  })
+
+  it('does not ask when the partial amount was erased before choosing the full one', async () => {
+    const { user, ways } = await openPayment()
+    await user.click(inForm().getByRole('button', { name: 'Valor parcial' }))
+    await user.type(field('Valor parcial (BRL)'), '50')
+    await user.clear(field('Valor parcial (BRL)'))
+    await user.click(inForm().getByRole('button', { name: /Total em aberto/ }))
+
+    await ways.Cancelar()
+    gone()
+  })
+})
+
+describe('item da lista de desejos, com a moeda base ainda carregando', () => {
+  async function openItem() {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith('/settings') ? new Promise<Response>(() => {}) : json([]),
+    ))
+    return open(
+      withData(
+        <Page
+          form={(close) => (
+            <WishlistItemForm busy={false} submitError={null} onSubmit={() => {}} onCancel={close} />
+          )}
+        />,
+      ),
+    )
+  }
+
+  it.each(['Escape', 'Fechar', 'Cancelar'] as const)('%s closes the empty form, and asks about a filled one', async (way) => {
+    const { user, ways } = await openItem()
+    await ways[way]()
+    gone()
+
+    await user.click(opener())
+    await user.type(field('Nome do item'), 'Câmera')
+    expect(inForm().getByRole('button', { name: 'Adicionar item' })).toBeDisabled()
+    await ways[way]()
+    asked()
+  })
+})
+
 describe('conversão de crédito legado', () => {
   const source = {
     transactionId: 101, description: 'Compra antiga', amount: 100, currency: 'BRL' as const,
@@ -631,13 +988,34 @@ describe('conversão de crédito legado', () => {
     expect(question()).toBeInTheDocument()
   })
 
+  const conversion = {
+    id: 7, sourceDescription: 'Compra antiga', amount: 100, currency: 'BRL', cardId: 20,
+    cardName: 'Cartão Roxo', originalTransactionDate: '2025-11-20', effectivePurchaseDate: '2025-11-20',
+    installmentCount: 1, firstInvoiceMonth: '2025-12', status: 'ACTIVE',
+    convertedAt: '2026-07-01T12:00:00Z', reversedAt: null, reversible: true,
+  }
+
+  it('holds a reversal that has no answer, and asks nothing', async () => {
+    document.cookie = 'XSRF-TOKEN=token'
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === 'POST' ? new Promise<Response>(() => {}) : json(conversion),
+    ))
+    const user = userEvent.setup()
+    render(withData(<Mounted>{(close) => <LegacyConversionDetail conversionId={7} onClose={close} />}</Mounted>))
+    await user.click(await screen.findByRole('button', { name: 'Estornar conversão' }))
+    await user.type(screen.getByLabelText('Motivo (opcional)'), 'Cartão errado')
+    await user.click(button('Estornar conversão'))
+    await screen.findByRole('button', { name: 'Estornando…' })
+
+    escape()
+    escape()
+    expect(button('Fechar')).toBeDisabled()
+    expect(question()).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Detalhe da conversão' })).toBeInTheDocument()
+  })
+
   it('asks about a reversal reason written and then put aside', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => json({
-      id: 7, sourceDescription: 'Compra antiga', amount: 100, currency: 'BRL', cardId: 20,
-      cardName: 'Cartão Roxo', originalTransactionDate: '2025-11-20', effectivePurchaseDate: '2025-11-20',
-      installmentCount: 1, firstInvoiceMonth: '2025-12', status: 'ACTIVE',
-      convertedAt: '2026-07-01T12:00:00Z', reversedAt: null, reversible: true,
-    })))
+    vi.stubGlobal('fetch', vi.fn(async () => json(conversion)))
     const user = userEvent.setup()
     render(withData(<Mounted>{(close) => <LegacyConversionDetail conversionId={7} onClose={close} />}</Mounted>))
     await user.click(await screen.findByRole('button', { name: 'Estornar conversão' }))

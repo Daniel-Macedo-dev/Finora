@@ -619,6 +619,23 @@ describe('closing while a save is in flight', () => {
     await user.click(screen.getByRole('button', { name: 'Fechar' }))
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+
+  it('asks nothing about an edited entry while it is being saved', async () => {
+    reviseAndRetry.mockReturnValue(new Promise(() => undefined))
+    const user = userEvent.setup()
+    const { onClose } = renderDialog(
+      entryOf('TRANSACTION', { amount: 25, description: 'Mercado', date: '2026-07-01' }),
+    )
+    await user.type(screen.getByLabelText('Descrição'), ' editado')
+    await user.click(screen.getByRole('button', { name: 'Salvar e tentar de novo' }))
+    await screen.findByRole('button', { name: 'Salvando…' })
+
+    await user.click(screen.getByRole('button', { name: 'Fechar' }))
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+  })
 })
 
 describe('a base currency the form and the save read at different moments', () => {

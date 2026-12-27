@@ -811,7 +811,7 @@ describe('ForecastPage', () => {
     })
     const weekly = (date: string, of: Account) => entry('Feira', of, { date, commitmentId: 7 })
     const withEvents = (events: ForecastEvent[]): Forecast => ({ ...BASE_FORECAST, events })
-    const PROJECTED = 'Linha sem origem escrita é um recorrente projetado, ainda não lançado.'
+    const PROJECTED = 'Linha sem origem escrita é a previsão de um recorrente, não um lançamento.'
     const line = () => document.querySelector('.forecast-list-note')?.textContent ?? null
     const row = (name: string) => screen.getByText(name).closest<HTMLElement>('.forecast-event')!
     const accountsLoaded = () => screen.findByRole('option', { name: /^Conta Principal/ })
@@ -848,7 +848,7 @@ describe('ForecastPage', () => {
       expect(note.compareDocumentPosition(row('Condomínio')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       for (const name of NAMES) expect(row(name), name).not.toHaveTextContent('Conta Principal')
       for (const occurrence of await occurrences()) expect(occurrence).not.toHaveTextContent('Conta Principal')
-      expect(screen.getAllByText(/recorrente projetado, ainda não lançado/)).toHaveLength(1)
+      expect(screen.getAllByText(/previsão de um recorrente, não um lançamento/)).toHaveLength(1)
     })
 
     it('says nothing about the account to a person with a single open one', async () => {
@@ -887,7 +887,7 @@ describe('ForecastPage', () => {
       renderForecast(withEvents([entry('Presente', MAIN, { source: 'ACTUAL_TRANSACTION' })]), [MAIN, WALLET])
       await accountsLoaded()
       expect(line()).toBe('Tudo em Conta Principal.')
-      expect(screen.queryByText(/recorrente projetado/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/previsão de um recorrente/)).not.toBeInTheDocument()
     })
 
     it('writes no line with neither a silent source nor an account to name', async () => {

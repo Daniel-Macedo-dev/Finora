@@ -139,12 +139,16 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
   const focusAfter = useFocusAfter()
 
   const plannedOnly = commitment?.targetKind === 'PROJECTION_ONLY'
+  // A bill that posts to an account and has none in the forecast: the account is
+  // archived, and posting would only fail.
+  const archivedAccount = event.unassigned && commitment?.targetKind === 'ACCOUNT_TRANSACTION'
+  const canPost = !plannedOnly && !archivedAccount
   // The API no longer lists it and nothing here answered it: there is nothing
   // left to post, skip or move. Only a current forecast can say so.
   // Not while this row's own answer is on its way: that is what dropped it.
   const gone = !busy && !stillWaiting && current && (!outcome || outcome === 'later')
   // The posting button waits for the forecast.
-  const held = !current && !invoice && !outcome && !match && !plannedOnly
+  const held = !current && !invoice && !outcome && !match && canPost
   const parked = useRef(false)
 
   // After a person's action the row changes; focus goes to what took its place.
@@ -506,7 +510,13 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
 
         {!invoice && !outcome && !gone && !match && (
           <>
-            {!plannedOnly && (
+            {archivedAccount && (
+              <p className="home-note">
+                A conta {commitment?.accountName} está arquivada. Para lançar, escolha outra em{' '}
+                <Link className="home-link" to="/commitments">Recorrentes</Link>.
+              </p>
+            )}
+            {canPost && (
               <>
                 <button
                   ref={primary}
@@ -529,6 +539,8 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
               </>
             )}
             <button
+              // With no account to post to, the answer that records nothing takes the focus.
+              ref={archivedAccount ? primary : undefined}
               type="button"
               className="btn btn-secondary home-half"
               data-offline-allowed="true"

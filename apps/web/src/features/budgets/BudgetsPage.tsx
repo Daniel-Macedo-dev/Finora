@@ -100,6 +100,33 @@ function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many
 }
 
+/** Over its limit by the server's status, with nothing over: the whole limit was used, no more. */
+function atLimit(budget: Budget): boolean {
+  return budget.status === 'EXCEEDED' && budget.remainingAmount === 0
+}
+
+/** How a group of budgets with the EXCEEDED status is made up, to word it truthfully. */
+function exceededKind(budgets: Budget[]): 'over' | 'at' | 'both' {
+  const exceeded = budgets.filter((budget) => budget.status === 'EXCEEDED')
+  const at = exceeded.filter(atLimit).length
+  if (at === 0) return 'over'
+  return at === exceeded.length ? 'at' : 'both'
+}
+
+const EXCEEDED_TITLES = {
+  over: STATUS_META.EXCEEDED.label,
+  at: 'Limite atingido',
+  both: 'Estourado ou no limite',
+}
+
+/** The API's count, in the words that fit the budgets it counts. */
+function exceededWords(count: number, budgets: Budget[]): string {
+  const kind = exceededKind(budgets)
+  if (kind === 'at') return `${count} no limite`
+  if (kind === 'both') return `${count} estourados ou no limite`
+  return `${count} ${plural(count, 'estourado', 'estourados')}`
+}
+
 /** At most this many quotations are spelled out; the rest are counted. */
 const MAX_QUOTES_SHOWN = 3
 
@@ -309,7 +336,7 @@ function MonthBand({ data, gaps }: { data: BudgetSummary; gaps: MissingRate[] })
           {data.exceededCount > 0 && (
             <li className="budget-flag-exceeded">
               <AlertOctagon size={14} aria-hidden="true" />
-              {data.exceededCount} {plural(data.exceededCount, 'estourado', 'estourados')}
+              {exceededWords(data.exceededCount, data.budgets)}
             </li>
           )}
           {data.warningCount > 0 && (
@@ -436,14 +463,17 @@ function BudgetTile({ row: { item: budget, pending }, size, refusals, onEdit, on
           </>
         ) : (
           <>
-            <span
-              className={
-                noVerdict ? `budget-status budget-status-${meta.tone}` : 'visually-hidden'
-              }
-            >
-              {noVerdict && <StatusIcon size={14} aria-hidden="true" />}
-              {meta.label}
-            </span>
+            {/* At the limit the words in sight say it: "Estourado" would not be true. */}
+            {!atLimit(budget) && (
+              <span
+                className={
+                  noVerdict ? `budget-status budget-status-${meta.tone}` : 'visually-hidden'
+                }
+              >
+                {noVerdict && <StatusIcon size={14} aria-hidden="true" />}
+                {meta.label}
+              </span>
+            )}
             <div
               className="budget-main"
               style={{ '--figure-length': figureLength } as CSSProperties}
@@ -801,7 +831,9 @@ export default function BudgetsPage() {
                       >
                         <h2 id={`budget-lane-${meta.tone}`} className="budget-lane-title">
                           <LaneIcon size={16} aria-hidden="true" />
-                          {meta.label}
+                          {lane.status === 'EXCEEDED'
+                            ? EXCEEDED_TITLES[exceededKind(lane.rows.map((row) => row.item))]
+                            : meta.label}
                         </h2>
                         <ul
                           className="budget-tiles"

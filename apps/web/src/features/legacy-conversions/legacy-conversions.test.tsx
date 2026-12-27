@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, renderHook, waitFor } from '@testing-library/react'
+import { fireEvent, render, renderHook, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -363,6 +363,30 @@ describe('LegacyConversionWizard', () => {
     expect(await screen.findByText('Detalhe da conversão')).toBeInTheDocument()
   })
 
+  it('holds the wizard while the conversion has no answer, and asks nothing', async () => {
+    await openWizardAtPreview([
+      {
+        method: 'POST',
+        match: (url) => url.endsWith('/legacy-conversions'),
+        respond: () => new Promise<Response>(() => {}) as unknown as Response,
+      },
+    ])
+    await screen.findByText('1/3')
+    await userEvent.click(screen.getByRole('button', { name: 'Avançar' }))
+    await screen.findByText('Limite disponível antes')
+    await userEvent.click(screen.getByRole('button', { name: 'Avançar' }))
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Confirmar e criar compra real no cartão' }),
+    )
+
+    const dialog = within(screen.getByRole('dialog'))
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Fechar' })).toBeDisabled())
+    expect(dialog.getByRole('button', { name: 'Voltar' })).toBeDisabled()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
   it('keeps the wizard open with the backend reason when conversion fails', async () => {
     await openWizardAtPreview([
       {
@@ -607,6 +631,163 @@ describe('LegacyBatchConversion', () => {
     expect(
       screen.getByRole('button', { name: 'Tentar novamente 1 falha' }),
     ).toBeInTheDocument()
+  })
+
+  it('holds the dialog while the batch has no answer, and asks nothing', async () => {
+    mockApi([
+      {
+        method: 'POST',
+        match: (url) => url.endsWith('/legacy-conversions/preview'),
+        respond: () => jsonResponse(PREVIEW),
+      },
+      {
+        method: 'POST',
+        match: (url) => url.endsWith('/legacy-conversions/batch'),
+        respond: () => new Promise<Response>(() => {}) as unknown as Response,
+      },
+    ])
+    const onClose = vi.fn()
+    renderWithProviders(
+      <LegacyBatchConversion sources={[ELIGIBLE_ITEM]} onClose={onClose} onFinished={vi.fn()} />,
+    )
+    await screen.findByRole('option', { name: /Cartão Roxo/ })
+    await userEvent.selectOptions(screen.getByLabelText('Cartão'), '20')
+    await userEvent.click(screen.getByRole('button', { name: 'Calcular faturas' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Converter 1 transação' }))
+    await screen.findByRole('button', { name: 'Convertendo…' })
+
+    for (const name of ['Fechar', 'Cancelar']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+    }
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})
+
+/* ---------- focus after a dialog that converted ---------- */
+
+describe('the focus after a conversion dialog closes', () => {
+  const converted = (item: ConversionInventoryItem): ConversionInventoryItem => ({
+    ...item,
+    state: 'CONVERTED',
+    conversionId: 7,
+  })
+  const listing = (content: ConversionInventoryItem[]) => ({
+    ...INVENTORY,
+    page: { ...INVENTORY.page, content },
+  })
+
+  /** A list that turns into `after` once a conversion is sent. */
+  function converting(after: ConversionInventoryItem[]) {
+    let listed = INVENTORY.page.content
+    const sent = (body: unknown) => () => {
+      listed = after
+      return jsonResponse(body, 201)
+    }
+    mockApi([
+      {
+        method: 'GET',
+        match: (url) => url.includes('/legacy-conversions?') || url.endsWith('/legacy-conversions'),
+        respond: () => jsonResponse(listing(listed)),
+      },
+      {
+        method: 'POST',
+        match: (url) => url.endsWith('/legacy-conversions/preview'),
+        respond: () => jsonResponse(PREVIEW),
+      },
+      { method: 'POST', match: (url) => url.endsWith('/legacy-conversions'), respond: sent(CONVERSION) },
+      {
+        method: 'POST',
+        match: (url) => url.endsWith('/legacy-conversions/batch'),
+        respond: sent({
+          total: 1,
+          succeeded: 1,
+          alreadyConverted: 0,
+          failed: 0,
+          skipped: 0,
+          results: [
+            { transactionId: 101, status: 'SUCCESS', conversionId: 7, generatedCardPurchaseId: 55, errorCode: null, message: 'Conversão concluída.' },
+          ],
+        }),
+      },
+      {
+        method: 'GET',
+        match: (url) => url.endsWith('/legacy-conversions/7'),
+        respond: () => jsonResponse(CONVERSION),
+      },
+    ])
+    renderWithProviders(<LegacyConversionsPage />)
+  }
+
+  const close = async (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Fechar' })[0])
+
+  async function convertOne(user: ReturnType<typeof userEvent.setup>) {
+    await screen.findByText('Compra antiga no crédito')
+    await user.click(screen.getByRole('button', { name: 'Converter' }))
+    await user.click(await screen.findByRole('button', { name: 'Avançar' }))
+    await user.selectOptions(await screen.findByLabelText('Cartão que receberá a compra'), '20')
+    await user.click(screen.getByRole('button', { name: 'Avançar' }))
+    await screen.findByText('1/3')
+    await user.click(screen.getByRole('button', { name: 'Avançar' }))
+    await screen.findByText('Limite disponível antes')
+    await user.click(screen.getByRole('button', { name: 'Avançar' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Confirmar e criar compra real no cartão' }),
+    )
+    await screen.findByText('Notebook antigo (20/11/2025)')
+  }
+
+  async function convertBatch(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByLabelText('Selecionar Compra antiga no crédito'))
+    await user.click(screen.getByRole('button', { name: /Converter selecionadas/ }))
+    await screen.findByRole('option', { name: /Cartão Roxo/ })
+    await user.selectOptions(screen.getByLabelText('Cartão'), '20')
+    await user.click(screen.getByRole('button', { name: 'Calcular faturas' }))
+    await user.click(await screen.findByRole('button', { name: 'Converter 1 transação' }))
+    await screen.findByText(/Resultado do lote/)
+  }
+
+  it.each([
+    ['a single conversion', convertOne],
+    ['a batch', convertBatch],
+  ])('goes to the list after %s, the opener being gone or disabled', async (_, convert) => {
+    const user = userEvent.setup()
+    converting([converted(ELIGIBLE_ITEM), CONVERTED_ITEM])
+    await convert(user)
+    await close(user)
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Compras antigas no crédito' })).toHaveFocus(),
+    )
+  })
+
+  it.each([
+    ['a single conversion', convertOne],
+    ['a batch', convertBatch],
+  ])('goes to "Filtrar" after %s that leaves no list', async (_, convert) => {
+    const user = userEvent.setup()
+    converting([])
+    await convert(user)
+    await close(user)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Filtrar' })).toHaveFocus())
+  })
+
+  it('returns to the opener when nothing was converted', async () => {
+    const user = userEvent.setup()
+    converting([])
+    await screen.findByText('Compra antiga no crédito')
+    for (const name of [/^Converter$/, /^Ver conversão$/]) {
+      const opener = screen.getByRole('button', { name })
+      await user.click(opener)
+      await close(user)
+      await waitFor(() => expect(opener).toHaveFocus())
+    }
+    await user.click(screen.getByLabelText('Selecionar Compra antiga no crédito'))
+    const batch = screen.getByRole('button', { name: /Converter selecionadas/ })
+    await user.click(batch)
+    await close(user)
+    await waitFor(() => expect(batch).toHaveFocus())
   })
 })
 

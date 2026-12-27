@@ -352,6 +352,93 @@ describe('month summary past the current year', () => {
   })
 })
 
+describe('the comparison with the month before, past the current year', () => {
+  /** Every month the server is asked for says the same: -80% of expenses, 25% saved. */
+  function comparing() {
+    // Months of the next year have entries too, so the sentence has a result to tell.
+    const held = wholeYear()
+    for (const month of [13, 18]) held.set(addMonths(now, stepsTo(month)), { result: 30 })
+    const api = server(held)
+    const fetchMock = vi.mocked(fetch)
+    const answer = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      const response = await answer(input, init)
+      if (!String(input).includes('/dashboard?')) return response
+      return new Response(
+        JSON.stringify({ ...(await response.json()), expenseVariationPercent: -80, savingsRate: 25 }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+    return api
+  }
+
+  const compare = () => (document.querySelector('.month-compare')?.textContent ?? '').replace(/\s/g, ' ')
+
+  it('compares December of the current year with November', async () => {
+    comparing()
+    open()
+    await forward(stepsTo(12))
+    await waitFor(() => expect(compare()).toContain('despesas -80% sobre novembro'))
+    expect(screen.getByText('-80% nas despesas em relação ao mês anterior')).toBeInTheDocument()
+  })
+
+  it.each([13, 18])('says only what was saved in a month of a later year (month %i)', async (month) => {
+    comparing()
+    open()
+    await forward(stepsTo(month))
+    await screen.findAllByText(/Ainda sem comparação/)
+    await waitFor(() => expect(compare()).toContain('guardou 25%'))
+    expect(compare()).not.toContain('sobre')
+    expect(screen.queryByText(/mês anterior/, { selector: 'p' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Comparação indisponível|Sem base de comparação/)).not.toBeInTheDocument()
+    expect(screen.getByText('Taxa de poupança: 25%')).toBeInTheDocument()
+  })
+})
+
+describe('a person who only has card purchases', () => {
+  const purchase = {
+    id: 1, cardId: 1, cardName: 'Cartão Roxo', description: 'Fone', purchaseDate: `${now}-01`,
+    totalAmount: 320, currency: 'BRL', installmentCount: 1,
+  }
+
+  /** Everything else is empty: no account, no transaction, nothing in the month. */
+  function cardOnly(purchases: unknown[]) {
+    server(new Map())
+    const fetchMock = vi.mocked(fetch)
+    const answer = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      const response = await answer(input, init)
+      if (!String(input).includes('/dashboard?')) return response
+      return new Response(
+        JSON.stringify({
+          ...(await response.json()),
+          accountBalances: emptyTotals('BRL'),
+          cards: { recentPurchases: purchases },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+  }
+
+  const firstUse = 'Registre sua primeira transação para ver o resumo do mês'
+
+  it('sees the sentence, the six months and "Observações"', async () => {
+    cardOnly([purchase])
+    open()
+    expect(await leftOver()).toHaveLength(6)
+    expect(sentence()).toContain('nenhum lançamento neste mês')
+    expect(screen.getByRole('button', { name: /^Observações/ })).toBeInTheDocument()
+    expect(screen.queryByText(firstUse)).not.toBeInTheDocument()
+  })
+
+  it('with no purchase either, keeps the first-use screen', async () => {
+    cardOnly([])
+    open()
+    expect(await screen.findByText(firstUse)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Observações/ })).not.toBeInTheDocument()
+  })
+})
+
 /* ---------- focus while the next month loads ---------- */
 
 describe('month summary while the chosen month loads', () => {

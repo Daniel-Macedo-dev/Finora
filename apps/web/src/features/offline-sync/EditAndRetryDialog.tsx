@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import Dialog, { DialogBusy, DialogCancelButton } from '../../components/Dialog'
+import Dialog, { DialogCancelButton } from '../../components/Dialog'
 import FormField from '../../components/FormField'
 import {
   currencyFractionDigits,
@@ -341,7 +341,6 @@ function EditForm({ entry: queued, onClose, onBusyChange }: EditFormProps) {
         {/* Same footer as FormActions, but Cancelar is only off while a save is in
             flight: a wait for the currency has no deadline, so it must not trap. */}
         <div className="form-footer">
-          <DialogBusy busy={busy} />
           <DialogCancelButton onCancel={onClose} disabled={busy} />
           <button
             type="submit"
@@ -402,6 +401,7 @@ export default function EditAndRetryDialog({ entry, onClose }: EditAndRetryDialo
       open={entry !== null}
       title={TITLE}
       onClose={saving ? () => undefined : onClose}
+      askBeforeClose={!saving}
       wide
     >
       {/* Keyed by the entry so the form always starts from the queued values. */}

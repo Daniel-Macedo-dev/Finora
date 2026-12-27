@@ -124,11 +124,17 @@ public interface TransactionRepository
 
     List<Transaction> findTop10ByUserIdOrderByOccurredOnDescIdDesc(Long userId);
 
-    /** Future-dated real transactions inside the forecast window (active cash only). */
+    /**
+     * Future-dated real transactions inside the forecast window (active cash
+     * only). Those of an archived account are left out, like its balance; those
+     * with no account stay, which is why the join must be a left one.
+     */
     @EntityGraph(attributePaths = {"category", "account"})
     @Query("""
             select t from Transaction t
+            left join t.account a
             where t.userId = :userId
+              and (a is null or a.archived = false)
               and t.financiallyActive = true
               and t.occurredOn > :after
               and t.occurredOn <= :through

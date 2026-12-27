@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -12,6 +13,7 @@ import {
   type SyntheticEvent,
 } from 'react'
 import { X } from 'lucide-react'
+import { DialogBusyContext, useSaveHold, useStayWhileHeld, wasLastSaveRefused } from './dialogBusy'
 import './Dialog.css'
 
 interface DialogProps {
@@ -22,17 +24,17 @@ interface DialogProps {
   children: ReactNode
   /** Wider layout for forms with two columns. */
   wide?: boolean
+  /** A save sent from a footer of its own is unanswered; FormActions says so itself. */
+  busy?: boolean
   /** Something would be lost that no field on screen can show. */
   dirty?: boolean
-  /** false for a dialog that holds nothing worth keeping. */
+  /** false while nothing is worth keeping; a refused save overrides it. */
   askBeforeClose?: boolean
 }
 
 interface DialogGuard {
   /** Runs `proceed` at once, or after asking when what was typed would be lost. */
   requestClose: (proceed: () => void) => void
-  /** Held while a save is unanswered; the result releases it. */
-  holdBusy: () => () => void
 }
 
 const DialogContext = createContext<DialogGuard | null>(null)
@@ -120,9 +122,10 @@ function useTypedContent(ref: RefObject<HTMLDialogElement | null>, open: boolean
  * Modal dialog built on the native <dialog> element: focus trapping and inert
  * background come from the platform.
  *
- * Closing it by Escape, "Fechar" or "Cancelar" asks first when the person
- * changed one of its fields. Code that closes it, after a save for one, is
- * never asked, and neither is anyone while a save is unanswered.
+ * While a save inside it is unanswered it cannot be left (see useSaveHold).
+ * Otherwise, closing it by Escape, "Fechar" or "Cancelar" asks first when the
+ * person changed one of its fields. Code that closes it, after a save for one,
+ * is never asked.
  */
 export default function Dialog({
   open,
@@ -130,16 +133,43 @@ export default function Dialog({
   onClose,
   children,
   wide,
+  busy = false,
   dirty = false,
   askBeforeClose = true,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const opener = useRef<HTMLElement | null>(null)
-  const busy = useRef(0)
   const [question, setQuestion] = useState<{ proceed: () => void } | null>(null)
   const hasTypedContent = useTypedContent(ref, open)
 
-  const needsAsking = () => askBeforeClose && busy.current === 0 && (dirty || hasTypedContent())
+  // The saves the footers inside have on their way, and those that still hold.
+  const [footers, setFooters] = useState({ saving: 0, holding: 0 })
+  const tellFooterSave = useCallback((holds: boolean) => {
+    const count = (by: number) =>
+      setFooters(({ saving, holding }) => ({ saving: saving + by, holding: holding + (holds ? by : 0) }))
+    count(1)
+    return () => count(-1)
+  }, [])
+  const unanswered = busy || footers.holding > 0
+  const { held } = useSaveHold(open && unanswered)
+  useStayWhileHeld(held, ref)
+
+  // Whether that save was refused, read as its answer arrives. A new one
+  // starts clean; a footer that only registers again, answered, changes nothing.
+  const refused = useRef(false)
+  useLayoutEffect(() => {
+    if (!unanswered) return
+    refused.current = false
+    return () => {
+      refused.current = wasLastSaveRefused()
+    }
+  }, [unanswered])
+
+  // While a save is on its way, held by it or not, "not saved" could be false.
+  // Once refused it is true, however long the save stays pending.
+  const saving = busy || footers.saving > 0
+  const needsAsking = () =>
+    (refused.current || (askBeforeClose && !saving)) && (dirty || hasTypedContent())
   // For the listeners and the footer, which outlive the render that made them.
   const latest = useRef({ needsAsking, asking: false, close: () => onClose() })
   useLayoutEffect(() => {
@@ -152,15 +182,23 @@ export default function Dialog({
         if (latest.current.needsAsking()) setQuestion({ proceed })
         else proceed()
       },
-      holdBusy() {
-        busy.current += 1
-        return () => {
-          busy.current -= 1
-        }
-      },
     }),
     [],
   )
+
+  // Chromium lets a page refuse only the first `cancel`, so Esc is stopped at
+  // the key. On the document: a button that turns disabled drops the focus to
+  // <body>. An open menu, or a dialog above this one, keeps its own Esc.
+  useEffect(() => {
+    if (!held) return
+    const refuseEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      const owner = (event.target as Element).closest?.('dialog, [role="menu"], [role="listbox"]')
+      if (!owner || owner === ref.current) event.preventDefault()
+    }
+    document.addEventListener('keydown', refuseEscape, true)
+    return () => document.removeEventListener('keydown', refuseEscape, true)
+  }, [held])
 
   useEffect(() => {
     const dialog = ref.current
@@ -231,11 +269,16 @@ export default function Dialog({
         aria-label={title}
         // Both bubble from inside: a nested dialog, a dismissed file picker.
         onClose={(event) => {
-          if (event.target === event.currentTarget) onClose(event)
+          if (event.target !== event.currentTarget) return
+          // A native close nothing could refuse: React still shows it, so show it.
+          if (held) event.currentTarget.showModal()
+          else onClose(event)
         }}
         onCancel={(event) => {
           if (event.target !== event.currentTarget) return
-          if (needsAsking()) {
+          if (held) {
+            event.preventDefault()
+          } else if (needsAsking()) {
             event.preventDefault()
             setQuestion({ proceed: () => onClose() })
           } else {
@@ -243,8 +286,10 @@ export default function Dialog({
           }
         }}
       >
-        <DialogHeader title={title} onClose={() => guard.requestClose(() => onClose())} />
-        <div className="dialog-body">{children}</div>
+        <DialogHeader title={title} disabled={held} onClose={() => guard.requestClose(() => onClose())} />
+        <div className="dialog-body">
+          <DialogBusyContext.Provider value={tellFooterSave}>{children}</DialogBusyContext.Provider>
+        </div>
       </dialog>
       {question && (
         <DiscardQuestion
@@ -259,11 +304,25 @@ export default function Dialog({
   )
 }
 
-function DialogHeader({ title, onClose }: { title: string; onClose: () => void }) {
+interface DialogHeaderProps {
+  title: string
+  onClose: () => void
+  disabled?: boolean
+}
+
+function DialogHeader({ title, onClose, disabled }: DialogHeaderProps) {
   return (
     <div className="dialog-header">
       <h2 className="dialog-title">{title}</h2>
-      <button type="button" className="dialog-close" onClick={onClose} aria-label="Fechar">
+      <button
+        type="button"
+        className="dialog-close"
+        onClick={onClose}
+        disabled={disabled}
+        // As a disabled .btn looks.
+        style={disabled ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+        aria-label="Fechar"
+      >
         <X size={18} aria-hidden="true" />
       </button>
     </div>
@@ -314,18 +373,6 @@ function DiscardQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard:
       </div>
     </dialog>
   )
-}
-
-/**
- * Tells the dialog a save is unanswered: it then closes without asking, since
- * "not saved" could be false. Released when this leaves the screen.
- */
-export function DialogBusy({ busy }: { busy: boolean }) {
-  const dialog = useContext(DialogContext)
-  useLayoutEffect(() => {
-    if (busy) return dialog?.holdBusy()
-  }, [busy, dialog])
-  return null
 }
 
 interface DialogCancelButtonProps {
