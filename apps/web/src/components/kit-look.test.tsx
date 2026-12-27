@@ -2,7 +2,7 @@
 // the form field. Values are the ones of the parts in components/ui. jsdom lays
 // nothing out, so the sheet and the classes are read.
 import { describe, expect, it } from 'vitest'
-import { cssRules } from './cascadeForTests'
+import { cssRules, declaredValue } from './cascadeForTests'
 
 const rules = cssRules('index.css')
 const hover = cssRules('index.css', ['(hover: hover)'])
@@ -115,5 +115,21 @@ describe('the table of every page', () => {
     expect(cell.matches(reaches)).toBe(true)
     table.setAttribute('data-slot', 'table')
     expect(cell.matches(reaches)).toBe(false)
+  })
+})
+
+describe('the small headings of every page', () => {
+  it.each(['h3', 'h4'])('sets %s at 16px, medium, on a 24px line', (tag) => {
+    const heading = document.createElement(tag)
+    expect(declaredValue(heading, 'font-size', rules)).toBe('var(--fs-body-lg)')
+    expect(declaredValue(heading, 'font-weight', rules)).toBe('500')
+    expect(declaredValue(heading, 'line-height', rules)).toBe('var(--lh-body-lg)')
+  })
+
+  it('leaves h1 and h2 as they were', () => {
+    expect(declaredValue(document.createElement('h1'), 'line-height', rules)).toBe('var(--lh-headline)')
+    expect(declaredValue(document.createElement('h2'), 'font-size', rules)).toBe('var(--fs-title)')
+    expect(declaredValue(document.createElement('h2'), 'font-weight', rules)).toBe('var(--fw-strong)')
+    expect(declaredValue(document.createElement('h2'), 'line-height', rules)).toBe('var(--lh-title)')
   })
 })

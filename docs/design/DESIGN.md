@@ -334,7 +334,7 @@ Uma família: **DM Sans** variável (eixos de peso 100 a 1000 e de tamanho ópti
 | `headline` | 1,375 rem (1,5 rem a partir de 900 px) | título da página (`h1`) |
 | `title` | 1 rem | título de seção (`h2`) |
 | `figure` | 1,125 rem | valores de resumo |
-| `body-lg` | 1 rem | frase de apoio, campos (16 px evita o zoom do celular ao focar) |
+| `body-lg` | 1 rem | frase de apoio, campos (16 px evita o zoom do celular ao focar) e, com peso 500 e linha 1,5, os subtítulos (`h3`, `h4`) sem tamanho próprio |
 | `body-md` | 0,875 rem | corpo, listas, tabelas, formulários |
 | `label` | 0,8125 rem | rótulos e metadados |
 | `caption` | 0,78125 rem | legendas, eixos e notas |
