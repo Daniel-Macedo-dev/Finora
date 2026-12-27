@@ -143,12 +143,15 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
   // archived, and posting would only fail.
   const archivedAccount = event.unassigned && commitment?.targetKind === 'ACCOUNT_TRANSACTION'
   const canPost = !plannedOnly && !archivedAccount
+  // With no account in the forecast, only the definition says whether posting
+  // can happen at all: until the list brings it, nothing is posted.
+  const unknownTarget = event.unassigned && !commitment
   // The API no longer lists it and nothing here answered it: there is nothing
   // left to post, skip or move. Only a current forecast can say so.
   // Not while this row's own answer is on its way: that is what dropped it.
   const gone = !busy && !stillWaiting && current && (!outcome || outcome === 'later')
-  // The posting button waits for the forecast.
-  const held = !current && !invoice && !outcome && !match && canPost
+  // The posting button waits for the forecast, and for that definition.
+  const held = (!current || unknownTarget) && !invoice && !outcome && !match && canPost
   const parked = useRef(false)
 
   // After a person's action the row changes; focus goes to what took its place.
@@ -523,7 +526,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
                   type="button"
                   className="btn btn-primary"
                   data-offline-allowed="true"
-                  disabled={disabled || !current || unchecked || (purchase && !bought)}
+                  disabled={disabled || !current || unchecked || unknownTarget || (purchase && !bought)}
                   aria-describedby={describedBy('yes')}
                   onClick={() => void act('materialize', 'recorded')}
                 >
@@ -534,7 +537,9 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
                     ? (checkFailed ? 'só depois de conferir' : 'conferindo o que já está lançado…')
                     : purchase
                       ? (bought ? `registra ${bought.parts} no cartão ${bought.card}` : 'carregando a compra…')
-                      : `registra ${where ? `em ${where}` : income ? 'a receita' : 'a despesa'}`}
+                      : unknownTarget
+                        ? 'só depois de carregar os recorrentes'
+                        : `registra ${where ? `em ${where}` : income ? 'a receita' : 'a despesa'}`}
                 </p>
               </>
             )}
