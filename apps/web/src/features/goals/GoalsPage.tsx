@@ -1,15 +1,17 @@
 import { useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
+import DateField from '../../components/DateField'
 import Dialog from '../../components/Dialog'
 import FormActions from '../../components/FormActions'
 import FormField from '../../components/FormField'
+import MoneyField from '../../components/MoneyField'
 import { EmptyState, ErrorState, errorMessage } from '../../components/states'
 import useRecordConfirmation from '../../components/useRecordConfirmation'
+import { dateTextToIso, isoToDateText } from '../../lib/dateText'
 import { formatPercent } from '../../lib/format'
 import { todayIso } from '../../lib/month'
 import {
-  currencyFractionDigits,
   currencyOptions,
   isCurrencyCode,
   moneyInputText,
@@ -26,7 +28,7 @@ import { queuedCurrency } from '../offline-sync/queuedCurrency'
 import { useContributeToGoal, useCreateGoal, useDeleteGoal, useGoals, useUpdateGoal } from './api'
 import GoalPanel, { type GoalRow } from './GoalPanel'
 import GoalsLoading from './GoalsLoading'
-import { brToIso, compareTargetDates, isoToBr, maskDate } from './goal-dates'
+import { compareTargetDates } from './goal-dates'
 import type { Goal, GoalRequest } from './types'
 import './goals.css'
 
@@ -34,7 +36,8 @@ interface FormState {
   name: string
   target: string
   current: string
-  targetDate: string
+  /** The date field's ISO value and what is written in it. */
+  targetDate: { iso: string; text: string }
   archived: boolean
 }
 
@@ -42,7 +45,7 @@ const EMPTY_FORM: FormState = {
   name: '',
   target: '',
   current: '',
-  targetDate: '',
+  targetDate: { iso: '', text: '' },
   archived: false,
 }
 
@@ -91,9 +94,7 @@ export default function GoalsPage() {
   const formCurrency: CurrencyCode = editing
     ? editing.currency
     : (resolvedCurrency ?? fallbackCurrency)
-  const formNoCents = currencyFractionDigits(formCurrency) === 0
   const contributionCurrency: CurrencyCode = contributing?.currency ?? fallbackCurrency
-  const contributionNoCents = currencyFractionDigits(contributionCurrency) === 0
 
   function openCreate() {
     setEditing(null)
@@ -111,7 +112,7 @@ export default function GoalsPage() {
       name: goal.name,
       target: moneyInputText(goal.targetAmount, goal.currency),
       current: moneyInputText(goal.currentAmount, goal.currency),
-      targetDate: isoToBr(goal.targetDate),
+      targetDate: { iso: goal.targetDate ?? '', text: isoToDateText(goal.targetDate ?? '') },
       archived: goal.status === 'ARCHIVED',
     })
     setFormError(null)
@@ -154,8 +155,9 @@ export default function GoalsPage() {
       return
     }
     // The field is typed as dd/mm/aaaa; the API gets yyyy-MM-dd.
-    const targetDate = form.targetDate.trim() ? brToIso(form.targetDate) : null
-    if (form.targetDate.trim() && targetDate === null) {
+    const dateText = form.targetDate.text
+    const targetDate = dateText.trim() ? dateTextToIso(dateText) : null
+    if (dateText.trim() && targetDate === null) {
       setFormError('Informe a data alvo como dia/mês/ano, por exemplo 15/06/2028.')
       return
     }
@@ -405,42 +407,26 @@ export default function GoalsPage() {
               </FormField>
             )}
             <FormField label={`Valor alvo (${formCurrency})`}>
-              <input
-                className="input"
-                inputMode={formNoCents ? 'numeric' : 'decimal'}
-                placeholder={formNoCents ? '0' : '0,00'}
+              <MoneyField
+                currency={formCurrency}
                 value={form.target}
-                onChange={(event) => setForm((state) => ({ ...state, target: event.target.value }))}
+                onChange={(target) => setForm((state) => ({ ...state, target }))}
               />
             </FormField>
             <FormField
               label={`Valor atual (${formCurrency})`}
               hint="Quanto já foi reservado até agora."
             >
-              <input
-                className="input"
-                inputMode={formNoCents ? 'numeric' : 'decimal'}
-                placeholder={formNoCents ? '0' : '0,00'}
+              <MoneyField
+                currency={formCurrency}
                 value={form.current}
-                onChange={(event) =>
-                  setForm((state) => ({ ...state, current: event.target.value }))
-                }
+                onChange={(current) => setForm((state) => ({ ...state, current }))}
               />
             </FormField>
-            {/* Typed as dd/mm/aaaa: the native date input follows the browser's own
-                language, which is not always the one this page is written in. */}
             <FormField label="Data alvo (opcional)" hint="Dia, mês e ano: dd/mm/aaaa.">
-              <input
-                className="input"
-                type="text"
-                inputMode="numeric"
-                autoComplete="off"
-                placeholder="dd/mm/aaaa"
-                maxLength={10}
-                value={form.targetDate}
-                onChange={(event) =>
-                  setForm((state) => ({ ...state, targetDate: maskDate(event.target.value) }))
-                }
+              <DateField
+                value={form.targetDate.iso}
+                onChange={(iso, text) => setForm((state) => ({ ...state, targetDate: { iso, text } }))}
               />
             </FormField>
             {editing && (
@@ -480,12 +466,10 @@ export default function GoalsPage() {
               label={`Valor do aporte (${contributionCurrency})`}
               hint="Use um valor negativo para registrar uma retirada."
             >
-              <input
-                className="input"
-                inputMode={contributionNoCents ? 'numeric' : 'decimal'}
-                placeholder={contributionNoCents ? '0' : '0,00'}
+              <MoneyField
+                currency={contributionCurrency}
                 value={contribution}
-                onChange={(event) => setContribution(event.target.value)}
+                onChange={setContribution}
               />
             </FormField>
             {(contributionError || contributeMutation.error) && (

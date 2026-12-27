@@ -1,4 +1,5 @@
-import type { CSSProperties } from 'react'
+import { cn } from 'cn'
+import { Toggle } from './ui/toggle'
 import './Segmented.css'
 
 export interface SegmentedOption<T extends string> {
@@ -17,43 +18,49 @@ interface SegmentedProps<T extends string> {
   className?: string
 }
 
+const TONES = {
+  positive: 'bg-success',
+  negative: 'bg-destructive',
+  neutral: 'bg-muted-foreground',
+}
+
 /**
- * A segmented control: equal choices on a quiet track, the chosen one raised.
- * Under the track, a calibrated rule runs across and a solid-core brass datum
- * sits under the chosen option and slides to the next one. It is a group of
- * buttons, each with `aria-pressed`, so every choice is a 44px target reached
- * with Tab and chosen with Enter or Space.
+ * A segmented control: a group of the kit's toggle buttons, one of them always
+ * pressed. Each is its own Tab stop, chosen with Enter or Space. Its class names
+ * are its own: a page sheet has `.segmented` rules for another control.
  */
 export default function Segmented<T extends string>({
   label,
   options,
   value,
   onChange,
-  className = '',
+  className,
 }: SegmentedProps<T>) {
-  const index = Math.max(
-    0,
-    options.findIndex((option) => option.value === value),
-  )
-  const style = { '--segmented-count': options.length, '--segmented-index': index } as CSSProperties
   return (
-    <div role="group" aria-label={label} className={`segmented ${className}`.trim()} data-datum="" style={style}>
+    <div
+      role="group"
+      aria-label={label}
+      data-kit=""
+      className={cn('kit-segmented flex flex-wrap items-center gap-2', className)}
+    >
       {options.map((option) => (
-        <button
+        <Toggle
           key={option.value}
-          type="button"
-          className="segmented-option"
-          aria-pressed={option.value === value}
-          onClick={() => onChange(option.value)}
+          variant="outline"
+          className="kit-segmented-option flex-1 gap-1.5"
+          pressed={option.value === value}
+          // A press chooses its option, the chosen one too: none is ever unset.
+          onPressedChange={() => onChange(option.value)}
         >
-          {option.tone && <span className="segmented-dot" data-tone={option.tone} aria-hidden="true" />}
+          {option.tone && (
+            <span
+              className={cn('kit-segmented-dot size-1.5 flex-none rounded-full', TONES[option.tone])}
+              aria-hidden="true"
+            />
+          )}
           {option.label}
-        </button>
+        </Toggle>
       ))}
-      <span className="segmented-rule" aria-hidden="true" />
-      <span className="segmented-datum" aria-hidden="true">
-        <span className="segmented-datum-core" />
-      </span>
     </div>
   )
 }

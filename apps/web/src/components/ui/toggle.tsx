@@ -9,7 +9,9 @@ const toggleVariants = cva(
     variants: {
       variant: {
         default: "bg-transparent",
-        outline: "border-input bg-background",
+        // Pressed, a 2px edge in the text colour (the border and a ring inside
+        // it): the fill alone is too faint to tell it from the others.
+        outline: "border-input bg-background aria-pressed:border-foreground aria-pressed:inset-ring aria-pressed:inset-ring-foreground",
       },
       size: {
         default: "h-8 min-w-8 px-2.5",
