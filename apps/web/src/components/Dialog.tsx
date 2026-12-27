@@ -360,7 +360,7 @@ function DiscardQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard:
       <DialogHeader title={QUESTION} onClose={onKeep} />
       <div className="dialog-body">
         <p id={textId} className="dialog-question-text">
-          Esses dados ainda não foram salvos.
+          Se você descartar, o que está nestes campos se perde.
         </p>
         <div className="form-footer">
           <button ref={keep} type="button" className="btn btn-secondary" onClick={onKeep} data-offline-allowed="true">

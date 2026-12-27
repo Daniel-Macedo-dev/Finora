@@ -206,7 +206,7 @@ describe('closing a filled dialog', () => {
     await ways[way]()
 
     asked()
-    expect(question()).toHaveAccessibleDescription('Esses dados ainda não foram salvos.')
+    expect(question()).toHaveAccessibleDescription('Se você descartar, o que está nestes campos se perde.')
     expect(field('Nome')).toHaveValue('Café')
     expect(keep()).toHaveFocus()
     expect(inQuestion().getByRole('button', { name: 'Descartar' })).toHaveClass('btn-danger')
