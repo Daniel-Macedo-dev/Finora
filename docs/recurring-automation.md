@@ -229,7 +229,7 @@ nesse painel, numa região chamada "Ocorrências de <descrição>".
 ## Listas de próximos
 
 `GET /api/commitments/upcoming` e `upcomingCommitments` do dashboard seguem a
-ocorrência, não só o calendário da definição:
+ocorrência, não só o calendário da definição.
 
 A janela vai de hoje (ou de `from`) até o fim do último mês pedido, contando o
 atual: "Próximos 2 meses" termina no fim do mês que vem. Uma conta atrasada não
