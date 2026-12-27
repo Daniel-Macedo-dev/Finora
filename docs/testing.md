@@ -717,8 +717,9 @@ npm --prefix apps/web run shots -- --workers 3
 
 Há um teste por página, estado, tamanho (1000x700, 1280x800, 1920x1080) e tema
 (claro e escuro), e o título diz os quatro: `transactions menu 1000x700 dark`.
-A página carregada se chama `loaded` e é fotografada inteira; os estados com
-cliques (menu, diálogo, erro, vazio, foco pelo teclado) fotografam a janela.
+A página carregada se chama `loaded`. Um estado sem cliques (o carregado, o de
+erro e o vazio) é fotografado com a página inteira; um estado com cliques (menu,
+diálogo, validação, recusa, foco pelo teclado) fotografa a janela.
 Cada página do `App.tsx` tem o estado carregado, inclusive `/` (`root`) e uma
 rota desconhecida (`unknown-route`).
 
@@ -751,9 +752,13 @@ screens.spec.ts › accounts loaded 1280x800 light
 - `before-<hash>/`: as capturas do outro build (abaixo);
 - `report/report.md`: o resumo **desta execução**, também dito no console. Por
   captura: rolagem lateral da página e do diálogo aberto, texto cortado,
-  elementos fora da janela, se o elemento com foco tem anel visível (`outline`
-  ou `box-shadow`, nele ou, em um campo, na moldura que o envolve) e a diferença
-  para o antes. São medições para olhar: nenhuma falha o teste.
+  elementos fora da janela, se o elemento com foco tem anel visível e a
+  diferença para o antes. São medições para olhar: nenhuma falha o teste. Quando
+  nenhum teste roda (como em `--list`), o relatório anterior fica como está.
+
+"Anel visível" é algo que o foco acrescenta: `outline`, `box-shadow`, borda ou
+fundo do elemento (ou, em um campo, da moldura que o envolve) que não aparecem
+no mesmo elemento sem foco. Uma sombra permanente não conta.
 
 **Antes e depois.** `SHOTS_BEFORE` aponta a pasta de outro build (a que tem o
 `index.html`), por caminho absoluto ou relativo à pasta de onde o comando é
@@ -767,10 +772,12 @@ Remove-Item Env:SHOTS_BEFORE
 
 A captura "antes" é tirada uma vez para `before-<hash>` (o hash é o do
 `index.html` daquele build) e reaproveitada enquanto o arquivo existir. O
-relatório diz quantos pixels mudaram e onde; diferença não falha o teste. Um
-estado que o build antigo não alcança aparece como não comparado. Depois de
-mudar um estado ou os dados inventados, apague a pasta `before-*`: ela foi
-tirada com os anteriores.
+relatório diz quantos pixels mudaram e onde; diferença não falha o teste. Com
+tamanhos diferentes, ele informa os dois, compara a área comum e conta como
+diferentes as linhas e colunas que só uma das imagens tem, sem realinhar o
+conteúdo que se deslocou. Um estado que o build antigo não alcança aparece como
+não comparado. Depois de mudar um estado, os dados inventados ou a forma de
+fotografar, apague a pasta `before-*`: ela foi tirada com os anteriores.
 
 **Para acrescentar um estado**, escreva uma entrada em
 `apps/web/e2e/screen-states.ts`: página, nome do estado, caminho, `signedIn`
