@@ -94,19 +94,13 @@ describe('contrato da folha de estilo de transações', () => {
     }
   })
 
-  it('o menu da linha cabe "Ver conversão" (cerca de 139 px) em toda largura', () => {
-    const menuCss = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), '../../components/ActionMenu.css'),
-      'utf8',
-    )
-    const list = parse(menuCss).filter((rule) => /\.action-menu$/.test(rule.selector))
-    expect(list.length).toBeGreaterThan(0)
-    const widths = list.flatMap((rule) =>
-      // `min(12.5rem, …)`: the floor is the rem value; the other term only caps it to the screen.
-      [...rule.body.matchAll(/min-width\s*:\s*(?:min\(\s*)?([\d.]+)rem/g)].map((match) => parseFloat(match[1]) * 16),
-    )
-    expect(widths.length).toBeGreaterThan(0)
-    for (const width of widths) expect(width).toBeGreaterThanOrEqual(144)
+  it('o menu da linha tem ao menos 128 px e cresce com o rótulo mais longo', () => {
+    const read = (path: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), path), 'utf8')
+    // The kit's surface keeps the floor; the row menu trades the anchor's width
+    // (the 24px button) for the width of what it holds, up to the room there is.
+    expect(read('../../components/ui/dropdown-menu.tsx')).toMatch(/"cn-menu-target [^"]*\bmin-w-32\b/)
+    const popup = /<DropdownMenuContent[\s\S]*?className="([^"]*)"/.exec(read('RowMenu.tsx'))?.[1].split(' ')
+    expect(popup).toEqual(expect.arrayContaining(['w-max', 'max-w-(--available-width)']))
   })
 
   it('as colunas da linha reservam o valor e o botão do menu em toda largura', () => {
@@ -160,12 +154,28 @@ describe('contrato da folha de estilo de transações', () => {
   })
 })
 
-describe('contrato da janela do aplicativo (a partir de 768 px)', () => {
+describe('contrato da janela do aplicativo (a partir de 48rem, o md: do kit)', () => {
   const windowRule = (selector: string) =>
     rules
-      .filter((rule) => rule.media === '@media (min-width: 768px)' && rule.selector === selector)
+      .filter((rule) => rule.media === '@media (min-width: 48rem)' && rule.selector === selector)
       .map((rule) => rule.body)
       .join('\n')
+
+  // The kit's `md:` is 48rem, which follows the person's text size; a 768px
+  // query would leave the sheet and the utilities apart between the two.
+  it.each([
+    'transactions.css',
+    'TransactionsPage.tsx',
+    'RowMenu.tsx',
+    'EmptyLedger.tsx',
+    'PaymentText.tsx',
+    '../../components/MonthPicker.css',
+    '../../components/MonthPicker.tsx',
+    '../../components/PageHeader.tsx',
+  ])('%s não tem ponto de quebra em 768 px', (path) => {
+    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), path), 'utf8')
+    expect(source).not.toMatch(/(min|max)-(width|inline-size)\s*[:<>=]+\s*76[78](\.\d+)?px|(min|max)-\[76[78]/)
+  })
 
   it('os lançamentos e a coluna do mês ficam lado a lado, com 224 px para a coluna', () => {
     expect(windowRule(':root')).toMatch(/--tx-column\s*:\s*14rem/)

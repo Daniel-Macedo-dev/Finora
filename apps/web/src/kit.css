@@ -15,6 +15,8 @@
 @source './features/transactions/RowMenu.tsx';
 @source './features/transactions/EmptyLedger.tsx';
 @source './features/transactions/PaymentText.tsx';
+/* A prop of the menu, not a class: as a utility it would reach other pages. */
+@source not inline('sticky');
 
 /* `dark:` follows the app's theme, not the system's. */
 @custom-variant dark (&:where(:root[data-theme='dark'], :root[data-theme='dark'] *));

@@ -8,7 +8,8 @@
 /* ---------- toolbar ---------- */
 
 /* Phone: the month and the filter button share a row; the search and the two
-   selects fold away behind the button. From 768px everything is in one row. */
+   selects fold away behind the button. From 48rem, the kit's md:, everything is
+   in one row. */
 .tx-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -50,7 +51,7 @@
   display: grid;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 48rem) {
   .tx-toolbar {
     margin-bottom: var(--space-md);
   }
@@ -68,7 +69,6 @@
   }
 
   .tx-filters .tx-filter {
-    width: auto;
     min-width: 11rem;
   }
 
@@ -110,7 +110,8 @@
    thread along its top edge, and a quiet link. */
 .ledger-empty {
   background: var(--parchment);
-  border: 1px dashed var(--parchment-dash);
+  border-width: 1px;
+  border-color: var(--parchment-dash);
 }
 
 .ledger-empty-cta {
@@ -152,7 +153,7 @@
   outline-offset: 2px;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 48rem) {
   .tx-panel {
     --tx-pad: var(--space-md);
   }
@@ -416,7 +417,8 @@
 /* A search or a filter that matched nothing: the horizon, one sentence, one way out. */
 .tx-nomatch {
   background: var(--bg-surface);
-  border: 1px solid var(--border);
+  border-width: 1px;
+  border-color: var(--border);
 }
 
 .tx-dot {
@@ -565,7 +567,7 @@
   }
 }
 
-@media (min-width: 768px) {
+@media (min-width: 48rem) {
   /* The menu closes the row, after the amount. Its track is as wide as the
      button in every row, shown or not, so all the amounts end on one edge. The
      account and the method get the widest of the text tracks. */
@@ -1063,10 +1065,10 @@
 
 /* ---------- the window: entries beside the month ---------- */
 
-/* From 768px: one toolbar over two columns, the entries on the left and the
+/* From 48rem: one toolbar over two columns, the entries on the left and the
    month's sums and count on the right. The toolbar and the column stick under
    the app header while the entries scroll. */
-@media (min-width: 768px) {
+@media (min-width: 48rem) {
   /* A sheet-wide measure: the column, and the room it keeps when it is empty. */
   :root {
     --tx-column: 14rem;
@@ -1377,7 +1379,6 @@
       'dot cat menu'
       'dot amount amount';
     column-gap: var(--space-sm);
-    padding-left: var(--space-sm);
   }
 
   .tx-row .tx-amount {
@@ -1402,10 +1403,6 @@
   .tx-category,
   .tx-kind {
     line-height: var(--lh-label);
-  }
-
-  .tx-kind {
-    height: auto;
   }
 
   /* A figure drops under its label. */

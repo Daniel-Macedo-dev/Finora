@@ -51,15 +51,12 @@ export default function RowMenu({ label, actions }: { label: string; actions: Ro
   // Measured on each opening; the menu is open while there is a measure.
   const [margins, setMargins] = useState<ReturnType<typeof visibleMargins>>()
   const triggerRef = useRef<HTMLButtonElement>(null)
-  // Set when the focus is already where it belongs, so closing must not move it.
-  const focusPlaced = useRef(false)
   // Whether a key opened it: the list then focuses the item itself.
   const byKey = useRef(false)
   // Until the first focus lands: a press leaves it on the panel, not on an item.
   const landing = useRef(false)
 
   function setOpen(next: boolean) {
-    if (next) focusPlaced.current = false
     landing.current = next
     setMargins(next ? visibleMargins() : undefined)
   }
@@ -88,8 +85,13 @@ export default function RowMenu({ label, actions }: { label: string; actions: Ro
       </DropdownMenuTrigger>
       <DropdownMenuContent
         data-kit=""
+        // The kit sizes its menu by the button, which here is 24px: size it by
+        // what it holds instead, over the kit's 128px floor.
+        className="w-max max-w-(--available-width)"
         align="end"
         collisionPadding={margins}
+        // Scrolled with its row gone under the header, it stays clear of it.
+        sticky
         // A menu opened with the pointer starts on its first item too.
         onFocus={(event) => {
           if (!landing.current) return
@@ -99,14 +101,15 @@ export default function RowMenu({ label, actions }: { label: string; actions: Ro
             .querySelector<HTMLElement>('[role="menuitem"]')
             ?.focus({ preventScroll: true })
         }}
-        finalFocus={() => !focusPlaced.current}
+        // No `finalFocus`: by default the closing menu gives the focus back to
+        // its button only when nothing else took it. A callback would take it
+        // back from whatever a press outside just focused.
         // The focus goes to the button and the browser moves on from there;
         // Shift+Tab stops on the button.
         onKeyDownCapture={(event) => {
           if (event.key !== 'Tab') return
           event.stopPropagation()
           if (event.shiftKey) event.preventDefault()
-          focusPlaced.current = true
           triggerRef.current?.focus()
           setOpen(false)
         }}
@@ -117,7 +120,6 @@ export default function RowMenu({ label, actions }: { label: string; actions: Ro
             variant={action.danger ? 'destructive' : 'default'}
             render={action.to === undefined ? undefined : <Link to={action.to} />}
             onClick={() => {
-              focusPlaced.current = true
               triggerRef.current?.focus()
               action.onSelect?.()
             }}
