@@ -329,8 +329,9 @@ usa do conversor.
   moeda. Um operando usável sem valor (média nula de um histórico que soma zero) também vale
   zero em `goalPace`, nunca um retorno silencioso. Só a ausência real de histórico
   (`anyHistory == false`) é silêncio comum.
-- `budgetAlerts` não mudou: `RATE_STALE` segue retido como `BUDGET_STATUS`, fora de
-  `staleRules`.
+- `budgetAlerts` retém `RATE_STALE` como `BUDGET_STATUS` e o lista também em
+  `staleRules`, salvo quando outro orçamento do mês é `INCOMPLETE` (a cotação que
+  falta vence).
 - Contrato: `aggregateCoverage.staleRules` é aditivo. O web o trata como lista
   vazia quando falta e mostra "Cotação com mais de 30 dias: …" com link para Câmbio.
 
