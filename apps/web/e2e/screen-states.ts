@@ -73,6 +73,12 @@ async function signIn(page: Page) {
   await button(page, 'Entrar').click()
 }
 
+/** Sends the password recovery form with everything filled in. */
+async function recover(page: Page) {
+  await fill(page, { 'Usuário': 'exemplo', 'Código de recuperação': CODE, ...newPassword })
+  await button(page, 'Redefinir senha').click()
+}
+
 /** Reaches a control with the keyboard alone, so that its focus ring shows. */
 async function tabTo(page: Page, control: Locator) {
   await control.waitFor()
@@ -304,11 +310,17 @@ const CLICKED: ScreenState[] = [
     path: '/forgot-password',
     signedIn: false,
     replies: { 'POST /auth/recover': { status: 401, body: { status: 401 } } },
-    steps: async (page) => {
-      await fill(page, { 'Usuário': 'exemplo', 'Código de recuperação': CODE, ...newPassword })
-      await button(page, 'Redefinir senha').click()
-    },
+    steps: recover,
     requires: 'Usuário ou código de recuperação inválidos.',
+  },
+  {
+    page: 'forgot-password',
+    state: 'busy',
+    path: '/forgot-password',
+    signedIn: false,
+    replies: { 'POST /auth/recover': { hold: true } },
+    steps: recover,
+    requires: 'Redefinindo…',
   },
   {
     page: 'profile',
