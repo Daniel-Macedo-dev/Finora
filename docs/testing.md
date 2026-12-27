@@ -313,6 +313,23 @@ relaxar nenhuma asserção.
   hoje cobre a despesa, a do dia seguinte não; fora de 30 dias, de outro usuário
   ou transferência própria não mudam nada; moeda sem cotação, cotação antiga ou
   defasada nos lançamentos futuros.
+- **O que "Compra viável" e "Posso comprar isso?" não contam**
+  (`PurchaseAnalysisUncountedBillsTest`, datas relativas ao relógio): conta
+  prevista, fatura aberta sem conta pagadora, conta atrasada e lançamento futuro
+  sem conta entram uma vez cada; lançamento com conta e pagamento de fatura não;
+  o dia 30 conta e o 31 não; só receita não gera texto; um total por moeda, a
+  base primeiro; o aviso é o último em `BUY_CASH`, `BUY_INSTALLMENT` e `WAIT`;
+  veredito e valores não mudam; outro usuário não muda nada; insight e análise
+  dizem o mesmo valor e data; a previsão é lida uma vez por pedido e nenhuma
+  quando não há texto. Transferência entre contas próprias com os dois lados
+  ainda previstos não é dita, na análise nem no insight; o mesmo par com outra
+  forma de pagamento, uma ponta só ou as duas pontas na mesma conta são ditos; ao
+  lado de uma conta real de mesmo valor e dia, só a conta real é dita. Com a
+  entrada já lançada na outra conta, a saída prevista é dita, e essa entrada não
+  cancela uma segunda saída igual quando só há um par ainda previsto; com a saída
+  já lançada e a entrada prevista, nada é dito. Em
+  `PurchaseAnalysisUpcomingExpensesTest`, o lançamento sem conta só acrescenta
+  esse aviso.
 
 - `PurchaseAnalysisEngineTest` fixa a data de referência (2026-07-15) e cobre os
   cenários críticos: à vista mais barato e seguro; à vista violando a reserva;

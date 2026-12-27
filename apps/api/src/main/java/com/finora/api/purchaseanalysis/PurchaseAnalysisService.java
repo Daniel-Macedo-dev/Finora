@@ -22,6 +22,7 @@ import com.finora.api.financialcontext.FinancialContext;
 import com.finora.api.financialcontext.FinancialContext.HistoricalAverage;
 import com.finora.api.financialcontext.FinancialContextService;
 import com.finora.api.financialcontext.UpcomingCash;
+import com.finora.api.forecast.UncountedOutflows;
 import com.finora.api.identity.CurrentUserProvider;
 import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.AnalysisAssumptions;
 import com.finora.api.purchaseanalysis.PurchaseAnalysisDtos.AnalysisResponse;
@@ -95,6 +96,7 @@ public class PurchaseAnalysisService {
     private final CurrentUserProvider currentUser;
     private final CurrencyConverter converter;
     private final RateBookLoader rateBooks;
+    private final UncountedOutflows uncounted;
 
     public PurchaseAnalysisService(WishlistItemRepository items,
                                    SettingsService settings,
@@ -102,7 +104,8 @@ public class PurchaseAnalysisService {
                                    CardLimitService cardLimits,
                                    CurrentUserProvider currentUser,
                                    CurrencyConverter converter,
-                                   RateBookLoader rateBooks) {
+                                   RateBookLoader rateBooks,
+                                   UncountedOutflows uncounted) {
         this.items = items;
         this.settings = settings;
         this.contextService = contextService;
@@ -110,6 +113,7 @@ public class PurchaseAnalysisService {
         this.currentUser = currentUser;
         this.converter = converter;
         this.rateBooks = rateBooks;
+        this.uncounted = uncounted;
     }
 
     /**
@@ -178,7 +182,7 @@ public class PurchaseAnalysisService {
         }
         return AnalysisResponse.available(item.getId(), item.getName(), base.name(),
                 itemCurrency.name(), assumptions, analyses,
-                recommend(analyses, config, money, toBase, applied), applied);
+                recommend(userId, analyses, config, money, toBase, applied), applied);
     }
 
     /** A base-currency amount at the currency's own fraction digits; null stays null. */
@@ -732,8 +736,8 @@ public class PurchaseAnalysisService {
 
     // ── The verdict ──────────────────────────────────────────────────────────
 
-    private Recommendation recommend(List<OptionAnalysis> analyses, AppSettings config,
-                                     BaseAmounts context, ItemToBase toBase,
+    private Recommendation recommend(Long userId, List<OptionAnalysis> analyses,
+                                     AppSettings config, BaseAmounts context, ItemToBase toBase,
                                      List<AppliedRate> applied) {
         if (analyses.isEmpty()) {
             return new Recommendation(RecommendationType.NO_OPTIONS, null, List.of(),
@@ -755,17 +759,23 @@ public class PurchaseAnalysisService {
         }
 
         List<OptionAnalysis> safeOptions = analyses.stream().filter(OptionAnalysis::safe).toList();
-        if (!safeOptions.isEmpty()) {
+        Recommendation verdict;
+        if (safeOptions.isEmpty()) {
+            verdict = buildWaitRecommendation(analyses, config, context, applied, warnings);
+        } else {
             OptionAnalysis best = safeOptions.stream()
                     .min(Comparator.comparing(OptionAnalysis::presentValue)
                             .thenComparing(OptionAnalysis::nominalCost)
                             .thenComparing(a -> a.kind() == PurchaseOptionKind.CASH ? 0 : 1)
                             .thenComparing(OptionAnalysis::optionId))
                     .orElseThrow();
-            return buildBuyRecommendation(best, analyses, config, toBase, context.currency(),
+            verdict = buildBuyRecommendation(best, analyses, config, toBase, context.currency(),
                     applied, warnings);
         }
-        return buildWaitRecommendation(analyses, config, context, applied, warnings);
+        // Last, after whatever the verdict itself warned about. It holds this same list.
+        uncounted.describe(userId)
+                .ifPresent(leftOut -> warnings.add("O caixa desta análise não conta " + leftOut));
+        return verdict;
     }
 
     private Recommendation buildBuyRecommendation(OptionAnalysis best, List<OptionAnalysis> all,
