@@ -366,6 +366,27 @@ const CLICKED: ScreenState[] = [
   },
   {
     page: 'profile',
+    state: 'busy',
+    path: '/profile',
+    replies: { 'PUT /profile': { hold: true }, 'POST /profile/password': { hold: true } },
+    steps: async (page) => {
+      await press('Salvar nome')(page)
+      await fill(page, passwordChange)
+      await press('Alterar senha')(page)
+      await page.getByText('Salvando…').waitFor()
+      await toTop(page, '#profile-name-title')
+    },
+    requires: 'Alterando…',
+  },
+  {
+    page: 'profile',
+    state: 'focus',
+    path: '/profile',
+    steps: (page) => tabTo(page, button(page, 'Salvar nome')),
+    requires: 'Como chamamos você',
+  },
+  {
+    page: 'profile',
     state: 'no-recovery-code',
     path: '/profile',
     replies: noRecoveryCode,
