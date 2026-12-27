@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { AlertOctagon, AlertTriangle } from 'lucide-react'
 import Dialog, { DialogCancelButton } from '../../components/Dialog'
+import { useSaveHold } from '../../components/dialogBusy'
+import { UnconfirmedNote } from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
@@ -63,6 +65,7 @@ export default function LegacyConversionWizard({
   const cards = useCreditCards()
   const preview = useConversionPreview()
   const convert = useConvertLegacy()
+  const { held, unconfirmed } = useSaveHold(convert.isPending)
 
   const effectiveDate = typedDate ?? record.date
   const activeCards = (cards.data ?? []).filter((card) => !card.archived)
@@ -497,11 +500,13 @@ export default function LegacyConversionWizard({
         </>
       )}
 
-      <div className="lc-wizard-footer">
+      <div className="lc-wizard-footer" style={unconfirmed ? { flexWrap: 'wrap' } : undefined}>
+        {unconfirmed && <UnconfirmedNote />}
         <DialogCancelButton
           onCancel={step === 0 ? onClose : () => goToStep(step - 1)}
           goesBack={step > 0}
-          disabled={convert.isPending}
+          // "Cancelar" follows the hold; "Voltar" waits for the answer.
+          disabled={step === 0 ? held : convert.isPending}
         >
           {step === 0 ? 'Cancelar' : 'Voltar'}
         </DialogCancelButton>

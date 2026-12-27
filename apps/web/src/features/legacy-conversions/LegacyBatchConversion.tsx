@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import Dialog, { DialogCancelButton } from '../../components/Dialog'
+import { useSaveHold } from '../../components/dialogBusy'
+import { UnconfirmedNote } from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
@@ -134,6 +136,7 @@ export default function LegacyBatchConversion({
   const queryClient = useQueryClient()
   const cards = useCreditCards()
   const batch = useBatchConvert()
+  const { held, unconfirmed } = useSaveHold(batch.isPending)
 
   // Once sent, the rows stay as they were sent: a retry repeats those values.
   const [seenList, setSeenList] = useState(listed)
@@ -392,8 +395,9 @@ export default function LegacyBatchConversion({
             </div>
           )}
 
-          <div className="lc-wizard-footer">
-            <DialogCancelButton onCancel={onClose} disabled={batch.isPending} />
+          <div className="lc-wizard-footer" style={unconfirmed ? { flexWrap: 'wrap' } : undefined}>
+            {unconfirmed && <UnconfirmedNote />}
+            <DialogCancelButton onCancel={onClose} disabled={held} />
             <span className="lc-wizard-footer-advance">
               <button
                 type="button"
@@ -447,8 +451,9 @@ export default function LegacyBatchConversion({
               </li>
             ))}
           </ul>
-          <div className="lc-wizard-footer">
-            <DialogCancelButton onCancel={onClose} disabled={batch.isPending}>
+          <div className="lc-wizard-footer" style={unconfirmed ? { flexWrap: 'wrap' } : undefined}>
+            {unconfirmed && <UnconfirmedNote />}
+            <DialogCancelButton onCancel={onClose} disabled={held}>
               Fechar
             </DialogCancelButton>
             {failedCount > 0 && (
