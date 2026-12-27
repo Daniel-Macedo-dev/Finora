@@ -513,19 +513,38 @@ describe('the refined shared components', () => {
     expect(rule(dialogCss, '.dialog .form-footer')).toContain('border-top: 1px solid var(--border)')
   })
 
-  // A question is narrow: a long name with no spaces has to break, not push the
-  // dialog sideways. The paragraphs inherit it from the body.
-  it('lets a long word wrap in the body of a narrow dialog, and only there', () => {
-    const bodyOf = (frame: { narrow?: boolean; wide?: boolean }) => {
+  // A dialog names records: a long name with no spaces has to break, not push
+  // the dialog sideways. jsdom lays nothing out, so the classes are read.
+  describe('a long name in a dialog', () => {
+    const partOf = (selector: string, frame: { narrow?: boolean; wide?: boolean } = {}) => {
       const props = { open: true, title: 'Excluir', onClose: () => {}, children: 'Excluir?', ...frame }
       const view = render(createElement(Dialog, props))
-      const body = view.container.querySelector('.dialog-body')!
+      const part = view.container.querySelector(selector)!
       view.unmount()
-      return body
+      return part
     }
-    expect(bodyOf({ narrow: true })).toHaveClass('wrap-break-word')
-    expect(bodyOf({ wide: true })).not.toHaveClass('wrap-break-word')
-    expect(bodyOf({})).not.toHaveClass('wrap-break-word')
+
+    // `anywhere`, not `break-word`: only it lets a grid or flex child shrink.
+    it.each([{}, { wide: true }, { narrow: true }])('wraps in the body of the dialog %o', (frame) => {
+      expect(partOf('.dialog-body', frame)).toHaveClass('wrap-anywhere')
+    })
+
+    it('leaves the words of buttons, labels and table columns whole while they fit', () => {
+      expect(partOf('.dialog-body')).toHaveClass('[&_:is(button,label,legend,table)]:wrap-break-word')
+    })
+
+    it('wraps in the title, on lines apart, and keeps a title of one line where it was', () => {
+      // 1.375 of 16px is 22px; the two empty boxes give the 6px back.
+      expect(partOf('h2')).toHaveClass(
+        'wrap-break-word',
+        'leading-snug',
+        'before:block',
+        'before:-mb-[3px]',
+        'after:block',
+        'after:-mt-[3px]',
+      )
+      expect(partOf('h2')).not.toHaveClass('leading-none')
+    })
   })
 
   it('focuses an invalid field with one border and one soft halo, not two outlines', () => {
