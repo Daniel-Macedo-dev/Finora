@@ -8,12 +8,9 @@ import { Button } from '../../components/ui/button'
 import { ApiError } from '../../lib/api'
 import AuthShell from './AuthShell'
 import PasswordInput from './PasswordInput'
+import { BUSY } from './busyButton'
 import { serverFieldErrors } from './fieldErrors'
 import { useCurrentUser, useLogin } from './api'
-
-/** Busy, not `disabled` (it keeps the focus): looks and answers like a disabled button. */
-const BUSY =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-primary aria-disabled:active:translate-y-0'
 
 interface LocationState {
   from?: string

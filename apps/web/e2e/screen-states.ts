@@ -274,6 +274,15 @@ const CLICKED: ScreenState[] = [
   },
   {
     page: 'register',
+    state: 'busy',
+    path: '/register',
+    signedIn: false,
+    replies: { 'POST /auth/register': { hold: true } },
+    steps: signUp,
+    requires: 'Criando conta…',
+  },
+  {
+    page: 'register',
     state: 'recovery-code',
     path: '/register',
     signedIn: false,

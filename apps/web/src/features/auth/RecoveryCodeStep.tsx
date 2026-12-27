@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import AlertItem from '../../components/AlertItem'
+import { Button } from '../../components/ui/button'
 import './recovery-code.css'
 
 interface RecoveryCodeStepProps {
@@ -68,14 +69,10 @@ export default function RecoveryCodeStep({ code, actionLabel, onContinue }: Reco
             </Fragment>
           ))}
         </div>
-        <button type="button" className="btn btn-secondary recovery-copy" onClick={copyCode}>
-          {copyResult === 'copied' ? (
-            <Check size={18} aria-hidden="true" />
-          ) : (
-            <Copy size={18} aria-hidden="true" />
-          )}
+        <Button type="button" variant="outline" className="recovery-copy" onClick={copyCode} data-kit="">
+          {copyResult === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
           Copiar código
-        </button>
+        </Button>
         <p role="status" className="recovery-copy-status" data-result={copyResult ?? undefined}>
           {copyResult === 'copied' ? COPIED : copyResult === 'failed' ? COPY_FAILED : ''}
         </p>
@@ -90,14 +87,9 @@ export default function RecoveryCodeStep({ code, actionLabel, onContinue }: Reco
         <span>Guardei meu código em um lugar seguro</span>
       </label>
 
-      <button
-        type="button"
-        className="btn btn-primary recovery-continue"
-        disabled={!saved}
-        onClick={onContinue}
-      >
+      <Button type="button" className="recovery-continue" disabled={!saved} onClick={onContinue} data-kit="">
         {actionLabel}
-      </button>
+      </Button>
     </div>
   )
 }
