@@ -9,7 +9,7 @@ import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CreditCardForm from './CreditCardForm'
 import CreditPurchaseForm from './CreditPurchaseForm'
-import type { CreditCard } from './types'
+import type { CardPurchase, CreditCard } from './types'
 
 /**
  * The purchase and card dialogs hold their server refusal and buttons at the
@@ -47,6 +47,21 @@ const CARD: CreditCard = {
   nextDueInvoice: null,
 }
 
+const PURCHASE: CardPurchase = {
+  id: 5,
+  cardId: 1,
+  description: 'Notebook',
+  merchant: null,
+  category: { id: 3, name: 'Eletrônicos' },
+  purchaseDate: '2031-03-02',
+  totalAmount: 900,
+  installmentCount: 3,
+  status: 'ACTIVE',
+  wishlistItemId: null,
+  notes: null,
+  installments: [],
+}
+
 function renderForm(ui: ReactNode) {
   vi.stubGlobal(
     'fetch',
@@ -78,6 +93,19 @@ const FORMS: Array<[string, string, ReactNode]> = [
     />,
   ],
   [
+    'Editar compra',
+    'Salvar alterações',
+    <CreditPurchaseForm
+      key="purchase-edit"
+      card={CARD}
+      initial={PURCHASE}
+      busy={false}
+      submitError={refusal}
+      onSubmit={noop}
+      onCancel={noop}
+    />,
+  ],
+  [
     'Novo cartão',
     'Adicionar cartão',
     <CreditCardForm key="new" busy={false} submitError={refusal} onSubmit={noop} onCancel={noop} />,
@@ -101,13 +129,21 @@ describe('the held footer of the purchase and card dialogs', () => {
     renderForm(ui)
     const foot = screen.getByRole('button', { name: save }).closest('.cc-form-foot') as HTMLElement
     expect(foot).not.toBeNull()
+    // The stylesheet's spacing and scroll padding hang on this class.
+    expect(foot).toHaveClass('cc-form-foot-plain')
     // A sticky block inside the grid would be held by its own track only.
     expect(foot.parentElement?.tagName).toBe('FORM')
     expect(foot).toContainElement(screen.getByRole('button', { name: 'Cancelar' }))
     expect(foot).toContainElement(screen.getByRole('alert'))
   })
 
+  it('spaces a refusal as the form did before, only where the window has the height', () => {
+    expect(css).toMatch(
+      /@media \(min-height: 45rem\)\s*\{\s*\.cc-form-foot-plain:has\(> \.field-error\)\s*\{\s*margin-top:\s*var\(--space-2\);\s*gap:\s*calc\(var\(--space-20\) \+ var\(--space-md\)\);\s*\}/,
+    )
+  })
+
   it('keeps a field reached by Tab clear of the block, in either form', () => {
-    expect(css).toMatch(/\.dialog:has\(\.cc-form-foot-plain\)\s*\{\s*scroll-padding-bottom:/)
+    expect(css).toMatch(/\.dialog:has\(\.cc-form-foot-plain\)\s*\{\s*scroll-padding-bottom:\s*9rem;/)
   })
 })

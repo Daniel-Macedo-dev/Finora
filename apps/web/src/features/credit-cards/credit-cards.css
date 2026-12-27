@@ -704,6 +704,15 @@ table.data.cc-table td[data-actions] {
   overflow-wrap: anywhere;
 }
 
+/* With the height for it, a refusal keeps the room the form had around it. A
+   short window keeps the compact block above. */
+@media (min-height: 45rem) {
+  .cc-form-foot-plain:has(> .field-error) {
+    margin-top: var(--space-2);
+    gap: calc(var(--space-20) + var(--space-md));
+  }
+}
+
 /* A field reached by Tab in an overflowing dialog scrolls clear of the held
    block instead of hiding under it. */
 .cc-form .form-grid :is(.btn, .select, .input, .textarea) {
@@ -713,7 +722,7 @@ table.data.cc-table td[data-actions] {
 /* The margin alone leaves a field that is already behind the block where it is:
    the browser counts it as in view. The dialog's padding takes that band out. */
 .dialog:has(.cc-form-foot-plain) {
-  scroll-padding-bottom: 8rem;
+  scroll-padding-bottom: 9rem;
 }
 
 /* Phone: one column, the two amount options and the two buttons stacked, each
