@@ -35,6 +35,19 @@ test('after an upgrade, an extra item of a list counts as a change', () => {
   })
 })
 
+test('a wish with options: a changed price and a lost option are listed, a new field apart', () => {
+  const option = (id, merchant, basePrice, extra = {}) => ({ id, merchant, basePrice, fees: null, ...extra })
+  const before = { 'wish-1': { name: 'Desejo', options: [option(1, 'A', 1180.9), option(2, 'B', 1320)] } }
+  const after = { 'wish-1': { name: 'Desejo', options: [option(1, 'A', 1180.91, { pinned: false })] } }
+  assert.deepEqual(upgradeComparison(before, after), {
+    lostOrChanged: [
+      '/wish-1/options/0/basePrice: 1180.9 -> 1180.91',
+      '/wish-1/options/1: only before {"id":2,"merchant":"B","basePrice":1320,"fees":null}',
+    ],
+    newFields: ['/wish-1/options/0/pinned: only after false'],
+  })
+})
+
 test('an item or a field present on one side only is listed', () => {
   assert.deepEqual(differences({ list: [1, 2] }, { list: [1] }), ['/list/1: only before 2'])
   assert.deepEqual(differences({}, { note: null }), ['/note: only after null'])
