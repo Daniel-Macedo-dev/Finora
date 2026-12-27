@@ -61,10 +61,14 @@
   font-size: var(--fs-body-lg);
   line-height: var(--lh-body-lg);
   color: var(--ink-primary);
+  /* A merchant's name with no space breaks instead of widening the page. */
+  overflow-wrap: anywhere;
 }
 
 .wishlist-verdict-best,
 .wishlist-verdict-target {
+  max-width: 100%;
+  min-width: 0;
   margin: 0;
 }
 
@@ -91,6 +95,20 @@
 .wishlist-verdict-reached {
   font-weight: 600;
   color: var(--positive);
+}
+
+/* The API and the page write store, card and item names into sentences: a name
+   with no space breaks instead of widening the page. */
+.analysis-explanation {
+  overflow-wrap: anywhere;
+}
+
+.analysis-warnings li {
+  overflow-wrap: anywhere;
+}
+
+.wishlist-item-page .field-error {
+  overflow-wrap: anywhere;
 }
 
 /* In-page navigation: plain links, each a full target. One row that scrolls

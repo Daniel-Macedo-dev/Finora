@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import PageHeader from '../../components/PageHeader'
-import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
+import { EmptyState, ErrorState, LoadingCards, writeFailure } from '../../components/states'
 import { useNotifications, useReadAllNotifications, useUnreadCount } from './api'
 import NotificationItem from './NotificationItem'
 import type { NotificationFilter } from './types'
@@ -27,7 +27,14 @@ export default function NotificationsPage() {
               aria-pressed={filter === value} onClick={() => { setFilter(value); setPage(0) }}>{label}</button>
           ))}
         </div>
-        <button className="btn btn-secondary" disabled={readAll.isPending} onClick={() => readAll.mutate()}>Marcar todas como lidas</button>
+        <div className="notification-read-all">
+          <button className="btn btn-secondary" disabled={readAll.isPending} onClick={() => readAll.mutate()}>Marcar todas como lidas</button>
+          {readAll.isError && (
+            <p className="field-error notification-refusal" role="alert">
+              {writeFailure('Não foi possível marcar todas como lidas', 'Marcar todas como lidas', readAll.error)}
+            </p>
+          )}
+        </div>
       </div>
       {notifications.isPending ? <LoadingCards variant="rows" count={4} /> : notifications.isError ? (
         <ErrorState error={notifications.error} onRetry={() => notifications.refetch()} />

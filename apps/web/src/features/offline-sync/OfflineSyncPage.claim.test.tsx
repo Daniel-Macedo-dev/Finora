@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConnectionProvider } from '../../offline/connection'
 import { resetCoordination } from '../../offline/outbox/coordination'
@@ -170,7 +171,9 @@ async function openCopyOfA() {
       <ConnectionProvider>
         <VaultProvider>
           <Probe />
-          <OfflineSyncPage />
+          <MemoryRouter>
+            <OfflineSyncPage />
+          </MemoryRouter>
         </VaultProvider>
       </ConnectionProvider>
     </QueryClientProvider>,

@@ -20,6 +20,7 @@ import useRecordConfirmation, {
 } from '../../components/useRecordConfirmation'
 import { formatDate } from '../../lib/format'
 import { formatMoney } from '../../lib/money'
+import { ApiError } from '../../lib/api'
 import { mayBeOnServer } from '../../offline/outbox/queue'
 import WishlistItemForm from './WishlistItemForm'
 import PurchaseOptionForm from './PurchaseOptionForm'
@@ -208,6 +209,13 @@ export default function WishlistItemPage() {
     )
   }
 
+  const backToList = (
+    <Link to="/wishlist" className="btn btn-ghost wishlist-back">
+      <ArrowLeft size={16} aria-hidden="true" />
+      Lista de desejos
+    </Link>
+  )
+
   if (!isLocalItem && (item.isPending || syncedId !== null)) {
     return <LoadingCards count={3} height={120} />
   }
@@ -221,7 +229,18 @@ export default function WishlistItemPage() {
     !(formOpen && item.data) &&
     !(item.error instanceof LocalRecordError)
   ) {
-    return <ErrorState error={item.error} onRetry={() => item.refetch()} />
+    // A 404 will answer the same however often it is asked: no retry.
+    const gone = item.error instanceof ApiError && item.error.status === 404
+    return (
+      <div className="wishlist-item-page">
+        {backToList}
+        {gone ? (
+          <EmptyState title="Este item não existe mais" />
+        ) : (
+          <ErrorState error={item.error} onRetry={() => item.refetch()} />
+        )}
+      </div>
+    )
   }
 
   // A queued item is in the currency its entry names, whatever the base is now,
@@ -309,10 +328,7 @@ export default function WishlistItemPage() {
 
   return (
     <div className="wishlist-item-page">
-      <Link to="/wishlist" className="btn btn-ghost wishlist-back">
-        <ArrowLeft size={16} aria-hidden="true" />
-        Lista de desejos
-      </Link>
+      {backToList}
 
       <PageHeader
         title={data.name}

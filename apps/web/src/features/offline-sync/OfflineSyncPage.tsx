@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { CircleAlert, RefreshCw } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import ConfirmDialog from '../../components/ConfirmDialog'
@@ -15,6 +16,38 @@ import './offline-sync.css'
 
 function timestamp(value: string): string {
   return new Date(value).toLocaleString('pt-BR')
+}
+
+/**
+ * What the provider says when reading the storage failed. Its other messages can
+ * outlive a deleted or never created copy, so only this one means "unknown".
+ */
+const STORAGE_UNREAD = 'O armazenamento offline não está disponível neste computador.'
+const OFFLINE_SECTION = 'settings-offline'
+/** How long the section may take to appear before the page is left as it is. */
+const SECTION_WAIT_MS = 5000
+
+/**
+ * Client-side navigation does not scroll to a hash, and Configurações loads
+ * later. Once its index link to the section exists, pressing it does what a
+ * person would: the index keeps the section at the top while the page fills in,
+ * and the address already has this hash, so no history entry is added.
+ */
+function goToOfflineSection() {
+  const press = () => {
+    const link = document.querySelector<HTMLAnchorElement>(`a[href="#${OFFLINE_SECTION}"]`)
+    if (!link) return
+    stop()
+    if (window.location.hash === `#${OFFLINE_SECTION}`) link.click()
+  }
+  // Watches the document, not this page: this page is gone by then.
+  const observer = new MutationObserver(press)
+  const timeout = window.setTimeout(stop, SECTION_WAIT_MS)
+  function stop() {
+    observer.disconnect()
+    window.clearTimeout(timeout)
+  }
+  observer.observe(document.body, { childList: true, subtree: true })
 }
 
 /** What "Descartar" will really do to this entry, said before it is done. */
@@ -85,6 +118,7 @@ export default function OfflineSyncPage() {
   const online = connection.state === 'ONLINE'
   const unlocked = vault.state === 'UNLOCKED_ONLINE' || vault.state === 'UNLOCKED_OFFLINE'
   const canSync = online && vault.state === 'UNLOCKED_ONLINE' && !vault.replaying
+  const unread = vault.error === STORAGE_UNREAD
 
   /** Runs one vault action; a failure is announced instead of being dropped. */
   async function run(action: () => Promise<unknown>, failure: string): Promise<boolean> {
@@ -142,19 +176,45 @@ export default function OfflineSyncPage() {
           title="Sincronização offline"
           description="Alterações feitas sem o Finora responder e o estado de envio de cada uma."
         />
-        <EmptyState
-          title={
-            vault.state === 'CORRUPTED' ? 'Cópia offline ilegível' : 'Cópia offline bloqueada'
-          }
-          description={
-            vault.state === 'CORRUPTED'
-              ? 'A cópia deste computador não pôde ser lida com a senha informada. Tente de '
-                + 'novo: o Finora não consegue saber se ela guarda alterações ainda não enviadas '
-                + 'enquanto ela não abrir.'
-              : 'Quaisquer alterações pendentes continuam guardadas e criptografadas neste '
-                + 'computador. Desbloqueie a cópia offline para vê-las e sincronizá-las.'
-          }
-        />
+        {vault.state === 'LOADING' ? (
+          <EmptyState title="Verificando a cópia offline deste computador…" />
+        ) : vault.state === 'ABSENT' ? (
+          <EmptyState
+            title={
+              unread ? 'O armazenamento offline não respondeu' : 'O acesso offline não está ativado'
+            }
+            description={
+              unread
+                ? `${vault.error} Não foi possível saber se há uma cópia offline ou alterações `
+                  + 'guardadas neste computador.'
+                : 'Não há cópia offline nem alterações guardadas neste computador. Para consultar '
+                  + 'seus dados sem o Finora responder, ative o acesso offline em Configurações.'
+            }
+            action={
+              <Link
+                className="btn btn-secondary"
+                to={`/settings#${OFFLINE_SECTION}`}
+                onClick={goToOfflineSection}
+              >
+                Abrir Acesso offline
+              </Link>
+            }
+          />
+        ) : (
+          <EmptyState
+            title={
+              vault.state === 'CORRUPTED' ? 'Cópia offline ilegível' : 'Cópia offline bloqueada'
+            }
+            description={
+              vault.state === 'CORRUPTED'
+                ? 'A cópia deste computador não pôde ser lida com a senha informada. Tente de '
+                  + 'novo: o Finora não consegue saber se ela guarda alterações ainda não enviadas '
+                  + 'enquanto ela não abrir.'
+                : 'Quaisquer alterações pendentes continuam guardadas e criptografadas neste '
+                  + 'computador. Desbloqueie a cópia offline para vê-las e sincronizá-las.'
+            }
+          />
+        )}
         {/* The unlock screen only appears when the browser is offline, so
             without this there is no way back into the queue once the
             connection returns — the one moment it can actually be sent.

@@ -1,11 +1,18 @@
+import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import Money from '../../components/Money'
+import { writeFailure } from '../../components/states'
 import { formatDate } from '../../lib/format'
 import { useDismissNotification, useReadNotification, useRestoreNotification, useSnoozeNotification, useUnreadNotification } from './api'
 import type { FinoraNotification } from './types'
 
 const severityLabel = { INFO: 'Informativa', WARNING: 'Atenção', CRITICAL: 'Crítica' }
 const severityBadge = { INFO: 'badge-info', WARNING: 'badge-warning', CRITICAL: 'badge-negative' }
+
+/** The bell panel scrolls: a refusal under the last row is brought into view. */
+function reveal(node: HTMLElement | null) {
+  node?.scrollIntoView?.({ block: 'nearest' })
+}
 
 /**
  * One row of the inbox: a ruled line, not a card. The severity and the unread
@@ -18,6 +25,24 @@ export default function NotificationItem({ notification }: { notification: Finor
   const restore = useRestoreNotification()
   const snooze = useSnoozeNotification()
   const busy = read.isPending || unread.isPending || dismiss.isPending || restore.isPending || snooze.isPending
+  // `done`: the item already shows what was asked, by whatever route it got there.
+  // A snooze is for a given time, which the item's state does not answer.
+  const actions = [
+    { mutation: read, done: !notification.unread, name: 'Marcar como lida', failed: 'Não foi possível marcar como lida' },
+    { mutation: unread, done: notification.unread, name: 'Marcar como não lida', failed: 'Não foi possível marcar como não lida' },
+    { mutation: dismiss, done: notification.dismissed, name: 'Dispensar', failed: 'Não foi possível dispensar' },
+    { mutation: restore, done: !notification.dismissed, name: 'Restaurar', failed: 'Não foi possível restaurar' },
+    { mutation: snooze, done: false, name: 'Adiar 1 dia', failed: 'Não foi possível adiar' },
+  ]
+  // Each refusal stands until its own action is tried again (`mutate` clears
+  // only that one) or the item shows it done; other buttons leave it alone.
+  const refusals = actions.filter(({ mutation, done }) => mutation.isError && !done)
+  // An overtaken refusal is dropped, not hidden: it must not return with the old state.
+  useEffect(() => {
+    actions.forEach(({ mutation, done }) => {
+      if (mutation.isError && done) mutation.reset()
+    })
+  })
   return (
     <article className={`notification-item severity-${notification.severity.toLowerCase()} ${notification.unread ? 'is-unread' : ''}`}>
       <div className="notification-copy">
@@ -53,6 +78,11 @@ export default function NotificationItem({ notification }: { notification: Finor
           </button>
         )}
       </div>
+      {refusals.map(({ mutation, name, failed }) => (
+        <p key={name} ref={reveal} className="field-error notification-refusal" role="alert">
+          {writeFailure(failed, name, mutation.error)}
+        </p>
+      ))}
     </article>
   )
 }

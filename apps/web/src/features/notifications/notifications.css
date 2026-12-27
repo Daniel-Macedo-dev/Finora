@@ -178,6 +178,12 @@
   gap: var(--space-sm);
 }
 
+/* What the server refused, under the buttons that asked for it. */
+.notification-refusal {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- history page ---------- */
 
 .notification-toolbar {
@@ -188,12 +194,27 @@
   margin-bottom: var(--space-lg);
 }
 
+.notification-read-all {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+}
+
 @media (min-width: 900px) {
   .notification-toolbar {
     flex-direction: row;
     flex-wrap: wrap;
-    align-items: center;
+    /* From the top, so the button does not move when a refusal appears under it. */
+    align-items: flex-start;
     justify-content: space-between;
+  }
+
+  .notification-read-all {
+    align-items: flex-end;
+    max-width: 20rem;
+    margin-inline-start: auto;
+    text-align: right;
   }
 }
 
