@@ -514,9 +514,19 @@ Regra de ouro: **um dado de latão por tela, nunca dois competindo**. O marco e 
 
 ## Kit de interface
 
-As peças de interface vêm do shadcn/ui (estilo `base-nova`), sobre o Base UI e o Tailwind CSS 4, com o calendário do react-day-picker. Tamanhos, espaçamentos e pontos de quebra são os padrões do kit; as cores e a fonte (DM Sans) continuam as do Finora, e o título da página, os títulos de dia e os valores mantêm a tipografia própria. O anel de foco é o do aplicativo. Já são do kit, no app inteiro, os diálogos, as confirmações, o rodapé dos formulários, os menus de ações, o rótulo, a dica e o erro dos campos, os campos de data e de dinheiro, o seletor de mês e os segmentos; a página de Transações, com o formulário dela, é a primeira inteira no kit, e o resto das outras segue com as regras acima.
+As peças de interface vêm do shadcn/ui (estilo `base-nova`), sobre o Base UI e o Tailwind CSS 4, com o calendário do react-day-picker. Tamanhos, espaçamentos e pontos de quebra são os padrões do kit; as cores e a fonte (DM Sans) continuam as do Finora, e o título da página, os títulos de dia e os valores mantêm a tipografia própria. O anel de foco é o do aplicativo. Já são do kit, no app inteiro, os diálogos, as confirmações, o rodapé dos formulários, os menus de ações, o rótulo, a dica e o erro dos campos, os campos de data e de dinheiro, o seletor de mês, os segmentos e os estados de vazio, erro e carregamento (`components/states`); a página de Transações, com o formulário dela, é a primeira inteira no kit, e o resto das outras segue com as regras acima. As páginas passam ao kit uma a uma.
 
 As peças ficam em `apps/web/src/components/ui` e não conhecem nenhum domínio. A folha é `apps/web/src/kit.css`: o reset alcança só o que tem `data-kit` (`data-kit="self"` alcança apenas o próprio elemento). `components/Dialog`, `ConfirmDialog`, `FormActions` e `ActionMenu` têm a aparência do kit sempre, sem propriedade para ligar; o corpo do diálogo segue com as regras de fora do kit, e `FormField`, `DateField`, `MoneyField`, `MonthPicker` e `Segmented` também são sempre do kit.
+
+Peças de página, em `apps/web/src/components`, também sem domínio (quantias chegam como filhos `<Money>`):
+
+- `Section`: bloco nomeado pelo próprio título, que pode receber foco (`headingRef`) e ficar só para leitor de tela (`titleHidden`); aceita descrição e ações.
+- `ListRow`: linha de lista com marca, título, detalhe, colunas, valor e ações; `note` ocupa a largura toda abaixo (uma recusa, por exemplo). A grade de colunas é da página.
+- `Stat`: um par rótulo e valor, com dica opcional, dentro de um `dl` da página.
+- `Pagination`: "Anterior", "Página X de Y" e "Próxima", com a página contada a partir de 0; não desenha nada com uma página só.
+- `EmptyState`: título, frase e ações centrados numa caixa tracejada; a folha de uma página pode tirar a caixa.
+- `ErrorState`: o alerta destrutivo do kit, com o que houve, o que fazer e "Tentar novamente".
+- `LoadingCards`: esqueleto do kit em quatro formas (cartões, linhas, figuras e tabela); as linhas têm os 41px da lista.
 
 Ordem de escolha ao montar uma tela:
 

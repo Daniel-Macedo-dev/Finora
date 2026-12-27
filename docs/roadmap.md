@@ -406,6 +406,11 @@ pergunta antes de descartar.
 O ajuste fino do tempo de abertura fica como trabalho próprio. Fica de fora, por
 decisão: assinatura de código paga, loja, outros sistemas. Ver [desktop.md](desktop.md).
 
+As telas passam ao kit de interface uma a uma. A de Transações foi a primeira; o
+bloco com título, a linha de lista, o número com rótulo e a paginação dela viraram
+peças compartilhadas, e os estados de vazio, erro e carregamento já são do kit em
+todas as páginas. Ver [design/DESIGN.md](design/DESIGN.md), "Kit de interface".
+
 ## Acesso por nome de usuário e código de recuperação
 
 **Concluído.** A conta entra com nome de usuário e senha; contas anteriores

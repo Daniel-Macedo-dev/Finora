@@ -688,6 +688,20 @@ a linha de anotar fora de vista e a rolagem da tela nova e do Resumo do mês com
 as leituras voltarem antes da captura de uma conta lançada e conta as palavras
 da primeira tela: no máximo 120 em 1440 e 92 em 390.
 
+### Kit de interface
+
+As peças de página (`Section`, `ListRow`, `Stat`, `Pagination`) têm testes
+próprios em `src/components/*.test.tsx`, com e sem as propriedades opcionais, e
+os estados de vazio, erro e carregamento em `components.test.tsx`.
+
+`e2e/kit-isolation-visual.spec.ts` (só com `VISUAL_QA=1`, com dados inventados e
+sem API) confere que a página de Transações acompanha a troca de tema aberta e,
+com `KIT_BASE_URL` apontando um build anterior, que o resto continua igual pixel
+a pixel: as rotas carregadas fora de Transações, o cabeçalho sobre ela e um
+diálogo de formulário de outra página. As páginas passam ao kit uma a uma; a que
+passar sai da comparação. Os estados de vazio, erro e carregamento já são do kit
+em todas, por isso as rotas comparadas têm dados em todas as listas.
+
 ### QA visual
 
 ```bash
