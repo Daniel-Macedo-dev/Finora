@@ -24,6 +24,23 @@ export const DialogBusyContext = createContext<((holds: boolean) => () => void) 
  */
 export const SaveAnsweredContext = createContext(false)
 
+/** The forms whose save is unanswered, whether they still hold the person or not. */
+let unansweredForms = 0
+const unansweredListeners = new Set<() => void>()
+
+function countUnanswered(change: number) {
+  unansweredForms += change
+  unansweredListeners.forEach((listener) => listener())
+}
+
+/** For what would take such a form off the screen: asked now, and told of changes. */
+export const isSaveUnanswered = () => unansweredForms > 0
+
+export function onSaveUnansweredChange(listener: () => void) {
+  unansweredListeners.add(listener)
+  return () => void unansweredListeners.delete(listener)
+}
+
 /**
  * Whether an unanswered save still holds the person on its form. Once the app
  * says Finora is not answering it lets go, until that save is answered, and the
@@ -42,6 +59,11 @@ export function useSaveHold(busy: boolean): { held: boolean; unconfirmed: boolea
   const [released, setReleased] = useState(false)
   const unconfirmed = busy && (released || silent)
   if (released !== unconfirmed) setReleased(unconfirmed)
+  useLayoutEffect(() => {
+    if (!busy) return
+    countUnanswered(1)
+    return () => countUnanswered(-1)
+  }, [busy])
   return { held: busy && !unconfirmed, unconfirmed }
 }
 

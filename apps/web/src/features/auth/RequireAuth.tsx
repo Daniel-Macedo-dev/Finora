@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
+import { isSaveUnanswered, onSaveUnansweredChange } from '../../components/dialogBusy'
 import { ErrorState, LoadingCards } from '../../components/states'
 import { useCurrentUser } from './api'
 import { CodeStepHoldContext } from './codeStepHold'
@@ -11,7 +12,8 @@ import OfflineUnlock from '../../offline/OfflineUnlock'
  * deliberately: hydrating (skeleton, no content flash), unauthenticated
  * (redirect to login with safe return path) and network failure (retry UI —
  * never treated as "logged out"). The retry UI waits while a recovery-code step
- * is open over a signed-in account.
+ * is open over a signed-in account, or while a save from one of its forms is
+ * unanswered.
  */
 export default function RequireAuth({ children }: { children: ReactNode }) {
   const currentUser = useCurrentUser()
@@ -31,6 +33,8 @@ export default function RequireAuth({ children }: { children: ReactNode }) {
     }
   }, [currentUser.data, currentUser.isSuccess, vault])
 
+  // Not the dialog's hold, which lets go as soon as Finora stops answering.
+  const saving = useSyncExternalStore(onSaveUnansweredChange, isSaveUnanswered)
   const [openCodeSteps, setOpenCodeSteps] = useState(0)
   const holdCodeStep = useCallback(() => {
     setOpenCodeSteps((count) => count + 1)
@@ -54,8 +58,8 @@ export default function RequireAuth({ children }: { children: ReactNode }) {
   }
 
   // A failed read does not say the session ended.
-  const keepsCodeStep = openCodeSteps > 0 && Boolean(currentUser.data)
-  if (currentUser.isError && !keepsCodeStep) {
+  const keepsScreen = (openCodeSteps > 0 || saving) && Boolean(currentUser.data)
+  if (currentUser.isError && !keepsScreen) {
     if (vault && (vault.state === 'LOCKED' || vault.state === 'CORRUPTED' || vault.state === 'UNLOCKING')) {
       return <OfflineUnlock />
     }

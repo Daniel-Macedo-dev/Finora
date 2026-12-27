@@ -1276,6 +1276,59 @@ describe('a bill whose account is archived', () => {
     await waitFor(() => expect(row('Plano de saúde')).toHaveTextContent('Conta só de planejamento.'))
     expect(row('Plano de saúde')).not.toHaveTextContent(/arquivada/)
   })
+
+  const notHeldBack = async () => {
+    expect(button('Plano de saúde', 'Ainda não')).toBeEnabled()
+    expect(button('Plano de saúde', 'Não vou pagar')).toBeEnabled()
+    await waitFor(() => expect(button('Aluguel', /Paguei: lançar/)).toBeEnabled())
+  }
+
+  it('offers no posting while the recurring bills are loading, and keeps the focus', async () => {
+    server.unassigned = true
+    server.provisional = false
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const fetchMock = vi.mocked(fetch)
+    const answer = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/commitments')) await gate
+      return answer(input, init)
+    })
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    await notHeldBack()
+    expect(button('Plano de saúde', /lançar/)).toBeDisabled()
+    await user.click(button('Plano de saúde', 'Ainda não'))
+    await user.click(button('Plano de saúde', 'Voltar à pergunta'))
+    expect(document.body).not.toHaveFocus()
+
+    await act(async () => release())
+
+    await waitFor(() => expect(said('Plano de saúde')).toBeInTheDocument())
+    expect(within(row('Plano de saúde')).queryByRole('button', { name: /lançar/ })).not.toBeInTheDocument()
+    await waitFor(() => expect(button('Plano de saúde', 'Ainda não')).toHaveFocus())
+  })
+
+  it('offers no posting after the recurring bills failed, and reads them again', async () => {
+    server.unassigned = true
+    server.provisional = false
+    server.commitmentsFail = true
+    const user = userEvent.setup()
+    renderHome()
+    await loaded()
+    const again = await screen.findByRole('button', { name: 'Tentar novamente' })
+    await notHeldBack()
+    expect(button('Plano de saúde', /lançar/)).toBeDisabled()
+
+    server.commitmentsFail = false
+    await user.click(again)
+
+    await waitFor(() => expect(said('Plano de saúde')).toBeInTheDocument())
+    expect(within(row('Plano de saúde')).queryByRole('button', { name: /lançar/ })).not.toBeInTheDocument()
+    await waitFor(() => expect(again).not.toBeInTheDocument())
+    expect(document.body).not.toHaveFocus()
+  })
 })
 
 describe('a bill that may already be recorded', () => {
