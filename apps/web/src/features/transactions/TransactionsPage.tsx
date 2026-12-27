@@ -1,8 +1,9 @@
 import { useState, type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { ChevronDown, FileUp, ListFilter, Plus } from 'lucide-react'
+import { ChevronDown, Ellipsis, FileUp, ListFilter, Plus } from 'lucide-react'
 import { cn } from 'cn'
+import ActionMenu from '../../components/ActionMenu'
 import { AlertDialogDescription, AlertDialogFooter } from '../../components/ui/alert-dialog'
 import { Badge } from '../../components/ui/badge'
 import { Button, buttonVariants } from '../../components/ui/button'
@@ -33,7 +34,6 @@ import TransactionDialog from './TransactionDialog'
 import { dotColor } from './categoryDot'
 import EmptyLedger from './EmptyLedger'
 import PaymentText from './PaymentText'
-import RowMenu from './RowMenu'
 import { useDeleteTransaction, useTransactions } from './api'
 import type { Transaction } from './types'
 import { useOptionalVault } from '../../offline/VaultProvider'
@@ -613,12 +613,25 @@ export default function TransactionsPage() {
                           plus
                         />
                         <div className="tx-menu" data-reveal="">
-                          <RowMenu
+                          <ActionMenu
                             label={`Ações de ${transaction.description}`}
+                            trigger={
+                              <button
+                                type="button"
+                                aria-label={`Ações de ${transaction.description}`}
+                                className={cn(
+                                  buttonVariants({ variant: 'ghost', size: 'icon-xs' }),
+                                  // The kit's 8px corner, said by name: its own class reads Finora's variable.
+                                  'tx-menu-button rounded-md',
+                                )}
+                              >
+                                <Ellipsis strokeWidth={1.5} aria-hidden="true" />
+                              </button>
+                            }
                             // A converted source is a protected audit record: the
                             // backend rejects edits and deletion, so the actions
                             // are not offered.
-                            actions={
+                            items={
                               transaction.financiallyActive
                                 ? [
                                     { label: 'Editar', onSelect: () => openEdit(transaction) },

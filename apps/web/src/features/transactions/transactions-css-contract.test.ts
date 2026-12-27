@@ -73,8 +73,8 @@ describe('contrato da folha de estilo de transações', () => {
   })
 
   it('o botão do menu da linha é o de ícone de 24 px do kit, e a folha não lhe dá outro tamanho', () => {
-    const rowMenu = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'RowMenu.tsx'), 'utf8')
-    expect(rowMenu).toMatch(/buttonVariants\(\{ variant: 'ghost', size: 'icon-xs' \}\)/)
+    const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'TransactionsPage.tsx'), 'utf8')
+    expect(page).toMatch(/buttonVariants\(\{ variant: 'ghost', size: 'icon-xs' \}\),[\s\S]{0,240}'tx-menu-button/)
     const button = rules.filter((rule) => rule.selector.includes('.tx-menu-button'))
     for (const rule of button) expect(rule.body).not.toMatch(/(^|[\s;-])(width|height)\s*:/)
   })
@@ -97,10 +97,11 @@ describe('contrato da folha de estilo de transações', () => {
 
   it('o menu da linha tem ao menos 128 px e cresce com o rótulo mais longo', () => {
     const read = (path: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), path), 'utf8')
-    // The kit's surface keeps the floor; the row menu trades the anchor's width
+    // The kit's surface keeps the floor; the app's menu trades the anchor's width
     // (the 24px button) for the width of what it holds, up to the room there is.
     expect(read('../../components/ui/dropdown-menu.tsx')).toMatch(/"cn-menu-target [^"]*\bmin-w-32\b/)
-    const popup = /<DropdownMenuContent[\s\S]*?className="([^"]*)"/.exec(read('RowMenu.tsx'))?.[1].split(' ')
+    const menu = read('../../components/ActionMenu.tsx')
+    const popup = /<DropdownMenuContent[\s\S]*?className="([^"]*)"/.exec(menu)?.[1].split(' ')
     expect(popup).toEqual(expect.arrayContaining(['w-max', 'max-w-(--available-width)']))
   })
 
@@ -167,7 +168,7 @@ describe('contrato da janela do aplicativo (a partir de 48rem, o md: do kit)', (
   it.each([
     'transactions.css',
     'TransactionsPage.tsx',
-    'RowMenu.tsx',
+    '../../components/ActionMenu.tsx',
     'EmptyLedger.tsx',
     'PaymentText.tsx',
     '../../components/MonthPicker.css',

@@ -1,6 +1,14 @@
-import { useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { Fragment, useCallback, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import { cn } from 'cn'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  DropdownMenuUnavailableItem,
+} from './ui/dropdown-menu'
 import './ActionMenu.css'
 
 export interface ActionMenuItem {
@@ -28,6 +36,9 @@ interface ActionMenuProps {
 /** Room kept between the menu and the edge of what is visible. */
 const EDGE_GAP = 8
 
+/** The items the keys can land on. */
+const REACHABLE = '[role="menuitem"]:not([data-disabled])'
+
 /**
  * The margins the menu must stay out of: the window edges, plus the app shell's
  * fixed bars (page header on top, phone tab bar at the bottom).
@@ -48,131 +59,150 @@ function visibleMargins() {
 }
 
 /**
- * A button that opens a short list of actions. Radix supplies the menu pattern
- * (roles, arrows, Home/End, typeahead, Escape, placement); what is added here:
- * it opens on click, so a scroll that starts on the button does not open it;
- * ArrowUp opens on the last item; Tab leaves the menu; and the button holds the
- * focus before an action runs, so a dialog the action opens returns to it.
+ * A button that opens a short list of actions, on the kit's dropdown menu. Base
+ * UI supplies the menu pattern (roles, arrows, Home/End, typeahead, Escape,
+ * placement); what is added here: it opens on click only, so a scroll that
+ * starts on the button does not open it; an item is focused however it was
+ * opened (ArrowUp: the last one); Tab leaves the menu; Escape returns to the
+ * button and brings it into view; the button holds the focus before an action
+ * runs, so a dialog the action opens returns to it; the menu opens clear of the
+ * fixed header, then scrolls with its button, under that header, and is not seen
+ * while the button is out of view; a link item stays a link; a disabled item
+ * cannot be reached or chosen.
  */
 export default function ActionMenu({ label, trigger, items }: ActionMenuProps) {
-  // Measured on each opening; the menu is open while there is a measure.
-  const [margins, setMargins] = useState<ReturnType<typeof visibleMargins>>()
-  const open = margins !== undefined
+  const [open, setOpen] = useState(false)
+  // Measured on each opening, and kept while the closing menu fades out.
+  const [place, setPlace] = useState<{
+    margins: ReturnType<typeof visibleMargins>
+    /** The modal dialog the button is in: outside it the menu would be inert. */
+    dialog: HTMLDialogElement | null
+  }>()
   const triggerRef = useRef<HTMLButtonElement>(null)
+  // The item to start on, by how the button was used.
   const entry = useRef<'first' | 'last'>('first')
-  // Set when the focus is already where it belongs, so closing must not move it.
-  const focusPlaced = useRef(false)
+  // Set until that item has the focus.
+  const landing = useRef(false)
 
-  // The menu opens with an item focused, however it was opened (Radix focuses
-  // the panel after a click). Radix hands this handler to its focus scope but
-  // leaves it out of its types, hence the spread.
-  const openingFocus = {
-    onOpenAutoFocus(event: Event) {
-      const enabled = (event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
-        '[role="menuitem"]:not([data-disabled])',
-      )
-      const target = enabled[entry.current === 'last' ? enabled.length - 1 : 0]
-      if (!target) return
-      event.preventDefault()
+  // As the menu is drawn, not a frame later: a press leaves the focus on the
+  // panel, and a key pressed at once would find no item focused. A microtask,
+  // for the items to have taken their places in the list by then.
+  const land = useCallback((menu: HTMLElement | null) => {
+    if (!menu || !landing.current) return
+    queueMicrotask(() => {
+      const reachable = menu.querySelectorAll<HTMLElement>(REACHABLE)
+      const target = reachable[entry.current === 'last' ? reachable.length - 1 : 0]
+      if (!target || !landing.current) return
+      landing.current = false
       target.focus({ preventScroll: true })
-      // The height limit arrives when the menu is placed, after this: on the
-      // next frame a short menu scrolls down to a focused last item.
-      if (entry.current === 'last') {
-        requestAnimationFrame(() => {
-          if (document.activeElement === target) target.scrollIntoView?.({ block: 'nearest' })
-        })
-      }
-    },
-  }
+    })
+  }, [])
 
-  function setOpen(next: boolean, from: 'first' | 'last' = 'first') {
-    if (next) {
-      entry.current = from
-      focusPlaced.current = false
-    }
-    setMargins(next ? visibleMargins() : undefined)
+  function change(next: boolean) {
+    landing.current = next
+    if (next) setPlace({ margins: visibleMargins(), dialog: triggerRef.current?.closest('dialog') ?? null })
+    setOpen(next)
   }
 
   return (
-    <DropdownMenu.Root open={open} onOpenChange={(next) => setOpen(next)} modal={false}>
-      <DropdownMenu.Trigger
-        asChild
+    <DropdownMenu
+      open={open}
+      onOpenChange={(next, details) => {
+        // The library gives the focus back without scrolling. After Escape the
+        // page goes to the button.
+        if (!next && details.reason === 'escape-key') triggerRef.current?.focus()
+        change(next)
+      }}
+      modal={false}
+    >
+      <DropdownMenuTrigger
         ref={triggerRef}
-        // Radix opens on pointerdown unless the event says it was handled. Only
-        // that flag is set: a real preventDefault() would also stop the mouse
-        // from focusing the button, as a plain button does on a click.
+        render={trigger}
+        // What the app's button sheet reads to keep the button lit while open.
+        data-state={open ? 'open' : 'closed'}
+        // The kit's trigger opens on press; only its click is left to open it.
         onPointerDown={(event) => {
-          event.defaultPrevented = true
+          entry.current = 'first'
+          event.preventBaseUIHandler()
         }}
-        onClick={() => setOpen(!open)}
+        onMouseDown={(event) => event.preventBaseUIHandler()}
         onKeyDown={(event) => {
-          if (event.key !== 'ArrowUp') return
-          event.preventDefault()
-          setOpen(true, 'last')
+          entry.current = event.key === 'ArrowUp' ? 'last' : 'first'
+        }}
+      />
+      <DropdownMenuContent
+        data-kit=""
+        // The kit sizes its menu by the button, which may be an icon alone: size
+        // it by what it holds instead, over the kit's 128px floor.
+        className="action-menu w-max max-w-(--available-width)"
+        aria-label={label}
+        aria-labelledby={undefined}
+        align="end"
+        collisionPadding={place?.margins}
+        container={place?.dialog ?? undefined}
+        positionMethod={place?.dialog ? 'fixed' : undefined}
+        ref={land}
+        // Opened again while still fading out, it is not drawn anew.
+        onFocus={(event) => {
+          if (event.target === event.currentTarget) land(event.currentTarget)
+        }}
+        // No `finalFocus`: by default the closing menu gives the focus back to
+        // its button only when nothing else took it. A callback would take it
+        // back from whatever a press outside just focused.
+        // Tab: the focus goes to the button and the browser moves on from there;
+        // Shift+Tab stops on the button.
+        onKeyDownCapture={(event) => {
+          // The library goes round the ends a frame later; this menu at once.
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(REACHABLE))
+            const [from, to] = [items[0], items[items.length - 1]]
+            const [end, next] = event.key === 'ArrowDown' ? [to, from] : [from, to]
+            if (document.activeElement !== end) return
+            event.preventDefault()
+            event.stopPropagation()
+            next.focus()
+            return
+          }
+          if (event.key !== 'Tab') return
+          event.stopPropagation()
+          if (event.shiftKey) event.preventDefault()
+          triggerRef.current?.focus()
+          change(false)
         }}
       >
-        {trigger}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          className="action-menu"
-          aria-label={label}
-          aria-labelledby={undefined}
-          align="end"
-          sideOffset={4}
-          collisionPadding={margins}
-          loop
-          {...openingFocus}
-          // Radix swallows Tab inside a menu. Hand the focus to the button and
-          // let the browser move on from there; Shift+Tab stops on the button.
-          onKeyDownCapture={(event) => {
-            if (event.key !== 'Tab') return
-            event.stopPropagation()
-            if (event.shiftKey) event.preventDefault()
-            focusPlaced.current = true
-            triggerRef.current?.focus()
-            setOpen(false)
-          }}
-          // A press on the button is its own click's business, not an outside one.
-          onInteractOutside={(event) => {
-            if (triggerRef.current?.contains(event.target as Node)) event.preventDefault()
-          }}
-          onCloseAutoFocus={(event) => {
-            if (focusPlaced.current) event.preventDefault()
-          }}
-        >
-          {items.map((item) => {
-            const content = (
-              <>
-                {item.icon}
-                {item.label}
-              </>
-            )
-            return (
-              <DropdownMenu.Item
-                key={item.label}
-                asChild={item.to !== undefined}
-                className={[
-                  'action-menu-item',
-                  item.danger && 'action-menu-item-danger',
-                  item.divided && 'action-menu-item-divided',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                aria-label={item.accessibleName}
-                disabled={item.disabled}
-                onSelect={() => {
-                  focusPlaced.current = true
-                  triggerRef.current?.focus()
-                  item.onSelect?.()
-                }}
-              >
-                {item.to === undefined ? content : <Link to={item.to}>{content}</Link>}
-              </DropdownMenu.Item>
-            )
-          })}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+        {items.map((item) => {
+          const shared = {
+            className: cn('action-menu-item', item.danger && 'action-menu-item-danger'),
+            variant: item.danger ? ('destructive' as const) : ('default' as const),
+            'aria-label': item.accessibleName,
+          }
+          const content = (
+            <>
+              {item.icon}
+              {item.label}
+            </>
+          )
+          return (
+            <Fragment key={item.label}>
+              {item.divided && <DropdownMenuSeparator />}
+              {item.disabled ? (
+                <DropdownMenuUnavailableItem {...shared}>{content}</DropdownMenuUnavailableItem>
+              ) : (
+                <DropdownMenuItem
+                  {...shared}
+                  render={item.to === undefined ? undefined : <Link to={item.to} />}
+                  onClick={() => {
+                    triggerRef.current?.focus()
+                    item.onSelect?.()
+                  }}
+                >
+                  {content}
+                </DropdownMenuItem>
+              )}
+            </Fragment>
+          )
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

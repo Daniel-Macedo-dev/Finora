@@ -1,14 +1,12 @@
-/// <reference types="node" />
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import ActionMenu, { type ActionMenuItem } from './ActionMenu'
+import ConfirmDialog from './ConfirmDialog'
 import Dialog from './Dialog'
+import FormActions from './FormActions'
 
 function Harness({ items }: { items?: ActionMenuItem[] }) {
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -46,7 +44,7 @@ function Harness({ items }: { items?: ActionMenuItem[] }) {
 
 const trigger = () => screen.getByRole('button', { name: 'Mais ações' })
 const item = (name: string) => screen.getByRole('menuitem', { name })
-/** Radix moves the focus after closing on a timer: let it run before asserting. */
+/** The focus moves after closing, outside React: let it run before asserting. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10))
 
 describe('ActionMenu', () => {
@@ -225,17 +223,175 @@ describe('ActionMenu', () => {
     expect(screen.getByText('chegou')).toBeInTheDocument()
   })
 
-  it('gives every item a 44px target', () => {
-    // jsdom has no layout: the size is a rule of the stylesheet.
-    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'ActionMenu.css'), 'utf8')
-    expect(css.match(/\.action-menu-item\s*\{[^}]*\}/)?.[0]).toContain('min-height: var(--target-min)')
+  it('draws the menu and its items with the kit sizes', async () => {
+    render(<Harness />)
+    await userEvent.click(trigger())
+
+    expect(screen.getByRole('menu')).toHaveClass('action-menu', 'p-1')
+    expect(item('Arquivar')).toHaveClass('action-menu-item', 'py-1', 'px-1.5', 'rounded-md', 'text-sm')
+    expect(item('Excluir')).toHaveClass('action-menu-item', 'action-menu-item-danger')
   })
 
-  it('never grows past the window: it scrolls, and the items keep their height', () => {
-    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'ActionMenu.css'), 'utf8')
-    const menu = css.match(/\.action-menu\s*\{[^}]*\}/)?.[0]
-    expect(menu).toMatch(/max-height: var\(--radix-dropdown-menu-content-available-height[,)]/)
-    expect(menu).toContain('overflow-y: auto')
-    expect(css.match(/\.action-menu-item\s*\{[^}]*\}/)?.[0]).toContain('flex-shrink: 0')
+  it('never grows past the window: it scrolls instead', async () => {
+    render(<Harness />)
+    await userEvent.click(trigger())
+
+    expect(screen.getByRole('menu')).toHaveClass(
+      'max-h-(--available-height)',
+      'max-w-(--available-width)',
+      'overflow-y-auto',
+    )
+  })
+
+  it('gives the button the focus before the action runs', async () => {
+    let focused: Element | null = null
+    render(<Harness items={[{ label: 'Pausar', onSelect: () => (focused = document.activeElement) }]} />)
+    await userEvent.click(trigger())
+
+    await userEvent.click(item('Pausar'))
+
+    expect(focused).toBe(trigger())
+  })
+
+  // A browser scrolls to what takes the focus unless the call asks it not to,
+  // and jsdom has no scrolling: what the calls ask for is what can be read.
+  it('brings its button back into view when Escape closes it', async () => {
+    render(<Harness />)
+    await userEvent.click(trigger())
+    await waitFor(() => expect(item('Arquivar')).toHaveFocus())
+    const focus = vi.spyOn(trigger(), 'focus')
+
+    await userEvent.keyboard('{Escape}')
+
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    await settle()
+    expect(trigger()).toHaveFocus()
+    expect(focus.mock.calls[0]?.[0]?.preventScroll).not.toBe(true)
+  })
+
+  it('passes the arrows over a disabled item', async () => {
+    render(<Harness items={[{ label: 'Editar' }, { label: 'Pausar', disabled: true }, { label: 'Excluir' }]} />)
+    await userEvent.click(trigger())
+    await waitFor(() => expect(item('Editar')).toHaveFocus())
+
+    await userEvent.keyboard('{ArrowDown}')
+
+    await waitFor(() => expect(item('Excluir')).toHaveFocus())
+  })
+})
+
+describe('inside a modal dialog', () => {
+  // A popup drawn outside a modal dialog is inert, and under its backdrop.
+  it('draws the menu inside the dialog, and Escape closes the menu alone', async () => {
+    const onClose = vi.fn()
+    render(
+      <MemoryRouter>
+        <Dialog open title="Editar item" onClose={onClose}>
+          <ActionMenu
+            label="Ações de Mercado"
+            trigger={<button type="button">Mais ações</button>}
+            items={[{ label: 'Arquivar' }]}
+          />
+        </Dialog>
+      </MemoryRouter>,
+    )
+    await userEvent.click(trigger())
+
+    expect(screen.getByRole('dialog', { name: 'Editar item' })).toContainElement(screen.getByRole('menu'))
+    await userEvent.keyboard('{Escape}')
+
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  // The offline sweep turns buttons off and says why in their `title`: the
+  // pointer has to reach them for it to show.
+  it('lets a disabled button of a confirmation show its title', () => {
+    render(
+      <ConfirmDialog open busy title="Pausar" message="Pausar Mercado?" onConfirm={() => {}} onCancel={() => {}} />,
+    )
+
+    for (const button of [
+      screen.getByRole('button', { name: 'Cancelar' }),
+      screen.getByRole('button', { name: 'Aguarde…' }),
+    ]) {
+      expect(button).toBeDisabled()
+      expect(button).toHaveClass('disabled:cursor-not-allowed')
+      expect(button.className).not.toMatch(/(^|\s)(disabled:)?pointer-events-none(\s|$)/)
+      button.title = 'Indisponível sem conexão'
+      expect(screen.getByTitle('Indisponível sem conexão')).toBe(button)
+      button.removeAttribute('title')
+    }
+  })
+})
+
+describe('the dialogs of the kit', () => {
+  const frame = () => screen.getByRole('dialog')
+
+  it('frames a dialog on the kit, leaving what is inside to its own rules', () => {
+    render(
+      <Dialog open title="Editar item" onClose={() => {}}>
+        <input aria-label="Nome" />
+      </Dialog>,
+    )
+
+    expect(frame()).toHaveAttribute('data-kit', 'self')
+    // The width is a variable a page sheet can override (Dialog.css reads it).
+    expect(frame()).toHaveClass('dialog', 'p-4', 'gap-4', 'rounded-xl', '[--dialog-width:--theme(--container-lg)]')
+    expect(screen.getByRole('button', { name: 'Fechar' })).toHaveClass('size-8')
+  })
+
+  it('gives the two-column form the wider frame', () => {
+    render(
+      <Dialog open wide title="Novo cartão" onClose={() => {}}>
+        <input aria-label="Nome" />
+      </Dialog>,
+    )
+
+    expect(frame()).toHaveClass('[--dialog-width:--theme(--container-2xl)]')
+    expect(frame()).not.toHaveClass('[--dialog-width:--theme(--container-lg)]')
+  })
+
+  it('asks a confirmation in the narrow frame, its buttons the kit’s under a rule', () => {
+    render(<ConfirmDialog open danger title="Excluir" message="Excluir?" onConfirm={() => {}} onCancel={() => {}} />)
+
+    expect(frame()).toHaveClass('sm:max-w-sm')
+    const confirm = screen.getByRole('button', { name: 'Confirmar' })
+    expect(confirm).toHaveClass('btn', 'btn-danger', 'h-auto', 'min-h-8', 'rounded-lg')
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toHaveClass('btn', 'btn-secondary', 'rounded-lg')
+    expect(confirm.parentElement).toHaveClass('form-footer', 'border-t', 'p-4')
+  })
+
+  it('asks whether to discard in the narrow frame', async () => {
+    render(
+      <Dialog open title="Novo item" onClose={() => {}}>
+        <input aria-label="Nome" />
+      </Dialog>,
+    )
+    await userEvent.type(screen.getByRole('textbox', { name: 'Nome' }), 'Pão')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Fechar' }))
+
+    expect(screen.getByRole('alertdialog')).toHaveClass('sm:max-w-sm')
+    expect(screen.getByRole('button', { name: 'Descartar' })).toHaveClass('btn', 'btn-danger', 'rounded-lg')
+  })
+
+  it('draws the form footer with the kit, the submit button still submitting', async () => {
+    const onSubmit = vi.fn((event: FormEvent) => event.preventDefault())
+    render(
+      <Dialog open title="Novo item" onClose={() => {}}>
+        <form onSubmit={onSubmit}>
+          <FormActions busy={false} submitLabel="Salvar" onCancel={() => {}} />
+        </form>
+      </Dialog>,
+    )
+
+    const submit = screen.getByRole('button', { name: 'Salvar' })
+    expect(submit).toHaveAttribute('type', 'submit')
+    expect(submit).toHaveClass('btn', 'btn-primary', 'rounded-lg')
+    expect(submit.parentElement).toHaveClass('form-footer', 'border-t')
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toHaveAttribute('type', 'button')
+    await userEvent.click(submit)
+    expect(onSubmit).toHaveBeenCalledOnce()
   })
 })
