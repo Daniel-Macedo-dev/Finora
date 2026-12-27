@@ -72,12 +72,15 @@ test('the installer points the Start menu shortcut at the packed icon and keeps 
     .filter((line) => line && !line.startsWith(';'))
 
   // An update keeps the old shortcut: it is rewritten only if it is there, never created.
+  // The old "Electron" shortcut goes before Finora's is written, and Windows is told at the end.
   assert.deepEqual(lines, [
+    '!insertmacro finoraRemoveElectronShortcut "$SMPROGRAMS\\Electron.lnk" "$appExe"',
     '${if} ${FileExists} "$newStartMenuLink"',
     'CreateShortCut "$newStartMenuLink" "$appExe" "" "$INSTDIR\\resources\\icon.ico" 0 "" "" "${APP_DESCRIPTION}"',
     'ClearErrors',
     'WinShell::SetLnkAUMI "$newStartMenuLink" "${APP_ID}"',
     '${endIf}',
+    "System::Call 'Shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'",
   ])
   assert.ok(nsh.startsWith('\uFEFF'), 'makensis reads the accents only with the UTF-8 BOM')
 })
