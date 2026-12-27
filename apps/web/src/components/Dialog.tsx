@@ -34,15 +34,28 @@ interface DialogProps {
   dirty?: boolean
   /** false while nothing is worth keeping; a refused save overrides it. */
   askBeforeClose?: boolean
-  /** Draws the dialog, its question and its footer buttons with the interface kit. */
-  kit?: boolean
+  /** For a question to confirm: the kit's narrow frame. */
+  narrow?: boolean
 }
 
 interface DialogGuard {
   /** Runs `proceed` at once, or after asking when what was typed would be lost. */
   requestClose: (proceed: () => void) => void
-  kit: boolean
 }
+
+/* The widths that are not a question's are a variable, read by Dialog.css: a page
+   sheet with a wider content sets `width` and is obeyed. */
+const WIDTH = '[--dialog-width:--theme(--container-lg)]'
+const WIDE = '[--dialog-width:--theme(--container-2xl)]'
+const NARROW = 'sm:max-w-sm'
+
+/* The frame pads the sides and the top, so a page sheet's padding on the body
+   would be added to it. Content that scrolls itself marks itself with
+   `data-fills`, and is then given the height that is left. */
+const BODY = cn(
+  'dialog-body p-0 pb-4',
+  'has-[>[data-fills]]:flex has-[>[data-fills]]:min-h-0 has-[>[data-fills]]:flex-col',
+)
 
 const DialogContext = createContext<DialogGuard | null>(null)
 
@@ -143,7 +156,7 @@ export default function Dialog({
   busy = false,
   dirty = false,
   askBeforeClose = true,
-  kit = false,
+  narrow = false,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -190,9 +203,8 @@ export default function Dialog({
         if (latest.current.needsAsking()) setQuestion({ proceed })
         else proceed()
       },
-      kit,
     }),
-    [kit],
+    [],
   )
 
   // Chromium lets a page refuse only the first `cancel`, so Esc is stopped at
@@ -274,9 +286,10 @@ export default function Dialog({
     <DialogContext value={guard}>
       <dialog
         ref={ref}
-        // `dialog` stays on the kit's look too: it holds the page still behind.
-        className={kit ? cn('dialog', dialogContentClass, wide && 'sm:max-w-2xl') : `dialog ${wide ? 'dialog-wide' : ''}`}
-        data-kit={kit ? '' : undefined}
+        // `dialog` holds the page still behind, and is what page sheets reach.
+        className={cn('dialog', dialogContentClass, narrow ? NARROW : wide ? WIDE : WIDTH)}
+        // The frame alone is on the kit: what a page puts inside keeps its rules.
+        data-kit="self"
         aria-label={title}
         // Both bubble from inside: a nested dialog, a dismissed file picker.
         onClose={(event) => {
@@ -298,18 +311,16 @@ export default function Dialog({
         }}
       >
         <DialogHeader
-          kit={kit}
           title={title}
           disabled={held}
           onClose={() => guard.requestClose(() => onClose())}
         />
-        <div className={kit ? 'dialog-body flex min-h-0 flex-col gap-4 p-0' : 'dialog-body'}>
+        <div className={BODY}>
           <DialogBusyContext.Provider value={tellFooterSave}>{children}</DialogBusyContext.Provider>
         </div>
       </dialog>
       {question && (
         <DiscardQuestion
-          kit={kit}
           onKeep={() => setQuestion(null)}
           onDiscard={() => {
             setQuestion(null)
@@ -325,50 +336,31 @@ interface DialogHeaderProps {
   title: string
   onClose: () => void
   disabled?: boolean
-  kit: boolean
 }
 
-function DialogHeader({ title, onClose, disabled, kit }: DialogHeaderProps) {
-  if (kit) {
-    return (
-      <KitHeader>
-        {/* Room for the button, which sits over the corner. */}
-        <KitTitle className="pr-8">{title}</KitTitle>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="absolute top-2 right-2"
-          onClick={onClose}
-          disabled={disabled}
-          aria-label="Fechar"
-        >
-          <X aria-hidden="true" />
-        </Button>
-      </KitHeader>
-    )
-  }
+function DialogHeader({ title, onClose, disabled }: DialogHeaderProps) {
   return (
-    <div className="dialog-header">
-      <h2 className="dialog-title">{title}</h2>
-      <button
-        type="button"
-        className="dialog-close"
+    <KitHeader data-kit="">
+      {/* Room for the button, which sits over the corner. */}
+      <KitTitle className="pr-8">{title}</KitTitle>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="absolute top-2 right-2"
         onClick={onClose}
         disabled={disabled}
-        // As a disabled .btn looks.
-        style={disabled ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
         aria-label="Fechar"
       >
-        <X size={18} aria-hidden="true" />
-      </button>
-    </div>
+        <X aria-hidden="true" />
+      </Button>
+    </KitHeader>
   )
 }
 
 const QUESTION = 'Descartar o que você preencheu?'
 
 /** Asked over the form, which stays as it is underneath. */
-function DiscardQuestion({ kit, onKeep, onDiscard }: { kit: boolean; onKeep: () => void; onDiscard: () => void }) {
+function DiscardQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const keep = useRef<HTMLButtonElement>(null)
   const textId = useId()
@@ -389,41 +381,36 @@ function DiscardQuestion({ kit, onKeep, onDiscard }: { kit: boolean; onKeep: () 
     <dialog
       ref={ref}
       role="alertdialog"
-      className={kit ? cn('dialog', dialogContentClass) : 'dialog'}
-      data-kit={kit ? '' : undefined}
+      className={cn('dialog', dialogContentClass, NARROW)}
+      data-kit="self"
       aria-label={QUESTION}
       aria-describedby={textId}
       onClose={onKeep}
       onCancel={onKeep}
     >
-      <DialogHeader kit={kit} title={QUESTION} onClose={onKeep} />
-      {kit ? (
-        <>
-          <AlertDialogDescription id={textId}>{lost}</AlertDialogDescription>
-          <AlertDialogFooter>
-            <Button ref={keep} variant="outline" onClick={onKeep} data-offline-allowed="true">
-              Continuar preenchendo
-            </Button>
-            <Button variant="destructive" onClick={onDiscard} data-offline-allowed="true">
-              Descartar
-            </Button>
-          </AlertDialogFooter>
-        </>
-      ) : (
-        <div className="dialog-body">
-          <p id={textId} className="dialog-question-text">
-            {lost}
-          </p>
-          <div className="form-footer">
-            <button ref={keep} type="button" className="btn btn-secondary" onClick={onKeep} data-offline-allowed="true">
-              Continuar preenchendo
-            </button>
-            <button type="button" className="btn btn-danger" onClick={onDiscard} data-offline-allowed="true">
-              Descartar
-            </button>
-          </div>
-        </div>
-      )}
+      <DialogHeader title={QUESTION} onClose={onKeep} />
+      <div data-kit="" className="dialog-body flex flex-col gap-4 pb-4">
+        <AlertDialogDescription id={textId}>{lost}</AlertDialogDescription>
+        <AlertDialogFooter className="form-footer">
+          <Button
+            ref={keep}
+            variant="outline"
+            className={cn('btn btn-secondary', 'h-auto min-h-8 py-1 whitespace-normal')}
+            onClick={onKeep}
+            data-offline-allowed="true"
+          >
+            Continuar preenchendo
+          </Button>
+          <Button
+            variant="destructive"
+            className={cn('btn btn-danger', 'h-auto min-h-8 py-1 whitespace-normal')}
+            onClick={onDiscard}
+            data-offline-allowed="true"
+          >
+            Descartar
+          </Button>
+        </AlertDialogFooter>
+      </div>
     </dialog>
   )
 }
@@ -445,16 +432,15 @@ export function DialogCancelButton({
 }: DialogCancelButtonProps) {
   const dialog = useContext(DialogContext)
   const leave = () => (dialog && !goesBack ? dialog.requestClose(onCancel) : onCancel())
-  if (dialog?.kit) {
-    return (
-      <Button variant="outline" className="h-auto min-h-8 py-1 whitespace-normal" onClick={leave} disabled={disabled}>
-        {children}
-      </Button>
-    )
-  }
   return (
-    <button type="button" className="btn btn-secondary" onClick={leave} disabled={disabled}>
+    // `btn` for the page sheets that lay a footer's buttons out.
+    <Button
+      variant="outline"
+      className={cn('btn btn-secondary', 'h-auto min-h-8 py-1 whitespace-normal')}
+      onClick={leave}
+      disabled={disabled}
+    >
       {children}
-    </button>
+    </Button>
   )
 }

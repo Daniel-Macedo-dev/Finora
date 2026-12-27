@@ -1,14 +1,10 @@
-/* Dialog: radius 18, a hairline and the overlay shadow. A bottom sheet below 640px.
-   Presence is the one place motion lives (dur-enter, ease). */
+/* The frame of a dialog is the kit's (components/ui/dialog). Here is what a page
+   sheet has to be able to change: where it sits, how wide and how tall it is,
+   and how a footer is laid out. Presence is the one place motion lives. */
 
 .dialog {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--elev-overlay);
-  background: var(--bg-surface);
-  color: var(--ink-primary);
-  padding: 0;
-  width: min(480px, calc(100vw - 2rem));
+  margin: auto;
+  width: min(var(--dialog-width, 100%), calc(100vw - 2rem));
   /* Dynamic viewport units: on a phone the browser bar must not push the last
      item out of reach. */
   max-height: calc(100dvh - 4rem);
@@ -17,63 +13,20 @@
   overscroll-behavior: contain;
 }
 
-.dialog-wide {
-  width: min(640px, calc(100vw - 2rem));
-}
-
 .dialog::backdrop {
   background: var(--backdrop);
 }
 
-.dialog-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md);
-  border-bottom: 1px solid var(--border);
-}
-
-.dialog-title {
-  font-size: var(--fs-title);
-  font-weight: var(--fw-strong);
-}
-
-.dialog-body {
-  padding: var(--space-md);
-}
-
-/* The question asked over a filled form before it is closed. */
-.dialog-question-text {
-  color: var(--ink-secondary);
+/* "Ir para" pads its own field, list and foot, and so runs to the edges: these
+   margins give back the frame's padding and the body's. */
+.dialog > .dialog-body:has(> .goto) {
+  margin: calc(-1 * var(--space-md));
 }
 
 /* A modal holds the page still: the sheet scrolls on its own, the page behind it
    does not follow (the "Mais" sheet included). */
 body:has(dialog.dialog[open]) {
   overflow: hidden;
-}
-
-/* The close button: a 44px target with no border at rest; the hover fills it. */
-.dialog-close {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: var(--target-min);
-  height: var(--target-min);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--ink-secondary);
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .dialog-close:hover {
-    background: var(--surface-subtle);
-    color: var(--ink-primary);
-  }
 }
 
 /* The footer of a form in a dialog is closed off by a divider at every width. */
@@ -83,43 +36,41 @@ body:has(dialog.dialog[open]) {
 
 /* The room around that divider, only for a footer no page sheet lays out itself
    (the transaction form, the commitment sheet, the rate import and the wishlist
-   foot keep their own). The selectors weigh no more than one class, so a page's
-   own spacing wins whichever sheet loads last. */
-:where(.dialog) .form-footer:where(:not(.tx-form > *, .commitment-sheet *, .fx-import > *, .wishlist-form-foot > *)) {
+   foot keep their own). A kit question already spaces its footer. The selectors
+   weigh no more than one class, so a page's own spacing wins whichever sheet
+   loads last. */
+:where(.dialog) .form-footer:where(:not(.tx-form > *, .commitment-sheet *, .fx-import > *, .wishlist-form-foot > *, [data-slot='alert-dialog-footer'])) {
   margin-top: var(--space-md);
   padding-top: var(--space-md);
 }
 
-/* These two already have a divider: on the wishlist foot around the footer, and
-   as a shadow on the import bar. */
+/* A footer a page writes itself looks as the kit's does (FormActions and
+   ConfirmDialog say it with the kit's classes): a band to the edges of the
+   dialog, closing it when it is the last thing in it. One inside a note is that
+   note's own, not the dialog's. */
+:where(.dialog) .form-footer:where(:not([data-slot], .commitment-sheet *, .fx-import > *, .lc-note > *)) {
+  margin-inline: calc(-1 * var(--space-md));
+  padding-inline: var(--space-md);
+  padding-bottom: var(--space-md);
+  background: color-mix(in oklab, var(--bg-subtle) 50%, var(--bg-surface));
+}
+
+:where(.dialog) .form-footer:where(:last-child:not([data-slot], .commitment-sheet *, .fx-import > *, .lc-note > *)) {
+  margin-bottom: calc(-1 * var(--space-md));
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+}
+
+/* The import bar already has a divider, as a shadow; and in the wishlist foot
+   the buttons' own footer draws the rule. */
 .dialog :where(.wishlist-form-foot, .fx-import) > .form-footer {
   border-top: 0;
 }
 
+/* Too narrow for a row, the buttons stack with the main one on top. A page sheet
+   that wants another order says so, and wins. */
 @media (max-width: 639.98px) {
-  .dialog,
-  .dialog-wide {
-    /* Never wider than the screen. A percentage alone follows the layout
-       viewport, which a phone stretches to fit whatever overflows the page
-       behind (large text does that), and the sheet's buttons would be cut. */
-    width: min(100%, 100vw);
-    max-width: min(100%, 100vw);
-    max-height: calc(100dvh - 2rem);
-    margin: auto 0 0;
-    border-width: 1px 0 0;
-    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  }
-
-  /* The drag cue of a bottom sheet: a 36x4 pill, decorative (there is no drag). */
-  .dialog[open]::before {
-    content: '';
-    display: block;
-    flex: none;
-    width: 36px;
-    height: 4px;
-    margin: var(--space-sm) auto 0;
-    border-radius: var(--radius-full);
-    background: var(--border-rule);
+  :where(.dialog .form-footer) {
+    flex-direction: column-reverse;
   }
 }
 
@@ -151,22 +102,6 @@ body:has(dialog.dialog[open]) {
 
     to {
       opacity: 1;
-    }
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) and (max-width: 639.98px) {
-  .dialog[open] {
-    animation-name: dialog-sheet-in;
-  }
-
-  @keyframes dialog-sheet-in {
-    from {
-      transform: translateY(100%);
-    }
-
-    to {
-      transform: none;
     }
   }
 }

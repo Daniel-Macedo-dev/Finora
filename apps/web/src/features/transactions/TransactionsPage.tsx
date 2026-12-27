@@ -670,27 +670,29 @@ export default function TransactionsPage() {
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
-      <Dialog kit open={deleting !== null} title="Excluir transação" onClose={deletion.close}>
-        <AlertDialogDescription className="wrap-anywhere">
-          {`Excluir "${deleting?.description}"? Essa ação não pode ser desfeita.`}
-        </AlertDialogDescription>
-        {deletion.error != null && (
-          <div role="alert" className="field-error">
-            {errorMessage(deletion.error)}
-          </div>
-        )}
-        <AlertDialogFooter>
-          <Button variant="outline" onClick={deletion.close} disabled={deletion.sending}>
-            Cancelar
-          </Button>
-          <Button
-            variant="destructive"
-            onClick={handleDelete}
-            disabled={deletion.sending || deletion.blocked}
-          >
-            {deletion.sending ? 'Aguarde…' : 'Excluir'}
-          </Button>
-        </AlertDialogFooter>
+      <Dialog open={deleting !== null} title="Excluir transação" onClose={deletion.close} narrow>
+        <div data-kit="" className="flex flex-col gap-4">
+          <AlertDialogDescription className="wrap-anywhere">
+            {`Excluir "${deleting?.description}"? Essa ação não pode ser desfeita.`}
+          </AlertDialogDescription>
+          {deletion.error != null && (
+            <div role="alert" className="field-error">
+              {errorMessage(deletion.error)}
+            </div>
+          )}
+          <AlertDialogFooter>
+            <Button variant="outline" onClick={deletion.close} disabled={deletion.sending}>
+              Cancelar
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleDelete}
+              disabled={deletion.sending || deletion.blocked}
+            >
+              {deletion.sending ? 'Aguarde…' : 'Excluir'}
+            </Button>
+          </AlertDialogFooter>
+        </div>
       </Dialog>
     </>
   )

@@ -344,7 +344,7 @@ describe('large text on the transactions page', () => {
   it.each(['components/FormActions.tsx', 'components/Dialog.tsx'])(
     'lets the label of the kit footer button of %s wrap',
     (path) => {
-      expect(readFileSync(join(srcDir, path), 'utf8')).toMatch(/className="h-auto min-h-8 py-1 whitespace-normal"/)
+      expect(readFileSync(join(srcDir, path), 'utf8')).toMatch(/'h-auto min-h-8 py-1 whitespace-normal'/)
     },
   )
 

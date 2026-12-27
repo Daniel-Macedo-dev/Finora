@@ -102,18 +102,20 @@ export default function TransactionDialog({
       title={editing ? 'Editar transação' : 'Nova transação'}
       onClose={onClose}
       wide
-      kit
     >
-      <ConnectedForm
-        key={editing?.id ?? 'new'}
-        initial={editing ?? undefined}
-        amountRef={amountRef}
-        lostSave={unanswered.has(record)}
-        busy={createMutation.isPending || updateMutation.isPending}
-        submitError={editing ? updateMutation.error : createMutation.error}
-        onSubmit={handleSubmit}
-        onCancel={onClose}
-      />
+      {/* On the kit whole; its fields scroll on their own, over a held footer. */}
+      <div className="contents" data-kit="" data-fills="">
+        <ConnectedForm
+          key={editing?.id ?? 'new'}
+          initial={editing ?? undefined}
+          amountRef={amountRef}
+          lostSave={unanswered.has(record)}
+          busy={createMutation.isPending || updateMutation.isPending}
+          submitError={editing ? updateMutation.error : createMutation.error}
+          onSubmit={handleSubmit}
+          onCancel={onClose}
+        />
+      </div>
     </Dialog>
   )
 }

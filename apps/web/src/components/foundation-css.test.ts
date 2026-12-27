@@ -456,9 +456,8 @@ describe('discipline in the shared CSS', () => {
     expect(dialog).toMatch(/overflow-y:\s*auto/)
     expect(dialog).toMatch(/overscroll-behavior:\s*contain/)
     expect(dialog).toMatch(/max-height:\s*calc\(100dvh/)
-    // A bottom sheet below 640px, flush with the screen edge and rounded on top.
-    expect(dialog).toMatch(/@media \(max-width: 639\.98px\)[\s\S]*margin:\s*auto 0 0/)
-    expect(dialog).toMatch(/border-radius:\s*var\(--radius-xl\) var\(--radius-xl\) 0 0/)
+    // The kit's frame is centred at every width.
+    expect(dialog).toMatch(/\.dialog \{[^}]*margin:\s*auto;/)
   })
 })
 
@@ -503,11 +502,10 @@ describe('the refined shared components', () => {
   })
 
   it('gives the dialog a target-sized borderless close button, a scroll lock and a divided footer', () => {
-    const close = rule(dialogCss, '.dialog-close')
-    expect(close).toContain('width: var(--target-min)')
-    expect(close).toContain('height: var(--target-min)')
-    expect(close).toContain('border: 0')
-    expect(dialogCss).toMatch(/\.dialog-close:hover\s*\{[^}]*background:\s*var\(--surface-subtle\)/)
+    // The kit's 32px ghost icon button: as large as the app's least target.
+    const source = readFileSync(join(srcDir, 'components', 'Dialog.tsx'), 'utf8')
+    expect(source).toMatch(/variant="ghost"\s+size="icon"\s+className="absolute top-2 right-2"/)
+    expect(indexCss).toMatch(/--target-min:\s*32px/)
     expect(rule(dialogCss, 'body:has(dialog.dialog[open])')).toContain('overflow: hidden')
     expect(rule(dialogCss, '.dialog .form-footer')).toContain('border-top: 1px solid var(--border)')
   })
