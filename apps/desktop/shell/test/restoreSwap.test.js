@@ -40,6 +40,8 @@ const paths = {
   stateFile: path.join(dir, 'shell-state.json'),
 }
 const DATA_FOLDERS = [paths.pgdata, paths.beforeRestore, paths.unpacked]
+const EARLIER = path.join(paths.safetyDir, 'earlier.finora') // the safety copy of an earlier restore
+const GONE = path.join(paths.safetyDir, 'gone.finora') // never there
 
 function put(folder, tree) {
   fs.mkdirSync(folder, { recursive: true })
@@ -91,6 +93,7 @@ function world({ data = 'before', before, halfBefore = false, record: initial, .
   if (before) put(paths.beforeRestore, DATA[before])
   if (halfBefore) removeHalf(paths.beforeRestore)
   if (initial) writeRecord(paths.recordFile, initial)
+  if (initial?.safetyCopy === EARLIER) put(paths.safetyDir, { 'earlier.finora': print(DATA.older) })
   writeState(paths.stateFile, { lastRunVersion: initial?.state === 'started' ? RUNNING : PREVIOUS })
   put(paths.unpacked, DATA.restored)
 
@@ -112,6 +115,7 @@ function world({ data = 'before', before, halfBefore = false, record: initial, .
     stops: 0,
     copies: 0,
     logs: [],
+    events: [], // what was done, in order; "flush" is the flush of the record
     violations: [],
     confirmed: false, // whether "confirmed" ever reached the disk
     healthy: true,
@@ -145,15 +149,30 @@ function world({ data = 'before', before, halfBefore = false, record: initial, .
       const unrecorded = operation === 'rename' && !fs.existsSync(paths.recordFile)
       demand(state === 'erased' || unrecorded, `${operation} of the folder of before with record ${state}`)
     }
+    if (operation === 'rm' && from === paths.beforeRestore && fs.existsSync(from)) {
+      const copy = readRecord(paths.recordFile).record?.safetyCopy
+      demand(Boolean(copy) && fs.existsSync(copy) && fs.statSync(copy).isFile(), 'folder of before removed without its copy')
+    }
     if (operation === 'rm' && from.startsWith(paths.safetyDir)) {
       demand(from.endsWith('.partial'), `removal of ${path.basename(from)} in the safety folder`)
     }
   }
 
+  const recordHandles = new Set()
   const disk = {
-    openSync: (...args) => (step(), fs.openSync(...args)),
+    openSync(file, flags) {
+      step()
+      const handle = fs.openSync(file, flags)
+      recordHandles.delete(handle)
+      if (file === paths.recordFile && flags === 'r+') recordHandles.add(handle)
+      return handle
+    },
     writeFileSync: (...args) => (step(), fs.writeFileSync(...args)),
-    fsyncSync: () => step(), // durability is not what a killed process tests; the order is, below
+    // Durability is not what a killed process tests; the order of the flushes is, below.
+    fsyncSync(handle) {
+      step()
+      if (recordHandles.has(handle)) w.events.push('flush')
+    },
     closeSync: (handle) => {
       fs.closeSync(handle)
       alive()
@@ -166,11 +185,14 @@ function world({ data = 'before', before, halfBefore = false, record: initial, .
       step()
       fs.renameSync(from, to)
       if (next === 'confirmed') w.confirmed = true
+      if (next) w.events.push(`write ${next}`)
+      else if (DATA_FOLDERS.includes(from)) w.events.push(`rename ${path.basename(from)}`)
     },
     rmSync(target, options) {
       alive()
       watch('rm', target)
       if (!fs.existsSync(target)) return
+      if (DATA_FOLDERS.includes(target) || target === paths.recordFile) w.events.push(`rm ${path.basename(target)}`)
       if (fs.statSync(target).isDirectory()) {
         step()
         removeHalf(target)
@@ -181,6 +203,7 @@ function world({ data = 'before', before, halfBefore = false, record: initial, .
     readFileSync: (...args) => (alive(), fs.readFileSync(...args)),
     lstatSync: (...args) => (alive(), fs.lstatSync(...args)),
     readdirSync: (...args) => (alive(), fs.readdirSync(...args)),
+    statSync: (...args) => (alive(), fs.statSync(...args)),
   }
 
   w.options = {
@@ -194,8 +217,7 @@ function world({ data = 'before', before, halfBefore = false, record: initial, .
       },
     },
     log: (line) => w.logs.push(line),
-    readState: () => (alive(), readState(paths.stateFile)),
-    writeState: (state) => (step(), writeState(paths.stateFile, state)),
+    writeState: (state) => (step(), writeState(paths.stateFile, state), w.events.push('version')),
     async makeSafetyCopy(destination) {
       step()
       w.copies += 1
@@ -207,6 +229,7 @@ function world({ data = 'before', before, halfBefore = false, record: initial, .
     async startApi({ restored }) {
       alive()
       w.starts.push(restored ? 'restored' : 'before')
+      w.events.push('start')
       demand(!restored || same(paths.pgdata, 'restored'), 'restored start without the restored data')
       if (!(restored ? w.healthy : w.beforeStarts)) throw new Error('the API ended')
     },
@@ -217,6 +240,7 @@ function world({ data = 'before', before, halfBefore = false, record: initial, .
     async eraseOfflineData() {
       demand(stateOnDisk() === 'confirmed', `erasing with record ${stateOnDisk()}`)
       step()
+      w.events.push('erase')
       w.offline = 'half'
       step()
       w.offline = 'none'
@@ -276,8 +300,12 @@ const stateOnDisk = () => readRecord(paths.recordFile).record?.state ?? readReco
 const STARTS = {
   'with data': {},
   'without a data folder': { data: null },
-  'with a left-over folder': { before: 'older', record: record('erased') },
-  'with a half removed left-over folder': { before: 'older', halfBefore: true, record: record('erased') },
+  'with a left-over folder': { before: 'older', record: record('erased', { safetyCopy: EARLIER }) },
+  'with a half removed left-over folder': {
+    before: 'older',
+    halfBefore: true,
+    record: record('erased', { safetyCopy: EARLIER }),
+  },
   'with a left-over folder to keep': { before: 'older', record: record('erased', { keep: true }) },
   'with a left-over folder that has no record': { before: 'older' },
 }
@@ -304,7 +332,7 @@ function always(w, start, label) {
 /** The row of the recovery table that applies to what is on disk. */
 function expectedText() {
   const found = readRecord(paths.recordFile).record
-  if (!found) return null
+  if (!found || found.shown) return null
   if (found.state === 'started' || found.state === 'undone') return found.hadData ? 'T11' : 'T11b'
   return found.keep ? 'T12b' : 'T12'
 }
@@ -569,25 +597,26 @@ test('the started record holds what the recovery needs', async () => {
 })
 
 test('no started record while a folder of before exists or a restore is unfinished', async () => {
-  for (const options of [
-    { before: 'older', record: record('erased') },
-    { record: record('confirmed') },
-    { record: record('started') },
+  for (const [options, apiMayStart] of [
+    [{ before: 'older', record: record('erased') }, true],
+    [{ record: record('confirmed') }, false],
+    [{ record: record('started') }, true],
   ]) {
     const w = world(options)
     const initial = readRecord(paths.recordFile)
     const result = await w.swap.beginRestore({ createdAt: CREATED_AT })
-    assert.deepEqual(result, { text: 'T11', interrupted: false, apiMayStart: true, menu: false })
+    assert.deepEqual(result, { text: 'T11', interrupted: false, apiMayStart, menu: false })
     assert.deepEqual(readRecord(paths.recordFile), initial)
     assert.equal(fs.existsSync(paths.restoreWork), false)
   }
 })
 
 test('the left-over folder of an earlier restore is removed, or moved when it must stay', async () => {
-  let w = world({ before: 'older', record: record('erased') })
+  let w = world({ before: 'older', record: record('erased', { safetyCopy: EARLIER }) })
   assert.equal(await w.swap.clearLeftover(), null)
   assert.equal(fs.existsSync(paths.beforeRestore), false)
   assert.deepEqual(keptFolders(), [])
+  assert.deepEqual(w.violations, [])
 
   for (const initial of [record('erased', { keep: true }), undefined]) {
     w = world({ before: 'older', record: initial })
@@ -685,10 +714,10 @@ test('a folder of before that cannot be removed: T12, and tried again at the nex
   assert.equal((await restore(w)).text, 'T12')
   assert.ok(same(paths.beforeRestore, 'before'))
   assert.equal(stateOnDisk(), 'erased')
-  assert.equal((await nextStart(w)).text, 'T12')
+  assert.equal((await nextStart(w)).text, null) // T12 was seen
   assert.equal(stateOnDisk(), 'erased')
   w.fault = () => {}
-  assert.equal((await nextStart(w)).text, 'T12')
+  assert.equal((await nextStart(w)).text, null)
   assert.equal(fs.existsSync(paths.beforeRestore), false)
   assert.equal(stateOnDisk(), 'missing')
 })
@@ -702,15 +731,14 @@ test('a folder to keep that cannot be moved stays where it is, and T12b says whe
   assert.equal(result.keptDir, paths.beforeRestore)
   assert.ok(same(paths.beforeRestore, 'before'))
   w.fault = () => {}
-  const later = await nextStart(w)
-  assert.equal(later.text, 'T12b')
-  assert.ok(same(later.keptDir, 'before'))
-  assert.equal(path.dirname(later.keptDir), paths.safetyDir)
+  assert.equal((await nextStart(w)).text, null) // T12b was seen; the move is made quietly
+  assert.ok(somewhereInSafety('before'))
+  assert.equal(fs.existsSync(paths.beforeRestore), false)
 })
 
 test('a left-over folder that cannot be removed or moved: no restore, T11', async () => {
   for (const [operation, initial] of [
-    ['rm', record('erased')],
+    ['rm', record('erased', { safetyCopy: EARLIER })],
     ['rename', record('erased', { keep: true })],
     ['rename', undefined],
   ]) {
@@ -761,7 +789,7 @@ test('offline data that cannot be erased: T16, the folder of before stays, retri
     assert.equal(w.stops, 1)
     assert.deepEqual(await nextStart(w), result)
   }
-  const w = world({ before: 'before', data: 'restored', record: record('confirmed', { safetyCopy: 'a copy' }) })
+  const w = world({ before: 'before', data: 'restored', record: record('confirmed', { safetyCopy: EARLIER }) })
   assert.equal((await nextStart(w)).text, 'T12')
   assert.equal(w.offline, 'none')
 })
@@ -889,6 +917,7 @@ test('data in use in a put-back, a recovery or a left-over: nothing is touched',
     [{ data: 'restored', before: 'before', record: record('erased', { safetyCopy: 'a copy' }) }, paths.beforeRestore],
     [{ before: 'older', record: record('erased') }, paths.beforeRestore],
     [{ before: 'older', record: record('erased', { keep: true }) }, paths.beforeRestore],
+    [{ before: 'older', record: record('erased', { safetyCopy: EARLIER }) }, paths.beforeRestore],
     [{ before: 'older' }, paths.beforeRestore],
   ]) {
     w = world(options)
@@ -952,6 +981,507 @@ test('a cleanup or a record removal that never works changes no result', async (
   failing(w, 'rm', from(paths.recordFile))
   assert.equal((await nextStart(w)).text, 'T14b')
   assert.ok(same(paths.pgdata, 'before'))
+})
+
+// ---------------------------------------------------------------------------------------------
+// The record is on the disk before the next step on disk.
+
+const diskError = (code) => Object.assign(new Error(code), { code })
+
+/** Fails the flush of the record while it has this state: the new record is already in place. */
+function failFlush(w, state, times = Infinity) {
+  const { openSync, fsyncSync } = w.options.disk
+  const handles = new Set()
+  let left = times
+  w.options.disk.openSync = (file, flags) => {
+    const handle = openSync(file, flags)
+    handles.delete(handle)
+    if (file === paths.recordFile && flags === 'r+') handles.add(handle)
+    return handle
+  }
+  w.options.disk.fsyncSync = (handle) => {
+    if (handles.has(handle) && left > 0 && stateOnDisk() === state) {
+      left -= 1
+      throw diskError('EIO')
+    }
+    fsyncSync(handle)
+  }
+  return () => {
+    left = 0
+  }
+}
+
+test('the record is flushed right after each replacement, before anything else is done', async () => {
+  for (const [options, changes, fromErrorWindow] of [
+    [{}, {}],
+    [{}, { healthy: false }],
+    [{}, { copyError: new Error('unreadable file') }, true],
+    [{ data: null }, {}],
+    [{ data: null }, { healthy: false }],
+    [{ before: 'older', record: record('erased', { keep: true }) }, {}],
+  ]) {
+    const w = world(options)
+    Object.assign(w, changes)
+    await restore(w, { fromErrorWindow })
+    const writes = w.events.flatMap((event, index) => (event.startsWith('write ') ? [index] : []))
+    assert.ok(writes.length >= 2)
+    for (const index of writes) assert.equal(w.events[index + 1], 'flush', w.events.join(', '))
+  }
+})
+
+test('a record left by a process that died is flushed before anything is done with it', async () => {
+  for (const options of [
+    { data: 'restored', before: 'before', record: record('started') },
+    { data: 'restored', record: record('started', { hadData: false }) },
+    { record: record('undone') },
+    { data: 'restored', before: 'before', record: record('confirmed', { safetyCopy: EARLIER }) },
+    { data: 'restored', before: 'before', record: record('erased', { safetyCopy: EARLIER }) },
+    { data: 'restored', before: 'before', record: record('erased', { keep: true }) },
+    { data: 'restored', record: record('erased') },
+  ]) {
+    for (const entry of options.record.state === 'erased' && options.before ? ['recover', 'clearLeftover'] : ['recover']) {
+      const w = world(options)
+      await w.swap[entry]()
+      await w.swap.acknowledge()
+      const step = w.events.findIndex((event) => /^(erase|rename |rm |version)/.test(event))
+      const flush = w.events.indexOf('flush')
+      assert.ok(flush >= 0 && (step < 0 || flush < step), `${entry} ${options.record.state}: ${w.events.join(', ')}`)
+    }
+  }
+})
+
+test('a "started" record that cannot be flushed is removed: the restore does not happen', async () => {
+  for (const data of ['before', null]) {
+    const w = world({ data })
+    failFlush(w, 'started')
+    const result = await w.swap.beginRestore({ createdAt: CREATED_AT })
+    assert.deepEqual(result, { text: 'T11', interrupted: false, apiMayStart: true, menu: false })
+    assert.equal(stateOnDisk(), 'missing')
+    assert.equal(fs.existsSync(paths.restoreWork), false)
+  }
+})
+
+test('a "started" record that can be neither flushed nor removed: the API must not start', async () => {
+  for (const [data, text] of [['before', 'T11'], [null, 'T11b']]) {
+    const w = world({ data })
+    const repair = failFlush(w, 'started')
+    failing(w, 'rm', from(paths.recordFile))
+    const result = await w.swap.beginRestore({ createdAt: CREATED_AT })
+    assert.deepEqual(result, { text: 'T11', interrupted: false, apiMayStart: false, menu: false })
+    assert.equal(stateOnDisk(), 'started')
+    repair()
+    w.fault = () => {}
+    assert.equal((await nextStart(w)).text, text)
+  }
+})
+
+test('the safety copy that cannot be recorded on disk: nothing is renamed', async () => {
+  const w = world()
+  await w.swap.beginRestore({ createdAt: CREATED_AT })
+  const repair = failFlush(w, 'started')
+  const result = await w.swap.runRestore()
+  assert.equal(result.apiMayStart, false)
+  assert.equal(result.text, 'T14')
+  assert.ok(same(paths.pgdata, 'before'))
+  assert.equal(fs.existsSync(paths.beforeRestore), false)
+  repair()
+  assert.equal((await nextStart(w)).text, 'T11')
+})
+
+test('a "confirmed" record that cannot be flushed: nothing is erased, T16', async () => {
+  let w = world()
+  const repair = failFlush(w, 'confirmed')
+  const unerased = { text: 'T16', apiMayStart: false, menu: false }
+  assert.deepEqual(await restore(w), unerased)
+  assert.equal(w.offline, 'all')
+  assert.ok(same(paths.beforeRestore, 'before'))
+  assert.equal(stateOnDisk(), 'confirmed')
+  assert.deepEqual(await nextStart(w), unerased)
+  assert.equal(w.offline, 'all')
+  repair()
+  assert.equal((await nextStart(w)).text, 'T12')
+  assert.equal(w.offline, 'none')
+
+  w = world()
+  failFlush(w, 'confirmed', 3)
+  assert.equal((await restore(w)).text, 'T12')
+  assert.equal(w.offline, 'none')
+})
+
+test('an "erased" record that cannot be flushed: the folder of before is neither removed nor moved', async () => {
+  let w = world()
+  const repair = failFlush(w, 'erased')
+  assert.equal((await restore(w)).text, 'T12')
+  assert.ok(same(paths.beforeRestore, 'before'))
+  repair()
+  assert.equal((await nextStart(w)).text, null)
+  assert.equal(fs.existsSync(paths.beforeRestore), false)
+
+  for (const [extra, text] of [[{ safetyCopy: EARLIER }, 'T12'], [{ keep: true }, 'T12b']]) {
+    w = world({ data: 'restored', before: 'before', record: record('erased', extra) })
+    failFlush(w, 'erased')
+    assert.equal((await w.swap.recover()).text, text)
+    assert.ok(same(paths.beforeRestore, 'before'))
+    assert.equal((await w.swap.clearLeftover()).text, 'T11')
+    assert.ok(same(paths.beforeRestore, 'before'))
+  }
+})
+
+test('when the move cannot be written, the answer is what the record on disk says', async () => {
+  const w = world({ data: 'restored', before: 'before', record: record('erased', { safetyCopy: EARLIER }) })
+  // The copy cannot be checked once, so the folder is to be kept; then only the new record fails.
+  const { statSync, renameSync } = w.options.disk
+  let checks = 0
+  w.options.disk.statSync = (target) => {
+    if (target === EARLIER && (checks += 1) === 1) throw diskError('EBUSY')
+    return statSync(target)
+  }
+  let repair = () => {}
+  w.options.disk.renameSync = (source, target) => {
+    if (target === paths.recordFile) repair = failFlush(w, 'erased')
+    renameSync(source, target)
+  }
+  const result = await w.swap.recover()
+  repair()
+  assert.equal(readRecord(paths.recordFile).record.keep, true)
+  assert.equal(result.text, 'T12b')
+  assert.equal(result.keptDir, paths.beforeRestore)
+  assert.ok(same(paths.beforeRestore, 'before'))
+})
+
+test('an "undone" record that cannot be flushed: the put-back is not over', async () => {
+  for (const [data, text, after] of [['before', 'T14', 'T11'], [null, 'T14b', 'T11b']]) {
+    const w = world({ data })
+    w.healthy = false
+    const repair = failFlush(w, 'undone')
+    for (const result of [await restore(w), await nextStart(w)]) {
+      assert.equal(result.text, text)
+      assert.equal(result.apiMayStart, false)
+      assert.equal(result.menu, false)
+      assert.equal(stateOnDisk(), 'undone')
+    }
+    assert.deepEqual(w.starts, ['restored'])
+    repair()
+    assert.equal((await nextStart(w)).text, after)
+    if (data) assert.ok(same(paths.pgdata, 'before'))
+    else assert.equal(fs.existsSync(paths.pgdata), false)
+  }
+})
+
+// ---------------------------------------------------------------------------------------------
+// The safety copy must be there before the folder of before goes.
+
+/** Makes looking at this file fail, as a drive or a scanner can. */
+function uncheckable(w, file) {
+  const { statSync } = w.options.disk
+  w.options.disk.statSync = (target, ...rest) => {
+    if (target === file) throw diskError('EPERM')
+    return statSync(target, ...rest)
+  }
+}
+
+const NO_COPY = {
+  'is gone': { safetyCopy: GONE },
+  'was never recorded': { safetyCopy: null },
+  'is not a file': { safetyCopy: paths.safetyDir },
+  'cannot be checked': { safetyCopy: EARLIER },
+}
+const KEPT = path.join(paths.safetyDir, 'pgdata-2026-01-02-030405')
+
+test('without a safety copy that is there, the folder of before is moved, never removed', async () => {
+  for (const [name, { safetyCopy }] of Object.entries(NO_COPY)) {
+    for (const state of ['erased', 'confirmed']) {
+      for (const entry of state === 'erased' ? ['recover', 'clearLeftover'] : ['recover']) {
+        const w = world({ data: 'restored', before: 'before', record: record(state, { safetyCopy }) })
+        if (name === 'cannot be checked') uncheckable(w, EARLIER)
+        const result = await w.swap[entry]()
+        const moved = { text: 'T12b', createdAt: CREATED_AT, keptDir: KEPT, apiMayStart: true, menu: false }
+        assert.deepEqual(result, entry === 'recover' ? moved : null, `${name} ${state} ${entry}`)
+        assert.ok(same(KEPT, 'before'), name)
+        assert.equal(fs.existsSync(paths.beforeRestore), false, name)
+        assert.equal(readRecord(paths.recordFile).record.keep, true, name)
+        assert.deepEqual(w.violations, [], name)
+      }
+    }
+  }
+})
+
+test('a folder of before without a copy that cannot be moved stays, and is never removed later', async () => {
+  const w = world({ data: 'restored', before: 'before', record: record('erased', { safetyCopy: GONE }) })
+  failing(w, 'rename', from(paths.beforeRestore))
+  const result = await w.swap.recover()
+  assert.equal(result.text, 'T12b')
+  assert.equal(result.keptDir, paths.beforeRestore)
+  assert.equal((await w.swap.clearLeftover()).text, 'T11')
+  assert.ok(same(paths.beforeRestore, 'before'))
+  // Once it was said to be kept, it is kept, also if a file with that name turns up.
+  put(paths.safetyDir, { 'gone.finora': 'something else' })
+  w.fault = () => {}
+  assert.equal(await w.swap.clearLeftover(), null)
+  assert.ok(same(KEPT, 'before'))
+})
+
+test('a safety copy that goes while the restore runs: the folder of before is kept', async () => {
+  const w = world({
+    async eraseOfflineData() {
+      for (const name of copies()) fs.rmSync(path.join(paths.safetyDir, name))
+    },
+  })
+  const result = await restore(w)
+  assert.equal(result.text, 'T12b')
+  assert.ok(same(result.keptDir, 'before'))
+})
+
+test('a safety copy that is gone after the folder of before is not named', async () => {
+  const w = world({ data: 'restored', record: record('erased', { safetyCopy: GONE }) })
+  const result = await nextStart(w)
+  assert.deepEqual(result, { text: 'T12', createdAt: CREATED_AT, safetyCopy: null, apiMayStart: true, menu: false })
+})
+
+test('T14 only names a safety copy that is there, else T14b', async () => {
+  for (const [name, { safetyCopy }] of [...Object.entries(NO_COPY), ['is there', { safetyCopy: EARLIER }]]) {
+    const w = world({ data: 'restored', before: 'before', record: record('started', { safetyCopy }) })
+    if (name === 'cannot be checked') uncheckable(w, EARLIER)
+    failing(w, 'rename', from(paths.beforeRestore))
+    const named = name === 'is there'
+    assert.deepEqual(
+      await w.swap.recover(),
+      { text: named ? 'T14' : 'T14b', safetyCopy: named ? safetyCopy : null, apiMayStart: false, menu: false },
+      name,
+    )
+  }
+  const w = world({
+    async startApi() {
+      for (const name of copies()) fs.rmSync(path.join(paths.safetyDir, name))
+      throw new Error('the API ended')
+    },
+  })
+  assert.deepEqual(await restore(w), { text: 'T14b', safetyCopy: null, apiMayStart: false, menu: true })
+})
+
+// ---------------------------------------------------------------------------------------------
+// The version of before is written once, by the put-back.
+
+test('the recovery of "undone" leaves the version as it is', async () => {
+  for (const [hadData, text] of [[true, 'T11'], [false, 'T11b']]) {
+    const w = world({ data: hadData ? 'before' : null, record: record('undone', { hadData }) })
+    writeState(paths.stateFile, { lastRunVersion: RUNNING })
+    assert.equal((await nextStart(w)).text, text)
+    assert.equal(versionOnDisk(), RUNNING)
+  }
+  // The data of before opened in the new version, and the app ended with the result box open.
+  const w = world({
+    async startApi({ restored }) {
+      if (restored) throw new Error('the API ended')
+      writeState(paths.stateFile, { lastRunVersion: RUNNING })
+    },
+  })
+  await w.swap.beginRestore({ createdAt: CREATED_AT })
+  assert.equal((await w.swap.runRestore({ fromErrorWindow: true })).text, 'T11')
+  assert.equal((await w.swap.recover()).text, 'T11')
+  assert.equal(versionOnDisk(), RUNNING)
+})
+
+// ---------------------------------------------------------------------------------------------
+// The safety folder, the state file and the record when they cannot be read.
+
+test('a safety folder that cannot be looked into is a failed safety copy', async () => {
+  for (const fromErrorWindow of [false, true]) {
+    const w = world()
+    const { lstatSync } = w.options.disk
+    w.options.disk.lstatSync = (target) => {
+      if (path.dirname(target) === paths.safetyDir) throw diskError('EPERM')
+      return lstatSync(target)
+    }
+    const result = await restore(w, { fromErrorWindow })
+    if (fromErrorWindow) {
+      const stays = { text: 'T12b', createdAt: CREATED_AT, keptDir: paths.beforeRestore }
+      assert.deepEqual(result, { ...stays, apiMayStart: true, menu: false })
+      assert.ok(same(paths.beforeRestore, 'before'))
+      assert.ok(same(paths.pgdata, 'restored'))
+    } else {
+      assert.deepEqual(result, { text: 'T10', reason: 'log', apiMayStart: true, menu: false })
+      assert.ok(same(paths.pgdata, 'before'))
+      assert.deepEqual(w.starts, ['before'])
+    }
+  }
+})
+
+/** Fails the reading of one file: `times` of them, then it works. */
+function busy(w, file, times = Infinity, code = 'EBUSY') {
+  const { readFileSync } = w.options.disk
+  let left = times
+  w.options.disk.readFileSync = (target, ...rest) => {
+    if (target === file && left > 0) {
+      left -= 1
+      throw diskError(code)
+    }
+    return readFileSync(target, ...rest)
+  }
+}
+
+test('a state file that cannot be read is tried again, and never taken for empty', async () => {
+  for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
+    let w = world()
+    busy(w, paths.stateFile, 3, code)
+    assert.equal(await w.swap.beginRestore({ createdAt: CREATED_AT }), null, code)
+    assert.deepEqual(readRecord(paths.recordFile).record.previousState, { lastRunVersion: PREVIOUS }, code)
+
+    w = world()
+    busy(w, paths.stateFile, Infinity, code)
+    const result = await w.swap.beginRestore({ createdAt: CREATED_AT })
+    assert.deepEqual(result, { text: 'T11', interrupted: false, apiMayStart: true, menu: false }, code)
+    assert.ok(w.now - NOW >= 10_000, code)
+    assert.equal(stateOnDisk(), 'missing', code)
+  }
+})
+
+test('a damaged or missing state file goes on as empty', async () => {
+  for (const content of ['{"lastRun', '[]', 'null', '"1.2.0"', undefined]) {
+    const w = world()
+    if (content === undefined) fs.rmSync(paths.stateFile)
+    else fs.writeFileSync(paths.stateFile, content)
+    assert.equal(await w.swap.beginRestore({ createdAt: CREATED_AT }), null, content)
+    assert.deepEqual(readRecord(paths.recordFile).record.previousState, {}, content)
+    assert.equal(w.now, NOW, content)
+  }
+})
+
+test('a record that is there but cannot be read is tried for 10 seconds before it is unreadable', async () => {
+  const unfinished = { data: 'restored', before: 'before', record: record('started') }
+  for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
+    let w = world(unfinished)
+    busy(w, paths.recordFile, 3, code)
+    assert.equal((await w.swap.recover()).text, 'T11', code)
+    assert.ok(same(paths.pgdata, 'before'), code)
+
+    w = world(unfinished)
+    busy(w, paths.recordFile, Infinity, code)
+    const untouched = print(tree(dir))
+    assert.equal((await w.swap.recover()).text, 'T14b', code)
+    assert.ok(w.now - NOW >= 10_000, code)
+    assert.equal(print(tree(dir)), untouched, code)
+  }
+  const w = world()
+  fs.writeFileSync(paths.recordFile, 'not a record')
+  await w.swap.recover()
+  assert.equal(w.now, NOW, 'bad content is unreadable at once')
+})
+
+test('a passing read error of the record changes no result', async () => {
+  let w = world()
+  busy(w, paths.recordFile, 3)
+  assert.equal(await w.swap.beginRestore({ createdAt: CREATED_AT }), null)
+  busy(w, paths.recordFile, 3)
+  assert.equal((await w.swap.runRestore()).text, 'T12')
+  busy(w, paths.recordFile, 3)
+  await w.swap.acknowledge()
+  assert.equal(stateOnDisk(), 'missing')
+
+  w = world({ before: 'older', record: record('erased', { safetyCopy: EARLIER }) })
+  busy(w, paths.recordFile, 3)
+  assert.equal(await w.swap.clearLeftover(), null)
+  assert.equal(fs.existsSync(paths.beforeRestore), false)
+
+  // With no data folder before, giving up on the record would later open the unconfirmed data.
+  w = world({
+    data: null,
+    async startApi({ restored }) {
+      if (!restored) return
+      busy(w, paths.recordFile, 3)
+      throw new Error('the API ended')
+    },
+  })
+  assert.equal((await restore(w)).text, 'T11b')
+  assert.equal(fs.existsSync(paths.pgdata), false)
+})
+
+// ---------------------------------------------------------------------------------------------
+// What a refusal says about starting the API.
+
+test('a refusal lets the API start only when what is on disk can be opened', async () => {
+  for (const [options, apiMayStart] of [
+    [{ record: record('confirmed') }, false],
+    [{ record: record('confirmed'), before: 'before' }, false],
+    [{ record: record('started'), before: 'before' }, false],
+    [{ record: record('started', { hadData: false }), data: 'restored' }, false],
+    [{ record: record('erased'), before: 'older', data: null }, false],
+    [{ before: 'older', data: null }, false],
+    [{ record: record('erased'), before: 'older' }, true],
+  ]) {
+    for (const entry of ['beginRestore', 'clearLeftover']) {
+      const w = world(options)
+      // An erased or unrecorded left-over is what clearLeftover deals with: make that fail.
+      if (entry === 'clearLeftover') failing(w, 'rename', from(paths.beforeRestore))
+      const result = await w.swap[entry]({ createdAt: CREATED_AT })
+      if (result === null) continue // nothing to clear
+      assert.equal(result.text, 'T11')
+      assert.equal(result.apiMayStart, apiMayStart, `${entry} ${JSON.stringify(options)}`)
+    }
+  }
+  for (const entry of ['beginRestore', 'clearLeftover']) {
+    const w = world({ before: 'older', record: record('confirmed') })
+    busy(w, paths.recordFile)
+    assert.equal((await w.swap[entry]({ createdAt: CREATED_AT })).apiMayStart, false, entry)
+  }
+})
+
+// ---------------------------------------------------------------------------------------------
+// T12 is shown once.
+
+const LEFT = [
+  [{ safetyCopy: EARLIER }, 'rm', 'T12'],
+  [{ keep: true }, 'rename', 'T12b'],
+]
+const restoredWith = (extra) => ({ data: 'restored', before: 'before', record: record('erased', extra) })
+
+test('T12 is shown once while the folder of before cannot be dealt with', async () => {
+  for (const [extra, operation, text] of LEFT) {
+    const w = world(restoredWith(extra))
+    failing(w, operation, from(paths.beforeRestore))
+    const texts = []
+    for (let start = 0; start < 3; start += 1) texts.push((await nextStart(w)).text)
+    assert.deepEqual(texts, [text, null, null])
+    assert.ok(w.failures > 100, 'tried at every start')
+    assert.equal(stateOnDisk(), 'erased')
+    w.fault = () => {}
+    assert.equal((await nextStart(w)).text, null)
+    assert.equal(fs.existsSync(paths.beforeRestore), false)
+    assert.equal(stateOnDisk(), 'missing')
+  }
+})
+
+test('a start that ended before the result was shown shows it at the next one', async () => {
+  for (const [extra, operation, text] of LEFT) {
+    const w = world(restoredWith(extra))
+    failing(w, operation, from(paths.beforeRestore))
+    assert.equal((await w.swap.recover()).text, text)
+    assert.equal((await w.swap.recover()).text, text)
+    await w.swap.acknowledge()
+    assert.equal((await w.swap.recover()).text, null)
+  }
+})
+
+test('closing another result does not count as having seen T12', async () => {
+  let w = world(restoredWith({ safetyCopy: EARLIER }))
+  w.inUse = (folder) => folder === paths.beforeRestore
+  assert.equal((await nextStart(w)).text, 'dataInUse')
+  w.inUse = () => false
+  assert.equal((await nextStart(w)).text, 'T12')
+
+  w = world(restoredWith({ safetyCopy: EARLIER }))
+  failing(w, 'rm', from(paths.beforeRestore))
+  assert.equal((await w.swap.clearLeftover()).text, 'T11')
+  await w.swap.acknowledge()
+  assert.equal((await nextStart(w)).text, 'T12')
+
+  w = world(restoredWith({ safetyCopy: EARLIER }))
+  failing(w, 'rm', from(paths.beforeRestore))
+  await w.swap.recover() // T12, and the process ends before it is seen
+  w.inUse = (folder) => folder === paths.beforeRestore
+  assert.equal((await nextStart(w)).text, 'dataInUse')
+  w.inUse = () => false
+  assert.equal((await nextStart(w)).text, 'T12')
 })
 
 // ---------------------------------------------------------------------------------------------
