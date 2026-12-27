@@ -10,7 +10,7 @@ import { Input } from '../../components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '../../components/ui/input-group'
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select'
 import { Textarea } from '../../components/ui/textarea'
-import { ToggleGroup, ToggleGroupItem } from '../../components/ui/toggle-group'
+import { Toggle } from '../../components/ui/toggle'
 import { api, ApiError, NetworkError, OfflineMutationError, UnconfirmedSaveError } from '../../lib/api'
 import { isDesktopApp } from '../../lib/desktop'
 import {
@@ -219,23 +219,28 @@ export default function TransactionForm({
         <div className="tx-form-grid">
           <Field className="tx-col-mode">
             <FieldTitle id="tx-type-label">Tipo</FieldTitle>
-            <ToggleGroup
-              aria-labelledby="tx-type-label"
-              variant="outline"
-              className="w-full flex-wrap"
-              value={[type]}
-              // Pressing the chosen side again leaves it chosen.
-              onValueChange={([next]) => next && handleTypeChange(next)}
-            >
-              <ToggleGroupItem<TransactionType> value="EXPENSE" className="flex-1 gap-1.5">
+            {/* Two buttons, each a stop of its own. A press always chooses its
+                side, the chosen one too, and so asks for the category again. */}
+            <div role="group" aria-labelledby="tx-type-label" className="flex w-full flex-wrap items-center gap-2">
+              <Toggle
+                variant="outline"
+                className="flex-1 gap-1.5"
+                pressed={type === 'EXPENSE'}
+                onPressedChange={() => handleTypeChange('EXPENSE')}
+              >
                 <span className="tx-type-dot" data-tone="negative" aria-hidden="true" />
                 Despesa
-              </ToggleGroupItem>
-              <ToggleGroupItem<TransactionType> value="INCOME" className="flex-1 gap-1.5">
+              </Toggle>
+              <Toggle
+                variant="outline"
+                className="flex-1 gap-1.5"
+                pressed={type === 'INCOME'}
+                onPressedChange={() => handleTypeChange('INCOME')}
+              >
                 <span className="tx-type-dot" data-tone="positive" aria-hidden="true" />
                 Receita
-              </ToggleGroupItem>
-            </ToggleGroup>
+              </Toggle>
+            </div>
           </Field>
 
           {/* The date: dd/mm/aaaa typed as text, because the native control

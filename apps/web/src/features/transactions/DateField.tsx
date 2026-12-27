@@ -26,6 +26,9 @@ function dayOf(text: string): Date | undefined {
   return new Date(year, month - 1, day)
 }
 
+/** The calendar library's short names in pt-BR drop the accent of "sáb". */
+const weekdayName = (day: Date) => day.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')
+
 /**
  * A date typed as dd/mm/aaaa, with a calendar beside it. The other props go to
  * the input, so a label wired to this field names what is typed.
@@ -81,6 +84,7 @@ export default function DateField({ value, onChange, ...input }: DateFieldProps)
           required
           autoFocus
           locale={ptBR}
+          formatters={{ formatWeekdayName: weekdayName }}
           startMonth={new Date(1900, 0)}
           defaultMonth={selected}
           selected={selected}

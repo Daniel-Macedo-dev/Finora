@@ -43,9 +43,12 @@ const json = (body: unknown, status = 200) =>
 
 /** Every write stays pending until the test says how the server answered. */
 const writes: Array<{ method: string; body: unknown; answer: (response: Response) => Promise<void> }> = []
+/** The one entry on the page. */
+let listed: Transaction = ROW
 
 beforeEach(() => {
   writes.length = 0
+  listed = ROW
   document.cookie = 'XSRF-TOKEN=token'
   vi.stubGlobal(
     'fetch',
@@ -64,7 +67,7 @@ beforeEach(() => {
       if (path === '/settings') return json({ baseCurrency: 'BRL' })
       if (path === '/categories') return json([CATEGORY])
       if (path === '/transactions') {
-        return json({ content: [ROW], page: 0, size: 20, totalElements: 1, totalPages: 1 })
+        return json({ content: [listed], page: 0, size: 20, totalElements: 1, totalPages: 1 })
       }
       return json([])
     }),
@@ -75,7 +78,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function openForm() {
+async function openPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
@@ -89,7 +92,12 @@ async function openForm() {
     </QueryClientProvider>,
   )
   const user = userEvent.setup()
-  await screen.findByText('Padaria')
+  await screen.findByText(listed.description)
+  return user
+}
+
+async function openForm() {
+  const user = await openPage()
   await user.click(screen.getByRole('button', { name: 'Nova transação' }))
   const dialog = screen.getByRole('dialog', { name: 'Nova transação' })
   const form = within(dialog)
@@ -127,6 +135,9 @@ describe('o calendário do formulário', SLOW, () => {
     expect(dialog).toContainElement(grid)
     expect(grid.closest('[data-kit]')).not.toBeNull()
     await waitFor(() => expect(grid).toContainElement(document.activeElement as HTMLElement))
+    expect(within(grid.closest('[data-kit]') as HTMLElement).getByText('sáb')).toBeInTheDocument()
+    // Nothing that takes the focus is hidden from a screen reader.
+    await waitFor(() => expect(document.querySelectorAll('[tabindex="0"][aria-hidden="true"]')).toHaveLength(0))
 
     pressEscape(dialog)
     await waitFor(() => expect(calendarOf()).toBeNull())
@@ -180,6 +191,105 @@ describe('o calendário do formulário', SLOW, () => {
     expect(await form.findByText('Use uma data válida, como 09/12/2026.')).toBeInTheDocument()
     expect(field).toHaveAttribute('aria-invalid', 'true')
     expect(writes).toHaveLength(0)
+  })
+})
+
+describe('o tipo pelo teclado', () => {
+  const sides = (form: ReturnType<typeof within>) => ({
+    group: form.getByRole('group', { name: 'Tipo' }),
+    expense: form.getByRole('button', { name: 'Despesa' }),
+    income: form.getByRole('button', { name: 'Receita' }),
+    date: form.getByLabelText('Data'),
+  })
+  const pressed = (button: HTMLElement) => button.getAttribute('aria-pressed')
+
+  /** Both sides are stops of their own, forwards and backwards. */
+  async function walk(user: ReturnType<typeof userEvent.setup>, form: ReturnType<typeof within>) {
+    const { group, expense, income, date } = sides(form)
+    expect(group).toContainElement(expense)
+    expect(group).toContainElement(income)
+    act(() => expense.focus())
+    await user.tab()
+    expect(income).toHaveFocus()
+    await user.tab()
+    expect(date).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(income).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(expense).toHaveFocus()
+  }
+
+  it('dá uma parada de Tab a cada lado, e as setas não fazem nada', async () => {
+    const { user, form } = await openForm()
+    const { expense, income } = sides(form)
+    await walk(user, form)
+
+    for (const side of [expense, income]) {
+      act(() => side.focus())
+      for (const key of ['{ArrowRight}', '{ArrowLeft}', '{ArrowDown}', '{ArrowUp}', '{Home}', '{End}']) {
+        await user.keyboard(key)
+        expect(side).toHaveFocus()
+      }
+    }
+    expect([pressed(expense), pressed(income)]).toEqual(['true', 'false'])
+  })
+
+  it('escolhe com Espaço ou Enter, e o lado escolhido continua escolhido', async () => {
+    const { user, form } = await openForm()
+    const { expense, income } = sides(form)
+
+    act(() => income.focus())
+    await user.keyboard(' ')
+    expect([pressed(expense), pressed(income)]).toEqual(['false', 'true'])
+    await user.keyboard('{Enter}')
+    expect(pressed(income)).toBe('true')
+
+    act(() => expense.focus())
+    await user.keyboard('{Enter}')
+    expect([pressed(expense), pressed(income)]).toEqual(['true', 'false'])
+    await user.keyboard(' ')
+    expect(pressed(expense)).toBe('true')
+  })
+
+  it('limpa a categoria a cada escolha, mesmo do lado já escolhido', async () => {
+    const { user, form } = await openForm()
+    const category = form.getByLabelText('Categoria')
+    await user.selectOptions(category, '1')
+
+    act(() => sides(form).expense.focus())
+    await user.keyboard('{Enter}')
+
+    expect(category).toHaveValue('')
+  })
+
+  it('vale o mesmo ao editar uma receita', async () => {
+    listed = { ...ROW, type: 'INCOME', description: 'Salário', category: { id: 2, name: 'Trabalho', type: 'INCOME' } }
+    const user = await openPage()
+    await user.click(screen.getByRole('button', { name: 'Ações de Salário' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Editar' }))
+    const form = within(screen.getByRole('dialog', { name: 'Editar transação' }))
+    const { expense, income } = sides(form)
+
+    expect([pressed(expense), pressed(income)]).toEqual(['false', 'true'])
+    await walk(user, form)
+    act(() => income.focus())
+    await user.keyboard(' ')
+    expect([pressed(expense), pressed(income)]).toEqual(['false', 'true'])
+    act(() => expense.focus())
+    await user.keyboard(' ')
+    expect([pressed(expense), pressed(income)]).toEqual(['true', 'false'])
+  })
+})
+
+describe('o rodapé do formulário', () => {
+  it('tem 16px de espaço em volta e uma régua em cima', async () => {
+    const { dialog } = await openForm()
+    const footer = dialog.querySelector('[data-slot="dialog-footer"]') as HTMLElement
+
+    // The kit's spacing step is 4px: p-4 is 16px.
+    expect(footer).toHaveClass('p-4', 'border-t', 'border-border')
+    // Nothing on it takes a side of the padding, or the rule, back.
+    expect(footer.className).not.toMatch(/(^|[\s:])(p[xytblrse]?-(?!4(\s|$))|border-(0|t-0|y-0|none|transparent))/)
   })
 })
 
