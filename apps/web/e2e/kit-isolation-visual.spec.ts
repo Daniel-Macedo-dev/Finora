@@ -2,9 +2,14 @@ import { writeFileSync } from 'node:fs'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 
 /**
- * The component kit dresses the entries page only. Every other screen, and the
- * app header above that page, must be pixel for pixel what a frozen build of
- * the previous tree draws.
+ * Pages move to the component kit one at a time, and so far the entries page is
+ * the one on it. Every other loaded screen, and the app header above that page,
+ * must be pixel for pixel what a frozen build of the previous tree draws.
+ *
+ * The shared empty, error and loading states are on the kit on every page, so
+ * they are not held to the earlier build: each list a route here draws is given
+ * something to show, which keeps the whole screen comparable. A screen that is
+ * an empty state whatever the data is compared above the page only.
  *
  * Opt-in: VISUAL_QA=1, and for that comparison KIT_BASE_URL too (a server with
  * that earlier build). The API is answered here with made-up data, so no backend
@@ -98,8 +103,8 @@ const invoice = {
   purchaseTotal: 300,
   adjustmentsNet: 0,
   invoiceTotal: 300,
-  amountPaid: 0,
-  outstandingAmount: 300,
+  amountPaid: 100,
+  outstandingAmount: 200,
   installmentCount: 1,
 }
 const card = {
@@ -114,7 +119,7 @@ const card = {
   defaultPaymentAccountId: 1,
   defaultPaymentAccountName: 'Conta exemplo',
   archived: false,
-  limit: { currency: 'BRL', creditLimit: 3000, usedLimit: 300, availableLimit: 2700, utilizationPercent: 10 },
+  limit: { currency: 'BRL', creditLimit: 3000, usedLimit: 200, availableLimit: 2800, utilizationPercent: 6.67 },
   currentCycle: { invoiceId: 1, referenceMonth: MONTH, closingDate: '2026-08-25', dueDate: '2026-09-05' },
   nextDueInvoice: invoice,
 }
@@ -344,7 +349,7 @@ function answer(path: string): unknown {
         invoice,
         installments: [{ id: 1, purchaseId: 1, description: 'Compra exemplo', merchant: null, categoryName: 'Alimentação', purchaseDate: '2026-08-02', sequenceNumber: 1, totalInstallments: 1, amount: 300, status: 'ACTIVE' }],
         adjustments: [],
-        payments: [],
+        payments: [{ id: 1, accountId: 1, accountName: 'Conta exemplo', amount: 100, paidOn: '2026-08-05', status: 'COMPLETED', notes: null, reversedAt: null }],
       },
     ],
     [
@@ -398,7 +403,7 @@ function answer(path: string): unknown {
       },
     ],
     [/^\/goals$/, [goal]],
-    [/^\/wishlist$/, [{ ...wish, optionCount: 1, bestNominalCost: 1900, priceObservationCount: 0, latestObservedPrice: null, latestObservedOn: null, historicalMinimum: null, targetReached: false }]],
+    [/^\/wishlist$/, [{ ...wish, optionCount: 1, bestNominalCost: 1900, priceObservationCount: 1, latestObservedPrice: 1900, latestObservedOn: '2026-08-10', historicalMinimum: 1900, targetReached: false }]],
     [
       /^\/wishlist\/1$/,
       { ...wish, options: [{ id: 1, merchant: 'Loja exemplo', kind: 'CASH', basePrice: 1900, shipping: 0, fees: 0, nominalCost: 1900, installmentCount: null, installmentAmount: null, creditCardId: null, creditCardName: null, notes: null, version: 1 }] },
@@ -409,10 +414,13 @@ function answer(path: string): unknown {
     ],
     [
       /^\/wishlist\/1\/price-history-summary$/,
-      { observationCount: 0, seriesCount: 0, firstObservedOn: null, lastObservedOn: null, bestCurrentOptionCost: 1900, latestObservedBestCost: null, previousComparableCost: null, absoluteChange: null, percentageChange: null, historicalMinimum: null, historicalMaximum: null, historicalAverage: null, targetPrice: 1800, distanceToTarget: null, distanceToTargetPercentage: null, targetReached: null, latestMerchant: null, latestPaymentKind: null, latestSeriesKey: null, daysSinceLatestObservation: null },
+      { observationCount: 1, seriesCount: 1, firstObservedOn: '2026-08-10', lastObservedOn: '2026-08-10', bestCurrentOptionCost: 1900, latestObservedBestCost: 1900, previousComparableCost: null, absoluteChange: null, percentageChange: null, historicalMinimum: 1900, historicalMaximum: 1900, historicalAverage: 1900, targetPrice: 1800, distanceToTarget: 100, distanceToTargetPercentage: 5.56, targetReached: false, latestMerchant: 'Loja exemplo', latestPaymentKind: 'CASH', latestSeriesKey: 'OPTION:1', daysSinceLatestObservation: 5 },
     ],
     [/^\/wishlist\/1\/price-history-series$/, { from: '2026-02-15', to: TODAY, points: [] }],
-    [/^\/wishlist\/1\/price-snapshots$/, paged([])],
+    [
+      /^\/wishlist\/1\/price-snapshots$/,
+      paged([{ id: 1, purchaseOptionId: 1, linkedOptionAvailable: true, seriesKey: 'OPTION:1', merchant: 'Loja exemplo', paymentKind: 'CASH', basePrice: 1900, shipping: 0, fees: 0, nominalCost: 1900, installmentCount: null, installmentAmount: null, observedOn: '2026-08-10', offerUrl: null, notes: null, version: 1 }]),
+    ],
   ]
   return answers.find(([pattern]) => pattern.test(path))?.[1]
 }
@@ -444,7 +452,6 @@ const SIGNED_IN: Array<[string, string | RegExp]> = [
   ['/settings', /Moeda base/],
   ['/profile', 'Pessoa Exemplo'],
   ['/notifications', 'Aluguel exemplo vence em breve'],
-  ['/offline-sync', /offline/i],
 ]
 
 async function openPage(
@@ -627,7 +634,10 @@ test.describe('beside the earlier build', () => {
           const routes: Array<[string, string | RegExp, boolean]> = signedIn
             ? [
                 ...SIGNED_IN.map(([path, proof]): [string, string | RegExp, boolean] => [path, proof, false]),
+                // Above the page only: the entries page is on the kit, and
+                // offline sync with no unlocked copy is an empty state.
                 ['/transactions', 'Mercado exemplo', true],
+                ['/offline-sync', /offline/i, true],
               ]
             : PUBLIC.map(([path, proof]) => [path, proof, false])
           for (const [path, proof, header] of routes) {

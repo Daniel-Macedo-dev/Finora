@@ -331,9 +331,11 @@ describe('large text on the transactions page', () => {
     }
   })
 
+  // The pages are the shared Pagination: the rule is its utilities.
   it('wraps the pagination instead of squeezing its buttons under their labels', () => {
-    expect(declares(tx, '.tx-pagination', 'flex-wrap', /^wrap$/)).toBe(true)
-    expect(declaresIn(tx, '@container tx-pagination', '.tx-pagination-info', 'flex-basis', /^100%$/)).toBe(true)
+    const pagination = readFileSync(join(srcDir, 'components/Pagination.tsx'), 'utf8')
+    expect(pagination).toMatch(/className="@container\/pagination [^"]*\bflex flex-wrap\b/)
+    expect(pagination).toMatch(/\s@max-\[17rem\]\/pagination:basis-full[\s"]/)
   })
 
   it.each(['.ledger-empty-cta'])('lets the label wrap inside %s', (selector) => {
