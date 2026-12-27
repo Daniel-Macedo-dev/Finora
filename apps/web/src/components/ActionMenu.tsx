@@ -23,6 +23,8 @@ interface ActionMenuProps {
   /** The button that opens it, with its own name and look. */
   trigger: ReactElement
   items: ActionMenuItem[]
+  /** A page's own look for the open menu. */
+  className?: string
 }
 
 /** Room kept between the menu and the edge of what is visible. */
@@ -54,7 +56,7 @@ function visibleMargins() {
  * ArrowUp opens on the last item; Tab leaves the menu; and the button holds the
  * focus before an action runs, so a dialog the action opens returns to it.
  */
-export default function ActionMenu({ label, trigger, items }: ActionMenuProps) {
+export default function ActionMenu({ label, trigger, items, className }: ActionMenuProps) {
   // Measured on each opening; the menu is open while there is a measure.
   const [margins, setMargins] = useState<ReturnType<typeof visibleMargins>>()
   const open = margins !== undefined
@@ -115,7 +117,7 @@ export default function ActionMenu({ label, trigger, items }: ActionMenuProps) {
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
-          className="action-menu"
+          className={className ? `action-menu ${className}` : 'action-menu'}
           aria-label={label}
           aria-labelledby={undefined}
           align="end"

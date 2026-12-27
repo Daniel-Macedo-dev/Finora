@@ -72,21 +72,24 @@ describe('contrato da folha de estilo de transações', () => {
     expect(offenders.map((rule) => rule.selector)).toEqual([])
   })
 
-  it('o botão do menu da linha tem 44 px no telefone e só encolhe para 36 px com o ponteiro, a partir de 900 px', () => {
+  it('o botão do menu da linha tem 24 px, canto 8 px, em qualquer largura', () => {
     const button = rules.filter((rule) => /\.btn\.tx-menu-button$/.test(rule.selector))
-    const phone = button.find((rule) => rule.media === null)
-    expect(phone?.body).toMatch(/width\s*:\s*var\(--target-min\)/)
-    expect(phone?.body).toMatch(/height\s*:\s*var\(--target-min\)/)
-    const smaller = button.filter((rule) => rule.media !== null && /\b3[0-9]px/.test(rule.body))
-    expect(smaller.length).toBeGreaterThan(0)
-    for (const rule of smaller) expect(rule.media).toBe('@media (min-width: 900px)')
+    const base = button.find((rule) => rule.media === null)
+    for (const property of ['width', 'height', 'min-width', 'min-height']) {
+      expect(base?.body).toMatch(new RegExp(`(^|[;\\s])${property}\\s*:\\s*1\\.5rem`))
+    }
+    expect(base?.body).toMatch(/border-radius\s*:\s*0\.5rem/)
+    // No width gives it another size.
+    expect(button.filter((rule) => rule.media !== null && /width|height/.test(rule.body))).toEqual([])
   })
 
-  it('o atalho de crédito legado é um alvo de 44 px em qualquer largura', () => {
+  it('o atalho de crédito legado tem a altura do selo, sem esticar a linha', () => {
     const link = rules.filter((rule) => /\.tx-payment-link$/.test(rule.selector))
     expect(link.length).toBeGreaterThan(0)
-    expect(link.some((rule) => /min-height\s*:\s*var\(--target-min\)/.test(rule.body))).toBe(true)
+    expect(link.filter((rule) => /min-height/.test(rule.body))).toEqual([])
     expect(link.filter((rule) => NEGATIVE_MARGIN.test(rule.body))).toEqual([])
+    const badge = rules.find((rule) => rule.media === null && /\.tx-payment \.badge$/.test(rule.selector))
+    expect(badge?.body).toMatch(/min-height\s*:\s*1\.25rem/)
   })
 
   it('a folha da lista não corta o anel de foco das linhas: sem overflow hidden', () => {
@@ -120,7 +123,7 @@ describe('contrato da folha de estilo de transações', () => {
     for (const rule of grids) {
       // The amount is never given a flexible track that can squeeze it to nothing.
       expect(rule.body).toMatch(/\bauto\b|minmax\(7\.5rem, auto\)/)
-      expect(rule.body).toMatch(/var\(--target-min\)|36px/)
+      expect(rule.body).toMatch(/\b1\.5rem\b/)
     }
   })
 
@@ -163,15 +166,78 @@ describe('contrato da folha de estilo de transações', () => {
   })
 })
 
-describe('contrato da janela do aplicativo (a partir de 900 px)', () => {
+/** The sheet's rules with the ones inside container queries opened up. */
+const allRules = rules.flatMap((rule) =>
+  rule.selector.startsWith('@container') ? parse(rule.body) : [rule],
+)
+
+/** Splits a selector list at its top-level commas (not the ones inside `:is()`). */
+const selectorsOf = (list: string) => list.split(/,(?![^(]*\))/).map((one) => one.trim())
+
+const baseRule = (selector: string) =>
+  rules
+    .filter((rule) => rule.media === null && selectorsOf(rule.selector).includes(selector))
+    .map((rule) => rule.body)
+    .join('\n')
+
+describe('contrato dos tamanhos e cores do kit nesta página', () => {
+  // AppShell imports the form dialog, so this sheet is on every route.
+  it('nenhum seletor alcança outra rota', () => {
+    const leaking = allRules
+      .filter((rule) => !rule.selector.startsWith('@') && !/^(from|to)$/.test(rule.selector))
+      .flatMap((rule) => selectorsOf(rule.selector))
+      .filter((selector) => !/\.tx-|\.ledger-empty/.test(selector))
+    expect(leaking).toEqual([])
+  })
+
+  it('botões e campos da página e dos seus diálogos têm 32 px, lados de 10 px e canto 10 px', () => {
+    for (const selector of ['.tx-toolbar .btn', '.tx-dialog .btn', '.tx-pagination .btn']) {
+      expect(baseRule(selector)).toMatch(/min-height\s*:\s*2rem/)
+      expect(baseRule(selector)).toMatch(/padding\s*:\s*var\(--space-xs\) 0\.625rem/)
+      expect(baseRule(selector)).toMatch(/border-radius\s*:\s*var\(--radius-md\)/)
+    }
+    for (const selector of ['.tx-toolbar .input', '.tx-dialog .input', '.tx-dialog .select']) {
+      expect(baseRule(selector)).toMatch(/min-height\s*:\s*2rem/)
+      expect(baseRule(selector)).toMatch(/padding-inline\s*:\s*0\.625rem/)
+    }
+    expect(baseRule('.tx-row')).toMatch(/padding\s*:\s*0\.5rem/)
+  })
+
+  it('os botões secundários têm a borda suave', () => {
+    for (const selector of ['.tx-toolbar .btn-secondary', '.tx-dialog .btn-secondary']) {
+      expect(baseRule(selector)).toMatch(/border-color\s*:\s*var\(--border\)\s*;/)
+    }
+  })
+
+  it('o botão destrutivo dos diálogos é tingido, não cheio', () => {
+    const danger = baseRule('.dialog.tx-dialog .btn-danger')
+    expect(danger).toMatch(/background\s*:\s*var\(--negative-soft\)/)
+    expect(danger).toMatch(/(^|[;\s])color\s*:\s*var\(--negative\)/)
+  })
+
+  it('a confirmação tem 384 px e o formulário 672 px, em duas colunas', () => {
+    const wide = (selector: string) =>
+      rules
+        .filter((rule) => rule.media === TABLET_UP && rule.selector === selector)
+        .map((rule) => rule.body)
+        .join('\n')
+    expect(wide('.dialog.tx-dialog')).toMatch(/width\s*:\s*min\(24rem,/)
+    expect(wide('.dialog.tx-dialog[open]:has(.tx-form)')).toMatch(/width\s*:\s*min\(42rem,/)
+    // 672 px less the sheet's edge is under 42rem: the two columns start at 40rem.
+    const columns = rules.find((rule) => rule.selector === '@container tx-form (min-width: 40rem)')
+    expect(columns?.body).toMatch(/grid-template-columns\s*:\s*minmax\(0, 14fr\)/)
+  })
+})
+
+describe('contrato da janela do aplicativo (a partir de 768 px)', () => {
   const windowRule = (selector: string) =>
     rules
-      .filter((rule) => rule.media === '@media (min-width: 900px)' && rule.selector === selector)
+      .filter((rule) => rule.media === '@media (min-width: 768px)' && rule.selector === selector)
       .map((rule) => rule.body)
       .join('\n')
 
   it('os lançamentos e a coluna do mês ficam lado a lado, com 224 px para a coluna', () => {
-    expect(windowRule(':root')).toMatch(/--tx-column\s*:\s*14rem/)
+    expect(baseRule('.tx-panel')).toMatch(/--tx-column\s*:\s*14rem/)
     expect(windowRule('.tx-panel')).toMatch(/grid-template-columns\s*:\s*minmax\(0, 1fr\) var\(--tx-column\)/)
     expect(windowRule('.tx-ledger')).toMatch(/grid-column\s*:\s*1/)
     expect(windowRule('.tx-panel-head')).toMatch(/grid-column\s*:\s*2/)
@@ -212,7 +278,7 @@ describe('contrato da janela do aplicativo (a partir de 900 px)', () => {
   it('o menu da linha vem depois do valor, numa faixa de largura fixa', () => {
     const row = windowRule('.tx-row')
     expect(row).toMatch(/grid-template-areas\s*:\s*'dot main cat pay amount menu'/)
-    expect(row).toMatch(/minmax\(8\.5rem, auto\) 36px/)
+    expect(row).toMatch(/minmax\(8\.5rem, auto\) 1\.5rem/)
   })
 
   it('a conta quebra em linhas sem ser cortada, e a forma de pagamento não quebra', () => {

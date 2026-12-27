@@ -4,11 +4,13 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import InvoiceDetailPage from '../credit-cards/InvoiceDetailPage'
+import { ConnectionProvider } from '../../offline/connection'
 import { dotColor, dotColorByName } from './categoryDot'
 import TransactionForm from './TransactionForm'
 import TransactionsPage from './TransactionsPage'
@@ -169,6 +171,60 @@ describe('category colour', () => {
   it('falls back to the neutral mark for an unknown name', () => {
     expect(dotColorByName('Ajuste', categories)).toBe('var(--chart-other)')
     expect(dotColorByName('Ajuste', undefined)).toBe('var(--chart-other)')
+  })
+})
+
+// The page restyles shared parts through opt-in class names only: these are the
+// hooks its stylesheet hangs the kit sizes and colours on.
+describe('the hooks of the page on shared parts', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /** The open form asks the connection for its state. */
+  const page = (
+    <ConnectionProvider>
+      <TransactionsPage />
+    </ConnectionProvider>
+  )
+
+  async function openRowMenu(user: ReturnType<typeof userEvent.setup>) {
+    mockApi()
+    renderScreen(page)
+    await user.click(await screen.findByRole('button', { name: 'Ações de Feira da semana' }))
+    return screen.getByRole('menu')
+  }
+
+  it('marks the row menu', async () => {
+    const menu = await openRowMenu(userEvent.setup())
+
+    expect(menu).toHaveClass('action-menu', 'tx-action-menu')
+  })
+
+  it('marks the delete confirmation and the form, and gives "Excluir" the destructive look', async () => {
+    const user = userEvent.setup()
+    await openRowMenu(user)
+
+    await user.click(screen.getByRole('menuitem', { name: 'Excluir' }))
+    const confirmation = screen.getByRole('dialog', { name: 'Excluir transação' })
+    expect(confirmation).toHaveClass('dialog', 'tx-dialog')
+    expect(within(confirmation).getByRole('button', { name: 'Excluir' })).toHaveClass('btn-danger')
+    await user.click(within(confirmation).getByRole('button', { name: 'Cancelar' }))
+
+    await user.click(screen.getByRole('button', { name: 'Nova transação' }))
+    expect(screen.getByRole('dialog', { name: 'Nova transação' })).toHaveClass('dialog', 'tx-dialog')
+  })
+
+  it('marks the discard question asked over the form', async () => {
+    const user = userEvent.setup()
+    mockApi()
+    renderScreen(page)
+    await user.click(await screen.findByRole('button', { name: 'Nova transação' }))
+    await user.type(screen.getByRole('textbox', { name: 'Descrição' }), 'Pão')
+
+    await user.keyboard('{Escape}')
+
+    expect(screen.getByRole('alertdialog')).toHaveClass('dialog', 'tx-dialog')
   })
 })
 

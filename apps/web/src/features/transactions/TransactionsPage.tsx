@@ -580,6 +580,7 @@ export default function TransactionsPage() {
                         />
                         <div className="tx-menu" data-reveal="">
                           <ActionMenu
+                            className="tx-action-menu"
                             label={`Ações de ${transaction.description}`}
                             trigger={
                               <button
@@ -642,7 +643,12 @@ export default function TransactionsPage() {
 
       {/* Not the shared ConfirmDialog: it has no place for a refusal, and the
           background of a modal dialog is inert, so the reason has to live here. */}
-      <Dialog open={deleting !== null} title="Excluir transação" onClose={deletion.close}>
+      <Dialog
+        open={deleting !== null}
+        title="Excluir transação"
+        onClose={deletion.close}
+        className="tx-dialog"
+      >
         <p className="tx-delete-message">
           {`Excluir "${deleting?.description}"? Essa ação não pode ser desfeita.`}
         </p>

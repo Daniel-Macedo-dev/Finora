@@ -251,8 +251,7 @@ export default function TransactionForm({
             </FormField>
           </div>
 
-          {/* The amount is the form's hero: a 56px row with the sign and the
-              symbol on its left, in the figure's own type. */}
+          {/* The amount: one field, with the sign and the symbol on its left. */}
           <div className={chooseCurrency ? 'tx-col-amount' : 'tx-col-amount tx-col-wide'}>
             <div className="field">
               <label htmlFor={amountId}>{`Valor (${currency})`}</label>
@@ -290,7 +289,7 @@ export default function TransactionForm({
             <div className="tx-col-currency">
               <FormField label="Moeda">
                 <select
-                  className="select tx-select-tall"
+                  className="select"
                   value={currency}
                   onChange={(event) => {
                     if (isCurrencyCode(event.target.value)) {

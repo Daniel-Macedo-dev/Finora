@@ -30,6 +30,8 @@ interface DialogProps {
   dirty?: boolean
   /** false while nothing is worth keeping; a refused save overrides it. */
   askBeforeClose?: boolean
+  /** A page's own look: put on this dialog and on the question asked over it. */
+  className?: string
 }
 
 interface DialogGuard {
@@ -136,6 +138,7 @@ export default function Dialog({
   busy = false,
   dirty = false,
   askBeforeClose = true,
+  className,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -265,7 +268,7 @@ export default function Dialog({
     <DialogContext value={guard}>
       <dialog
         ref={ref}
-        className={`dialog ${wide ? 'dialog-wide' : ''}`}
+        className={`dialog ${wide ? 'dialog-wide' : ''}${className ? ` ${className}` : ''}`}
         aria-label={title}
         // Both bubble from inside: a nested dialog, a dismissed file picker.
         onClose={(event) => {
@@ -293,6 +296,7 @@ export default function Dialog({
       </dialog>
       {question && (
         <DiscardQuestion
+          className={className}
           onKeep={() => setQuestion(null)}
           onDiscard={() => {
             setQuestion(null)
@@ -332,7 +336,15 @@ function DialogHeader({ title, onClose, disabled }: DialogHeaderProps) {
 const QUESTION = 'Descartar o que você preencheu?'
 
 /** Asked over the form, which stays as it is underneath. */
-function DiscardQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+function DiscardQuestion({
+  onKeep,
+  onDiscard,
+  className,
+}: {
+  onKeep: () => void
+  onDiscard: () => void
+  className?: string
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   const keep = useRef<HTMLButtonElement>(null)
   const textId = useId()
@@ -351,7 +363,7 @@ function DiscardQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard:
     <dialog
       ref={ref}
       role="alertdialog"
-      className="dialog"
+      className={className ? `dialog ${className}` : 'dialog'}
       aria-label={QUESTION}
       aria-describedby={textId}
       onClose={onKeep}
