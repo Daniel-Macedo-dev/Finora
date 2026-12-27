@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { createAccount, seedStatement } from './home-seed.ts'
 import { pageGet, registerViaUi } from './helpers.ts'
 
@@ -141,6 +141,14 @@ for (const width of [390, 320]) {
   })
 }
 
+/** Both boxes from the same moment: a page that moves cannot fall between two reads. */
+async function boxes(first: Locator, second: Locator) {
+  return first.evaluate(
+    (node, other) => [node, other!].map((each) => each.getBoundingClientRect().toJSON() as DOMRect),
+    await second.elementHandle(),
+  )
+}
+
 test('opens a bill and walks its answers by keyboard', async ({ page }) => {
   await open(page)
   await line(plan(page)).focus()
@@ -154,8 +162,7 @@ test('opens a bill and walks its answers by keyboard', async ({ page }) => {
   await expect(plan(page)).toContainText('continua na previsão como dinheiro que sai hoje')
   await expect(plan(page).getByRole('button', { name: 'Voltar à pergunta' })).toBeFocused()
   // On a wide screen the date and its button share a line, clear of each other.
-  const date = (await plan(page).getByLabel('Vou pagar em').boundingBox())!
-  const move = (await plan(page).getByRole('button', { name: 'Mudar a data' }).boundingBox())!
+  const [date, move] = await boxes(plan(page).getByLabel('Vou pagar em'), plan(page).getByRole('button', { name: 'Mudar a data' }))
   expect(Math.abs(date.y + date.height / 2 - (move.y + move.height / 2))).toBeLessThan(2)
   expect(move.x - (date.x + date.width)).toBeGreaterThanOrEqual(6)
 
@@ -166,7 +173,29 @@ test('opens a bill and walks its answers by keyboard', async ({ page }) => {
 
   await line(invoice(page)).click()
   await invoice(page).getByRole('button', { name: /Registrar pagamento de/ }).click()
-  const label = (await invoice(page).getByText('Saiu da conta').boundingBox())!
-  const field = (await invoice(page).getByLabel('Saiu da conta').boundingBox())!
+  const [label, field] = await boxes(invoice(page).getByText('Saiu da conta'), invoice(page).getByLabel('Saiu da conta'))
   expect(field.y - (label.y + label.height)).toBeCloseTo(6, 0)
+})
+
+test.describe('while the balance is still being read', () => {
+  // A service worker would take the request before `page.route` could hold it.
+  test.use({ serviceWorkers: 'block' })
+
+  test('keeps the bills in place when the balance arrives', async ({ page }) => {
+    await registerViaUi(page)
+    await seedStatement(page)
+    let release = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await page.route(/api\/dashboard\?/, async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.goto('/dashboard')
+    await expect(plan(page)).toBeVisible()
+    await expect(page.locator('.home h1')).toHaveText('Carregando o seu saldo…')
+    const before = (await plan(page).boundingBox())!.y
+    release()
+    await expect(page.locator('.home h1 strong')).toContainText('R$')
+    expect(Math.abs((await plan(page).boundingBox())!.y - before)).toBeLessThan(1)
+  })
 })
