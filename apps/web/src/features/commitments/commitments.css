@@ -680,7 +680,7 @@ details[open] > summary > .upcoming-chevron {
 
 .btn-small {
   min-height: var(--target-min);
-  padding: 0 var(--space-md);
+  padding: 0 0.625rem;
   font-size: var(--fs-label);
 }
 
