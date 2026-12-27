@@ -468,7 +468,7 @@ Profundidade só em camada flutuante. O cartão em repouso é plano: contorno `b
 
 - **Plano** (padrão, `--shadow-card: none`): sem sombra.
 - **Elevado** (`card-raised` e as folhas que usam `--shadow-raised`): uma sombra suave, `0 2px 8px oklch(0.2 0.01 80 / 0.06)` no claro; nenhuma no escuro, onde a separação é o tom e o contorno. Os menus e popovers do kit não usam esse token: levam a `shadow-md` e um anel de 1 px (`ring-foreground/10`) nos dois temas (o painel dos menus do topo, a `shadow`, menor; um submenu, a `shadow-lg`). Os diálogos do kit têm esse anel.
-- **Sobreposição** (diálogos e a folha inferior): `0 16px 40px oklch(0.2 0.01 80 / 0.14)` no claro e `0 16px 40px rgba(0, 0, 0, 0.5)` no escuro.
+- **Sobreposição** (só a folha inferior): `0 16px 40px oklch(0.2 0.01 80 / 0.14)` no claro e `0 16px 40px rgba(0, 0, 0, 0.5)` no escuro.
 - **Fundo atrás do diálogo** (`backdrop`): `oklch(0.2 0.01 80 / 0.4)` no claro e `rgba(0, 0, 0, 0.55)` no escuro.
 
 Sem desfoque de vidro e sem gradientes decorativos; o único brilho é o halo translúcido do marco.

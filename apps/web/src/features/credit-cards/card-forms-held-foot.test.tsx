@@ -144,6 +144,6 @@ describe('the held footer of the purchase and card dialogs', () => {
   })
 
   it('keeps a field reached by Tab clear of the block, in either form', () => {
-    expect(css).toMatch(/\.dialog:has\(\.cc-form-foot-plain\)\s*\{\s*scroll-padding-bottom:\s*9rem;/)
+    expect(css).toMatch(/\.dialog:has\(\.cc-form-foot-plain\)\s*\{\s*scroll-padding-bottom:\s*12rem;/)
   })
 })
