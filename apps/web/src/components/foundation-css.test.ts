@@ -727,6 +727,26 @@ describe('the refined shared components', () => {
         ).toEqual({ margin: undefined, padding: undefined, border: undefined, ...expected })
       }
     })
+
+    // The legacy conversion wizards name their footer themselves.
+    it('divides and pads the legacy conversion footer in both stylesheet orders, under its own margin', () => {
+      const host = document.createElement('div')
+      host.innerHTML = '<dialog class="dialog" open><div class="dialog-body"><div class="lc-wizard-footer"></div></div></dialog>'
+      const footer = host.querySelector('.lc-wizard-footer')!
+      const sheet = 'features/legacy-conversions/legacy-conversions.css'
+      const rulesOf = (order: string[]) => ['index.css', ...order].flatMap((path) => cssRules(path))
+      const appOrder = ['components/Dialog.css', sheet]
+      for (const order of [appOrder, [sheet, 'components/Dialog.css']]) {
+        const rules = rulesOf(order)
+        expect(
+          { padding: declaredValue(footer, 'padding-top', rules), border: declaredValue(footer, 'border-top', rules) },
+          order.join(' then '),
+        ).toEqual({ padding: 'var(--space-md)', border: DIVIDER })
+      }
+      // The page's 24px and the shared 16px weigh the same, so the later sheet
+      // wins: the page's comes with its lazy chunk, after Dialog.css.
+      expect(declaredValue(footer, 'margin-top', rulesOf(appOrder))).toBe('var(--space-lg)')
+    })
   })
 
   describe('the sizes of the kit', () => {
