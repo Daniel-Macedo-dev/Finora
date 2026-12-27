@@ -10,6 +10,7 @@ import { useAccounts, useCategories } from '../shared/api'
 import { useCreateTransaction } from '../transactions/api'
 import { refused } from './model'
 import { useFocusAfter } from './useFocusAfter'
+import { useKeptOnScreen } from './useKeptOnScreen'
 
 const UNCONFIRMED = 'Não deu para confirmar se o gasto foi salvo. Confira em "Anotado hoje" antes de anotar de novo.'
 
@@ -19,6 +20,7 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
   const accounts = useAccounts()
   const categories = useCategories('EXPENSE')
   const create = useCreateTransaction()
+  const unconfirmed = useKeptOnScreen(create.isPending)
   const queryClient = useQueryClient()
   /** Set at the press itself: a second one can arrive before the next render. */
   const sending = useRef(false)
@@ -125,7 +127,7 @@ export default function WriteLine({ baseCurrency, offline }: { baseCurrency: Cur
         Anotar
       </button>
       <p className="home-write-said" role="status">{saved}</p>
-      {(wrong || create.error != null) && (
+      {(wrong || unconfirmed || create.error != null) && (
         <p className="home-error home-write-wide" role="alert">{wrong || (refused(create.error) ? errorMessage(create.error) : UNCONFIRMED)}</p>
       )}
     </form>

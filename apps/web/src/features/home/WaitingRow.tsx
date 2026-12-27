@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { UnconfirmedNote } from '../../components/FormActions'
 import { errorMessage } from '../../components/states'
 import { api, ApiError } from '../../lib/api'
 import { invalidateFinancialData } from '../../lib/financialData'
@@ -17,6 +18,7 @@ import type { Transaction } from '../transactions/types'
 import Entries from './Entries'
 import { addDays, dayMonth, monthShort, refused } from './model'
 import { useFocusAfter } from './useFocusAfter'
+import { useKeptOnScreen } from './useKeptOnScreen'
 
 export type Outcome = 'recorded' | 'linked' | 'skipped' | 'moved' | 'paid' | 'reversed' | 'later'
 
@@ -116,6 +118,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
   const checkFailed = unchecked && read.isError && !read.isFetching
 
   const [busy, setBusy] = useState(false)
+  const unconfirmed = useKeptOnScreen(busy)
   const [error, setError] = useState<unknown>(null)
   /** A payment was sent and the server has not yet said whether it has it. */
   const [checking, setChecking] = useState(false)
@@ -630,6 +633,7 @@ export default function WaitingRow({ billId, event, state, stillWaiting, current
         )}
 
         {busy && <p className="home-note" role="status">Salvando…</p>}
+        {unconfirmed && <UnconfirmedNote />}
         {error != null && (
           <p className="home-error" role="alert">
             {errorMessage(error)} <Link to={invoice ? '/credit-cards' : '/commitments'}>Conferir</Link>
