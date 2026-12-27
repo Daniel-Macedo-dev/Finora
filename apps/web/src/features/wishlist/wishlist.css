@@ -29,7 +29,8 @@
 .wishlist-back {
   align-self: flex-start;
   margin-bottom: var(--space-sm);
-  margin-inline-start: calc(var(--space-md) * -1);
+  /* The button's side padding and border, so the arrow lines up with the title. */
+  margin-inline-start: calc(-0.625rem - 1px);
 }
 
 /* The header sits close to the verdict and the section links under it. */
