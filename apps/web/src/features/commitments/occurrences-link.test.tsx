@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import Occurrences from './OccurrencesDialog'
 import type { Commitment, LinkCandidate, Occurrence } from './types'
-import { ConnectionProvider } from '../../offline/connection'
+import { ConnectionProvider, reportApiReachability } from '../../offline/connection'
 
 const commitment: Commitment = {
   id: 2,
@@ -362,5 +362,40 @@ describe('Occurrences: já está lançado', () => {
     await userEvent.click(within(confirm).getByRole('button', { name: 'Vincular' }))
 
     expect(await within(confirm).findByRole('alert')).toHaveTextContent('já está ligado')
+  })
+
+  it('still says a refusal that arrives after the chooser was reopened', async () => {
+    renderDialog([candidate(7, 'Fibra paga', true)])
+    let refuse!: () => void
+    const gate = new Promise<void>((resolve) => { refuse = resolve })
+    const fetchMock = vi.mocked(fetch)
+    const answer = fetchMock.getMockImplementation()!
+    let sent = 0
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/link') && ++sent === 1) {
+        await gate
+        return json({ status: 422, detail: 'Este lançamento já está ligado.', code: 'X' }, 422)
+      }
+      return answer(input, init)
+    })
+
+    const first = await openChooser()
+    await within(first).findByRole('radio')
+    await userEvent.click(within(first).getByRole('button', { name: 'Vincular' }))
+    // With Finora silent the chooser lets go of the person, who leaves and comes back.
+    act(() => reportApiReachability(false))
+    await userEvent.click(within(first).getByRole('button', { name: 'Cancelar' }))
+    const again = await openChooser()
+    act(() => reportApiReachability(true))
+
+    await act(async () => refuse())
+
+    expect(await within(again).findByRole('alert')).toHaveTextContent('já está ligado')
+    const retry = await within(again).findByRole('button', { name: 'Vincular' })
+    await waitFor(() => expect(retry).toBeEnabled())
+    await userEvent.click(retry)
+
+    expect(await screen.findByRole('button', { name: 'Desfazer vínculo' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

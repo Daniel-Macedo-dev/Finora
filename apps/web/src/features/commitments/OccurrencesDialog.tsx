@@ -437,7 +437,8 @@ export default function Occurrences({ commitment, late = null }: OccurrencesProp
                                   className={`btn btn-small ${asks ? 'btn-primary' : 'btn-ghost occurrence-link'}`}
                                   data-focus={`link-${occurrence.scheduledDate}`}
                                   onClick={() => {
-                                    link.reset()
+                                    // A link still on its way keeps its refusal to say here.
+                                    if (!(link.isPending && link.variables.entry)) link.reset()
                                     setLinking(occurrence)
                                   }}
                                 >
@@ -533,7 +534,11 @@ export default function Occurrences({ commitment, late = null }: OccurrencesProp
             link.mutate(
               { date: linking.scheduledDate, entry },
               {
-                onSuccess: () => setLinking(null),
+                // Not the chooser of another date, opened while this one was on its way.
+                onSuccess: () =>
+                  setLinking((open) =>
+                    open?.scheduledDate === linking.scheduledDate ? null : open,
+                  ),
                 onSettled: () => setFocusRow(linking.scheduledDate),
               },
             )
