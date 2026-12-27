@@ -15,7 +15,7 @@ catch { $problem = $_.Exception.Message }
 Start-Sleep -Seconds 3
 
 # A new process: the screen size this one read before the change is cached.
-$after = & powershell.exe -NoProfile -NonInteractive -Command 'Add-Type -AssemblyName System.Windows.Forms; $s = [System.Windows.Forms.Screen]::PrimaryScreen; "{0} {1} {2} {3}" -f $s.Bounds.Width, $s.Bounds.Height, $s.WorkingArea.Width, $s.WorkingArea.Height'
+$after = & powershell.exe -NoProfile -NonInteractive -Command 'Add-Type -AssemblyName System.Windows.Forms; $s = [System.Windows.Forms.Screen]::PrimaryScreen; ($s.Bounds.Width, $s.Bounds.Height, $s.WorkingArea.Width, $s.WorkingArea.Height) -join [char]32'
 $size = @($after -split ' ' | ForEach-Object { [int]$_ })
 $facts = [ordered]@{
   before = [ordered]@{ width = $before.Width; height = $before.Height }
