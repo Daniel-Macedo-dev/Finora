@@ -115,8 +115,9 @@ relaxar nenhuma asserção.
   - o detalhe da conversão anuncia o bloqueio por crédito
     (`PURCHASE_COVERED_BY_CREDIT`) antes do estorno.
 - **Pagamentos** (`InvoicePaymentApiIntegrationTest`): compra sozinha não toca a
-  conta; pagamento total/parcial reduz o saldo exatamente uma vez e restaura
-  limite; overpayment rejeitado; estorno devolve tudo uma vez e não repete;
+  conta; pagamento total/parcial reduz o saldo exatamente uma vez, a partir da
+  data do pagamento, e restaura limite; overpayment rejeitado; estorno devolve
+  tudo uma vez e não repete;
   ajustes de débito/crédito; fatura vencida; dois usuários isolados.
 - **Contabilidade** (`CardAccountingIntegrationTest`): parcelas consomem orçamento
   nos meses das faturas exatamente uma vez; cancelamento remove o consumo;
@@ -304,6 +305,9 @@ relaxar nenhuma asserção.
   abertura da previsão) e uma vez na previsão; o de hoje dentro; transferência
   (despesa e receita) só a partir da data; cada moeda com o seu saldo; ao virar o
   dia, o lançamento entra sem nenhuma escrita.
+- **Pagamento de fatura com data futura** (`AccountBalanceFuturePaymentTest`,
+  relógio controlado): o dinheiro sai do saldo no dia do pagamento, não antes; a
+  fatura fica paga e o limite livre na hora; até lá, um só evento na previsão.
 - **"Compra viável" e os próximos dias** (`InsightWishlistUpcomingExpensesTest`):
   o insight desconta o que já está lançado, como "Posso comprar isso?"; receita de
   hoje cobre a despesa, a do dia seguinte não; fora de 30 dias, de outro usuário
@@ -371,15 +375,9 @@ A confirmação de registro compartilhada (`useRecordConfirmation.test.tsx`) cob
 o diálogo ocupado só para o registro enviado, a recusa que chega depois de
 fechar e fica presa ao seu registro, e o lugar dessas recusas numa lista.
 
-O gráfico de seis meses do dashboard (`dashboard-caderno.test.tsx`, bloco
-"gráfico de evolução") é um gráfico de linhas dentro do herói do mês: a linha
-cheia são as despesas e a tracejada, as receitas, sobre uma linha de base
-calibrada, com o marco de latão no mês atual. Mostra **uma moeda por vez**, com
-a própria escala, e um seletor "Moeda do gráfico" para trocar, para que uma
-linha mais alta nunca pareça uma soma maior só porque a moeda é outra. Os testes
-fixam o nome acessível, que descreve o intervalo de valores e diz o que é a
-linha tracejada, a legenda explícita das duas linhas, a tabela equivalente para
-quem não vê o gráfico e a proporção entre os valores.
+O Resumo do mês é coberto por `month-summary.test.tsx` (frase, tabela, troca de
+mês, ano seguinte e foco) e `month-picture.test.tsx` (barras, mês negativo, zero,
+sem lançamento e sem cotação).
 
 A edição offline de um item já salvo no servidor
 (`wishlist-item-queued-edit.test.tsx`, fila e replay reais) cobre a página e o
@@ -545,7 +543,7 @@ visível e re-executável após corrigir a causa; isolamento entre usuários);
 vencimento da fatura — provado que todo evento projetado de cartão cai no dia
 de vencimento, nunca na data da compra; alerta de saldo negativo; fluxos sem
 conta; ocorrência materializada substitui a projeção sem contagem dupla;
-seção de caixa futuro no dashboard; jornada mobile de recorrentes e previsão);
+jornada mobile de recorrentes e previsão);
 **conversão de crédito legado** (inventário com filtros; assistente completo com
 cronograma determinístico e conversão sem contagem dupla — verificado no
 dashboard antes/depois; retentativa idempotente devolvendo a mesma conversão;
@@ -695,8 +693,7 @@ Semeia dados demo determinísticos e captura os estados principais em
 1440/1280/768/390px, claro e escuro, em `qa-screenshots/`
 (ignorado pelo Git). Inclui a área recorrente e a previsão: lista de
 recorrentes, formulário, histórico de ocorrências, ocorrência com falha,
-diálogo de reagendamento, previsão com saldo negativo e seção de caixa futuro
-do dashboard — desktop e mobile, claro e escuro.
+diálogo de reagendamento, previsão com saldo negativo — desktop e mobile, claro e escuro.
 
 Os estados de sincronização offline ficam separados no mesmo arquivo, porque
 exigem cofre desbloqueado e navegador desconectado — condições sob as quais o

@@ -231,6 +231,13 @@ nesse painel, numa região chamada "Ocorrências de <descrição>".
 `GET /api/commitments/upcoming` e `upcomingCommitments` do dashboard seguem a
 ocorrência, não só o calendário da definição:
 
+A janela vai de hoje (ou de `from`) até o fim do último mês pedido, contando o
+atual: "Próximos 2 meses" termina no fim do mês que vem. Uma conta atrasada não
+entra nessas listas nem nos totais: com data agendada há no máximo 30 dias, ela
+aparece em "Precisa de você" e na previsão.
+
+Na lista:
+
 - saem as lançadas ou vinculadas (`MATERIALIZED`), as puladas e as estornadas;
 - ficam as pendentes (`SCHEDULED` e `FAILED`);
 - a reagendada aparece na data efetiva (`dueDate`), inclusive quando vem de uma
