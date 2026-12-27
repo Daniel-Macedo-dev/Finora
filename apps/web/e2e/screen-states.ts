@@ -694,6 +694,40 @@ const CLICKED: ScreenState[] = [
     replies: { 'GET /notifications': { body: { ...(answer('/notifications') as object), totalElements: 41, totalPages: 3 } } },
     requires: 'Página 1 de 3',
   },
+  {
+    page: 'notifications',
+    state: 'busy',
+    path: '/notifications',
+    replies: { 'POST /notifications/1/read': { hold: true }, 'POST /notifications/read-all': { hold: true } },
+    steps: async (page) => {
+      await press('Marcar como lida', 'Marcar todas como lidas')(page)
+      await page.locator('.notification-actions button:disabled').first().waitFor()
+      await page.locator('.notification-read-all button:disabled').waitFor()
+    },
+    requires: 'Marcar todas como lidas',
+  },
+  {
+    page: 'notifications',
+    state: 'focus',
+    path: '/notifications',
+    steps: (page) => tabTo(page, button(page, 'Não lidas')),
+    requires: 'Aluguel exemplo vence em breve',
+  },
+  // The preferences are rendered inside Ajustes only.
+  {
+    page: 'notifications',
+    state: 'preferences',
+    path: '/settings',
+    // Turned on, so that the button that turns it off shows even where Windows blocks it.
+    replies: {
+      'GET /notification-preferences': { body: { ...(answer('/notification-preferences') as object), browserEnabled: true } },
+    },
+    steps: async (page) => {
+      await button(page, 'Desativar notificações do Windows').waitFor()
+      await button(page, 'Salvar notificações').evaluate((element) => element.scrollIntoView({ block: 'end' }))
+    },
+    requires: 'Vencimentos de faturas',
+  },
   // The bell is in every page's header; accounts has no notification text of its own.
   {
     page: 'notifications',

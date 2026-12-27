@@ -46,6 +46,21 @@ describe('notification center', () => {
     expect(screen.queryByRole('dialog', { name: 'Notificações' })).not.toBeInTheDocument()
   })
 
+  it.each([
+    [0, 'Notificações: nenhuma não lida', '0 não lidas'],
+    [1, 'Notificações: 1 não lida', '1 não lida'],
+    [2, 'Notificações: 2 não lidas', '2 não lidas'],
+  ])('counts %i unread in the bell name and the page description', async (count, name, said) => {
+    renderWithClient(<><NotificationBell /><NotificationsPage /></>, (url) => {
+      if (url.includes('unread-count')) return response({ count })
+      if (url.includes('browser-claims')) return response([])
+      if (url.includes('sync')) return response({ created: 0 })
+      return response({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })
+    })
+    expect(await screen.findByRole('button', { name })).toBeInTheDocument()
+    expect(await screen.findByText(`${said}. O histórico não altera seus registros financeiros.`)).toBeInTheDocument()
+  })
+
   it('renders history, filters, source navigation and lifecycle actions', async () => {
     document.cookie = 'XSRF-TOKEN=test-token; path=/'
     renderWithClient(<NotificationsPage />, (url, init) => {

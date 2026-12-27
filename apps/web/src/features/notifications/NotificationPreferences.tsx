@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { Button } from '../../components/ui/button'
+import { WRAPS } from '../profile/buttonClasses'
 import { browserPermission, requestBrowserPermission, type BrowserPermissionState } from './browserNotifications'
 import { useNotificationPreferences, useUpdateNotificationPreferences } from './api'
 import type { NotificationPreferences as Preferences } from './types'
@@ -42,13 +44,16 @@ export default function NotificationPreferences() {
         <label className="notification-field">Dias de antecedência <input className="input" type="number" min={1} max={14} value={form.upcomingLeadDays} onChange={(e) => setForm({ ...form, upcomingLeadDays: Number(e.target.value) })} /></label>
         <label className="notification-field">Severidade mínima para notificar no Windows <select className="select" value={form.browserMinimumSeverity} onChange={(e) => setForm({ ...form, browserMinimumSeverity: e.target.value as Preferences['browserMinimumSeverity'] })}><option value="INFO">Informativa</option><option value="WARNING">Atenção</option><option value="CRITICAL">Crítica</option></select></label>
       </div>
-      <div className="browser-permission">{permissionText[permission] && <p>{permissionText[permission]}</p>}
-        {!form.browserEnabled && permission !== 'denied' && permission !== 'unsupported' && <button type="button" className="btn btn-secondary" onClick={enableBrowser}>Ativar notificações do Windows</button>}
-        {form.browserEnabled && <button type="button" className="btn btn-secondary" onClick={() => setForm({ ...form, browserEnabled: false })}>Desativar notificações do Windows</button>}
+      <div className="browser-permission" data-kit="">{permissionText[permission] && <p>{permissionText[permission]}</p>}
+        {/* text-foreground: the box writes in the secondary ink, its buttons do not. */}
+        {!form.browserEnabled && permission !== 'denied' && permission !== 'unsupported' && <Button type="button" variant="outline" className={`${WRAPS} text-foreground`} onClick={enableBrowser}>Ativar notificações do Windows</Button>}
+        {form.browserEnabled && <Button type="button" variant="outline" className={`${WRAPS} text-foreground`} onClick={() => setForm({ ...form, browserEnabled: false })}>Desativar notificações do Windows</Button>}
       </div>
       {update.error && <p role="alert" className="field-error">{errorMessage(update.error)}</p>}
       {update.isSuccess && <p role="status" className="settings-saved">Preferências de notificação salvas.</p>}
-      <button className="btn btn-primary" disabled={update.isPending || form.upcomingLeadDays < 1 || form.upcomingLeadDays > 14}>Salvar notificações</button>
+      <span className="contents" data-kit="">
+        <Button type="submit" className={WRAPS} disabled={update.isPending || form.upcomingLeadDays < 1 || form.upcomingLeadDays > 14}>Salvar notificações</Button>
+      </span>
     </form>
   )
 }
