@@ -135,16 +135,23 @@ export default function InvoicePaymentForm({
             </div>
           </div>
 
-          {mode === 'partial' && (
-            <FormField label={`Valor parcial (${invoice.currency})`} error={errors.amount}>
-              <input
-                className="input cc-amount-input"
-                inputMode={noCents ? 'numeric' : 'decimal'}
-                placeholder={noCents ? '0' : '0,00'}
-                value={amount}
-                onChange={(event) => setAmount(event.target.value)}
-              />
-            </FormField>
+          {/* A typed amount stays, out of sight, under "Total em aberto": closing
+              the dialog then still asks. No class when hidden: `.field` would show it. */}
+          {(mode === 'partial' || amount !== '') && (
+            <div className={mode === 'partial' ? 'field' : undefined} hidden={mode !== 'partial'}>
+              <FormField
+                label={`Valor parcial (${invoice.currency})`}
+                error={mode === 'partial' ? errors.amount : undefined}
+              >
+                <input
+                  className="input cc-amount-input"
+                  inputMode={noCents ? 'numeric' : 'decimal'}
+                  placeholder={noCents ? '0' : '0,00'}
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                />
+              </FormField>
+            </div>
           )}
         </div>
         {mode === 'full' && errors.amount && (

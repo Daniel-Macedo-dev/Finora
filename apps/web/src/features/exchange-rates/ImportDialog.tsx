@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import Dialog from '../../components/Dialog'
+import Dialog, { DialogCancelButton } from '../../components/Dialog'
 import { useFooterBusy, useUnanswered } from '../../components/dialogBusy'
 import { UnconfirmedNote } from '../../components/FormActions'
 import FormField from '../../components/FormField'
@@ -114,7 +114,7 @@ function ImportFlow({
   const preview = usePreviewImport()
   const importRates = useImportRates()
   // Only the import writes: the preview records nothing and can be left at once.
-  const { unconfirmed } = useFooterBusy(useUnanswered(importRates))
+  const { unconfirmed } = useFooterBusy(useUnanswered(importRates), importRates.isPending)
   const [file, setFile] = useState<File | null>(null)
   const [localError, setLocalError] = useState<string | null>(null)
   const [onDuplicate, setOnDuplicate] = useState<OnDuplicate>('SKIP')
@@ -475,9 +475,7 @@ function ImportFlow({
         </p>
       )}
       <div className="form-footer">
-        <button type="button" className="btn btn-secondary" onClick={onClose}>
-          Cancelar
-        </button>
+        <DialogCancelButton onCancel={onClose} />
         <button type="submit" className="btn btn-primary" disabled={!file || preview.isPending}>
           {preview.isPending ? 'Pré-visualizando…' : 'Pré-visualizar'}
         </button>

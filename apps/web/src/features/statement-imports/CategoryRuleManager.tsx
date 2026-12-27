@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import Dialog from '../../components/Dialog'
+import Dialog, { DialogCancelButton } from '../../components/Dialog'
 import { useFooterBusy } from '../../components/dialogBusy'
 import { UnconfirmedNote } from '../../components/FormActions'
 import FormField from '../../components/FormField'
@@ -249,14 +249,7 @@ function RuleForm({
 
       <div className="form-footer">
         {unconfirmed && <UnconfirmedNote />}
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={onCancel}
-          disabled={busy && !unconfirmed}
-        >
-          Cancelar
-        </button>
+        <DialogCancelButton onCancel={onCancel} disabled={busy && !unconfirmed} />
         <button type="submit" className="btn btn-primary" disabled={busy}>
           {saving ? 'Salvando…' : initial ? 'Salvar regra' : 'Criar regra'}
         </button>
@@ -453,6 +446,7 @@ export default function CategoryRuleManager({ open = true, onClose }: CategoryRu
                         <label className="si-check">
                           <input
                             type="checkbox"
+                            data-saves-at-once
                             checked={rule.active}
                             onChange={() => toggleActive(rule)}
                             disabled={updateRule.isPending}
@@ -492,9 +486,7 @@ export default function CategoryRuleManager({ open = true, onClose }: CategoryRu
           )}
 
           <div className="form-footer">
-            <button type="button" className="btn btn-secondary" onClick={close}>
-              Fechar
-            </button>
+            <DialogCancelButton onCancel={close}>Fechar</DialogCancelButton>
             <button type="button" className="btn btn-primary" onClick={() => openForm(null)}>
               <Plus size={16} aria-hidden="true" />
               Nova regra

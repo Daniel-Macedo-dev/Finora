@@ -1,4 +1,4 @@
-import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type ReactNode } from 'react'
@@ -57,10 +57,15 @@ const server = {
   /** Writes held until the test answers them; the rate preview too when asked. */
   held: [] as Array<{ path: string; answer: (response: Response) => Promise<void> }>,
   holdPreview: false,
+  hangReads: false,
+  preview: RATE_PREVIEW as unknown,
+  likely: true,
 }
 
 beforeEach(() => {
-  Object.assign(server, { down: false, held: [], holdPreview: false })
+  Object.assign(server, {
+    down: false, held: [], holdPreview: false, hangReads: false, preview: RATE_PREVIEW, likely: true,
+  })
   document.cookie = 'XSRF-TOKEN=token'
   vi.stubGlobal(
     'fetch',
@@ -68,7 +73,7 @@ beforeEach(() => {
       const path = String(input).replace(/^\/api/, '').split('?')[0]
       if (server.down) throw new TypeError('Failed to fetch')
       const preview = path === '/exchange-rates/import/preview'
-      if (preview && !server.holdPreview) return json(RATE_PREVIEW)
+      if (preview && !server.holdPreview) return json(server.preview)
       if ((init?.method ?? 'GET') !== 'GET') {
         return new Promise<Response>((resolve) => {
           server.held.push({
@@ -81,6 +86,7 @@ beforeEach(() => {
           })
         })
       }
+      if (server.hangReads) return new Promise<Response>(() => {})
       if (path === '/categories') return json([{ id: 1, name: 'Alimentação', type: 'EXPENSE', active: true }])
       if (path === '/accounts') {
         return json([{ id: 3, name: 'Corrente', type: 'CHECKING', currency: 'BRL', archived: false, currentBalance: 0 }])
@@ -96,7 +102,7 @@ beforeEach(() => {
         })
       }
       if (path.endsWith('/link-candidates')) {
-        return json([{ source: 'TRANSACTION', id: 7, description: 'Fibra', date: TODAY, amount: 99.9, currency: 'BRL', likely: true }])
+        return json([{ source: 'TRANSACTION', id: 7, description: 'Fibra', date: TODAY, amount: 99.9, currency: 'BRL', likely: server.likely }])
       }
       return json([])
     }),
@@ -266,6 +272,7 @@ describe('the statement upload, opened again', () => {
     await server.held[0].answer(json({ detail: REFUSED }, 409))
     expect(await inDialog().findByRole('alert')).toHaveTextContent(REFUSED)
     await press(user, way)
+    await user.click(screen.getByRole('button', { name: 'Descartar' }))
 
     await user.click(screen.getByRole('button', { name: 'Abrir de novo' }))
 
@@ -273,6 +280,69 @@ describe('the statement upload, opened again', () => {
     // Nothing is left chosen: sending again takes choosing again.
     expect(inDialog().getByRole('button', { name: 'Enviar extrato' })).toBeDisabled()
     expect(server.held).toHaveLength(1)
+  })
+})
+
+describe('a save answered while what it changed is still being read', () => {
+  /** From here on, reads never come back; the write is answered as accepted. */
+  async function accept(body: unknown) {
+    server.hangReads = true
+    await server.held[0].answer(json(body))
+  }
+
+  async function expectLeftWithoutAsking(user: User, onClose: () => void) {
+    await waitFor(() => expect(inDialog().getAllByRole('button', { name: 'Fechar' })[0]).toBeEnabled())
+    await press(user, 'Fechar')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(onClose).toHaveBeenCalled()
+  }
+
+  it('does not call a chosen entry unsaved after it was linked', async () => {
+    server.likely = false
+    const user = userEvent.setup()
+    show(<Occurrences commitment={COMMITMENT} />)
+    await user.click(await screen.findByRole('button', { name: 'Já está lançado' }))
+    // Nothing comes preselected, so choosing is the person's own change.
+    await user.click(await inDialog().findByRole('radio', { name: /Fibra/ }))
+    await press(user, 'Vincular')
+    await waitFor(() => expect(server.held).toHaveLength(1))
+    await accept({})
+
+    await waitFor(() => expect(inDialog().getByRole('button', { name: 'Fechar' })).toBeEnabled())
+    await press(user, 'Fechar')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('does not call the duplicate choice unsaved after the rates were imported', async () => {
+    server.preview = {
+      ...RATE_PREVIEW,
+      duplicates: [{ line: 3, from: 'EUR', to: 'BRL', rateDate: TODAY, rate: '6', existingRate: '5.9', reason: 'DUPLICATE_IN_DATABASE' }],
+    }
+    /** The ledger on the page behind, which the import reads again. */
+    function Ledger() {
+      useQuery({ queryKey: ['exchange-rates'], queryFn: async () => (await fetch('/api/exchange-rates')).json() })
+      return null
+    }
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    show(
+      <>
+        <Ledger />
+        <ImportDialog open onClose={onClose} onImported={vi.fn()} />
+      </>,
+    )
+    await user.upload(
+      inDialog().getByLabelText('Arquivo CSV'),
+      new File(['data'], 'cotacoes.csv', { type: 'text/csv' }),
+    )
+    await press(user, 'Pré-visualizar')
+    await user.click(await inDialog().findByRole('radio', { name: 'Substituir pela taxa do arquivo' }))
+    await press(user, 'Importar cotações')
+    await waitFor(() => expect(server.held).toHaveLength(1))
+    await accept({ totalRows: 1, created: 1, overwritten: 0, skipped: 0, duplicatesInFile: 0, invalid: 0 })
+
+    await expectLeftWithoutAsking(user, onClose)
   })
 })
 

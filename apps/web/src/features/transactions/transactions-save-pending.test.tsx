@@ -152,6 +152,7 @@ describe('a new transaction still being answered', () => {
     expect(await form.findByRole('alert')).toHaveTextContent(REFUSED)
     expect(form.getByLabelText('Descrição')).toHaveValue('Mercado')
     await user.click(form.getByRole('button', { name: 'Cancelar' }))
+    await user.click(screen.getByRole('button', { name: 'Descartar' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 

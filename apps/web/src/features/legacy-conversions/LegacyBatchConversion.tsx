@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import Dialog from '../../components/Dialog'
+import Dialog, { DialogCancelButton } from '../../components/Dialog'
+import { useSaveHold } from '../../components/dialogBusy'
+import { UnconfirmedNote } from '../../components/FormActions'
 import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { errorMessage } from '../../components/states'
@@ -134,6 +136,7 @@ export default function LegacyBatchConversion({
   const queryClient = useQueryClient()
   const cards = useCreditCards()
   const batch = useBatchConvert()
+  const { held, unconfirmed } = useSaveHold(batch.isPending)
 
   // Once sent, the rows stay as they were sent: a retry repeats those values.
   const [seenList, setSeenList] = useState(listed)
@@ -294,7 +297,7 @@ export default function LegacyBatchConversion({
   const failedCount = items.filter((item) => item.result?.status === 'FAILED').length
 
   return (
-    <Dialog open title="Converter em lote" onClose={onClose} wide>
+    <Dialog open title="Converter em lote" onClose={onClose} busy={batch.isPending} wide>
       {!finished ? (
         <>
           <p className="lc-note lc-note-first">
@@ -392,10 +395,9 @@ export default function LegacyBatchConversion({
             </div>
           )}
 
-          <div className="lc-wizard-footer">
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
-              Cancelar
-            </button>
+          <div className="lc-wizard-footer" style={unconfirmed ? { flexWrap: 'wrap' } : undefined}>
+            {unconfirmed && <UnconfirmedNote />}
+            <DialogCancelButton onCancel={onClose} disabled={held} />
             <span className="lc-wizard-footer-advance">
               <button
                 type="button"
@@ -449,10 +451,11 @@ export default function LegacyBatchConversion({
               </li>
             ))}
           </ul>
-          <div className="lc-wizard-footer">
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <div className="lc-wizard-footer" style={unconfirmed ? { flexWrap: 'wrap' } : undefined}>
+            {unconfirmed && <UnconfirmedNote />}
+            <DialogCancelButton onCancel={onClose} disabled={held}>
               Fechar
-            </button>
+            </DialogCancelButton>
             {failedCount > 0 && (
               <button
                 type="button"
