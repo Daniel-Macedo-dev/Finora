@@ -1,9 +1,13 @@
 import { useId, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
+import { cn } from 'cn'
 import { Download } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
+import { Button, buttonVariants } from '../../components/ui/button'
+import { FieldError } from '../../components/ui/field'
+import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select'
 import { ApiError, NetworkError, api } from '../../lib/api'
 import { todayIso } from '../../lib/month'
 import { sendAsMutation } from '../../offline/connection'
@@ -14,6 +18,13 @@ import './reports.css'
 
 /** The API refuses years before this one. */
 const FIRST_YEAR = 2000
+
+/** A long label wraps inside its button instead of widening the page. */
+const WRAPS = 'h-auto min-h-8 py-1 whitespace-normal'
+
+/** Busy, not `disabled` (it keeps the focus): looks and answers like a disabled button. */
+const BUSY =
+  'aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background aria-disabled:active:translate-y-0'
 
 function currentYear(): number {
   return Number(todayIso().slice(0, 4))
@@ -92,34 +103,36 @@ export default function ReportsPage() {
 
   const pending = download.kind === 'pending'
   const actions = (
-    <>
+    // What the kit's reset reaches; `contents` leaves the header's layout alone.
+    <div className="contents" data-kit="">
       <div className="report-year">
         <label htmlFor={yearId}>Ano</label>
-        <select
+        <NativeSelect
           id={yearId}
-          className="select"
+          className="min-w-26 text-foreground"
           value={year}
           onChange={(event) => changeYear(event.target.value)}
         >
           {years.map((option) => (
-            <option key={option} value={option}>
+            <NativeSelectOption key={option} value={option}>
               {option}
-            </option>
+            </NativeSelectOption>
           ))}
-        </select>
+        </NativeSelect>
       </div>
       {hasMovement && (
-        <button
+        <Button
           type="button"
-          className="btn btn-secondary"
+          variant="outline"
+          className={cn(WRAPS, BUSY)}
           aria-disabled={pending}
           onClick={() => void downloadCsv()}
         >
-          <Download size={16} aria-hidden="true" />
+          <Download aria-hidden="true" />
           {pending ? 'Gerando…' : 'Baixar CSV'}
-        </button>
+        </Button>
       )}
-    </>
+    </div>
   )
 
   return (
@@ -138,9 +151,7 @@ export default function ReportsPage() {
         {download.kind === 'success' && `Arquivo baixado: ${download.name}`}
       </p>
       {download.kind === 'error' && (
-        <div role="alert" className="field-error report-feedback">
-          {download.message}
-        </div>
+        <FieldError className="report-feedback text-destructive">{download.message}</FieldError>
       )}
 
       {report.isPending ? (
@@ -152,7 +163,11 @@ export default function ReportsPage() {
           title={`Nenhum lançamento em ${year}`}
           description="Quando houver receitas ou despesas neste ano, o relatório mostra cada mês por categoria e moeda."
           action={
-            <Link to="/transactions" className="btn btn-secondary">
+            <Link
+              to="/transactions"
+              className={cn(buttonVariants({ variant: 'outline' }), WRAPS, 'no-underline')}
+              data-kit="self"
+            >
               Ver transações
             </Link>
           }
