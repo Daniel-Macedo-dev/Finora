@@ -19,9 +19,14 @@ test.describe('Cenário — Navegação e autenticação mobile', () => {
 
     // The four places are in sight on a phone too.
     const places = page.getByRole('navigation', { name: 'Navegação principal' })
-    for (const name of ['Extrato', 'Contas', 'Cartões', 'Orçamentos']) {
+    for (const name of ['Início', 'Contas', 'Cartões', 'Orçamentos']) {
       await expect(places.getByRole('link', { name, exact: true })).toBeVisible()
     }
+    // The other pages are one menu away, without "Ir para…".
+    await places.getByRole('button', { name: 'Mais telas' }).click()
+    await expect(page.getByRole('link', { name: 'Transações', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(places.getByRole('button', { name: 'Mais telas' })).toBeFocused()
     await goTo(page, 'Transações')
     await expect(page.getByRole('heading', { name: 'Transações', exact: true })).toBeVisible()
 
