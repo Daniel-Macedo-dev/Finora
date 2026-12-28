@@ -251,11 +251,6 @@
   font-weight: 600;
 }
 
-.auth-form .btn-primary {
-  width: 100%;
-  margin-top: var(--space-xs);
-}
-
 /* Helper and error text under a field: the 13px label token (the shared 12px
    caption is too small to read comfortably on a phone).
 
@@ -296,41 +291,9 @@
     }
   }
 
-  .auth-form .field-error,
-  .auth-error {
+  .auth-form .field-error {
     animation: field-message-fade var(--dur-hover) var(--ease);
   }
-}
-
-/* Error and info rows: icon + words in the state colour, never colour alone.
-   The edge is a measured mix of the state colour; no tinted fill. */
-.auth-error,
-.auth-info {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-sm);
-  border: 1px solid;
-  border-radius: var(--radius-sm);
-  padding: var(--space-sm) var(--space-md);
-  font-size: var(--fs-body-md);
-  line-height: var(--lh-body-md);
-  font-weight: 500;
-}
-
-.auth-error svg,
-.auth-info svg {
-  flex: none;
-  margin-top: 0.125rem;
-}
-
-.auth-error {
-  color: var(--negative);
-  border-color: color-mix(in srgb, var(--negative) 45%, transparent);
-}
-
-.auth-info {
-  color: var(--info);
-  border-color: color-mix(in srgb, var(--info) 45%, transparent);
 }
 
 .auth-switch {

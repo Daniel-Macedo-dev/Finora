@@ -42,7 +42,7 @@ test('recurring overdue appears in history', async ({ page }) => {
 
 test('unread badge announces its count', async ({ page }) => {
   await registerAndSeed(page)
-  await expect(page.getByRole('button', { name: /Notificações: 1 não lidas/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Notificações: 1 não lida', exact: true })).toBeVisible()
 })
 
 test('compact panel opens and closes with Escape', async ({ page }) => {

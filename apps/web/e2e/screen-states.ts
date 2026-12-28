@@ -67,6 +67,18 @@ async function signUp(page: Page) {
   await button(page, 'Criar conta').click()
 }
 
+/** Sends the login form with everything filled in. */
+async function signIn(page: Page) {
+  await fill(page, { 'Usuário': 'exemplo', Senha: 'senha-inventada' })
+  await button(page, 'Entrar').click()
+}
+
+/** Sends the password recovery form with everything filled in. */
+async function recover(page: Page) {
+  await fill(page, { 'Usuário': 'exemplo', 'Código de recuperação': CODE, ...newPassword })
+  await button(page, 'Redefinir senha').click()
+}
+
 /** Reaches a control with the keyboard alone, so that its focus ring shows. */
 async function tabTo(page: Page, control: Locator) {
   await control.waitFor()
@@ -229,12 +241,17 @@ const CLICKED: ScreenState[] = [
     path: '/login',
     signedIn: false,
     replies: { 'POST /auth/login': { status: 401, body: { status: 401 } } },
-    steps: async (page) => {
-      await page.getByLabel('Usuário').fill('exemplo')
-      await page.getByLabel('Senha', { exact: true }).fill('senha-inventada')
-      await button(page, 'Entrar').click()
-    },
+    steps: signIn,
     requires: 'Usuário ou senha inválidos.',
+  },
+  {
+    page: 'login',
+    state: 'busy',
+    path: '/login',
+    signedIn: false,
+    replies: { 'POST /auth/login': { hold: true } },
+    steps: signIn,
+    requires: 'Entrando…',
   },
   {
     page: 'login',
@@ -263,6 +280,15 @@ const CLICKED: ScreenState[] = [
   },
   {
     page: 'register',
+    state: 'busy',
+    path: '/register',
+    signedIn: false,
+    replies: { 'POST /auth/register': { hold: true } },
+    steps: signUp,
+    requires: 'Criando conta…',
+  },
+  {
+    page: 'register',
     state: 'recovery-code',
     path: '/register',
     signedIn: false,
@@ -284,11 +310,17 @@ const CLICKED: ScreenState[] = [
     path: '/forgot-password',
     signedIn: false,
     replies: { 'POST /auth/recover': { status: 401, body: { status: 401 } } },
-    steps: async (page) => {
-      await fill(page, { 'Usuário': 'exemplo', 'Código de recuperação': CODE, ...newPassword })
-      await button(page, 'Redefinir senha').click()
-    },
+    steps: recover,
     requires: 'Usuário ou código de recuperação inválidos.',
+  },
+  {
+    page: 'forgot-password',
+    state: 'busy',
+    path: '/forgot-password',
+    signedIn: false,
+    replies: { 'POST /auth/recover': { hold: true } },
+    steps: recover,
+    requires: 'Redefinindo…',
   },
   {
     page: 'profile',
@@ -331,6 +363,27 @@ const CLICKED: ScreenState[] = [
       await toTop(page, '#profile-name-title')
     },
     requires: 'Senha alterada com sucesso.',
+  },
+  {
+    page: 'profile',
+    state: 'busy',
+    path: '/profile',
+    replies: { 'PUT /profile': { hold: true }, 'POST /profile/password': { hold: true } },
+    steps: async (page) => {
+      await press('Salvar nome')(page)
+      await fill(page, passwordChange)
+      await press('Alterar senha')(page)
+      await page.getByText('Salvando…').waitFor()
+      await toTop(page, '#profile-name-title')
+    },
+    requires: 'Alterando…',
+  },
+  {
+    page: 'profile',
+    state: 'focus',
+    path: '/profile',
+    steps: (page) => tabTo(page, button(page, 'Salvar nome')),
+    requires: 'Como chamamos você',
   },
   {
     page: 'profile',
@@ -640,6 +693,40 @@ const CLICKED: ScreenState[] = [
     path: '/notifications',
     replies: { 'GET /notifications': { body: { ...(answer('/notifications') as object), totalElements: 41, totalPages: 3 } } },
     requires: 'Página 1 de 3',
+  },
+  {
+    page: 'notifications',
+    state: 'busy',
+    path: '/notifications',
+    replies: { 'POST /notifications/1/read': { hold: true }, 'POST /notifications/read-all': { hold: true } },
+    steps: async (page) => {
+      await press('Marcar como lida', 'Marcar todas como lidas')(page)
+      await page.locator('.notification-actions button:disabled').first().waitFor()
+      await page.locator('.notification-read-all button:disabled').waitFor()
+    },
+    requires: 'Marcar todas como lidas',
+  },
+  {
+    page: 'notifications',
+    state: 'focus',
+    path: '/notifications',
+    steps: (page) => tabTo(page, button(page, 'Não lidas')),
+    requires: 'Aluguel exemplo vence em breve',
+  },
+  // The preferences are rendered inside Ajustes only.
+  {
+    page: 'notifications',
+    state: 'preferences',
+    path: '/settings',
+    // Turned on, so that the button that turns it off shows even where Windows blocks it.
+    replies: {
+      'GET /notification-preferences': { body: { ...(answer('/notification-preferences') as object), browserEnabled: true } },
+    },
+    steps: async (page) => {
+      await button(page, 'Desativar notificações do Windows').waitFor()
+      await button(page, 'Salvar notificações').evaluate((element) => element.scrollIntoView({ block: 'end' }))
+    },
+    requires: 'Vencimentos de faturas',
   },
   // The bell is in every page's header; accounts has no notification text of its own.
   {

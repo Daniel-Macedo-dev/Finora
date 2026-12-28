@@ -459,7 +459,7 @@ describe('the menus of the bar', () => {
         </ConnectionProvider>
       </QueryClientProvider>,
     )
-    await screen.findByRole('button', { name: 'Notificações: 1 não lidas' })
+    await screen.findByRole('button', { name: 'Notificações: 1 não lida' })
     await openMenu(user, 'Planejar')
     unreadCount = 5
     await act(() => client.invalidateQueries())

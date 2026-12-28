@@ -1000,6 +1000,67 @@ describe.each(SECRET_FORMS)('formulário de $name enviado pelo botão com o tecl
   })
 })
 
+describe.each(SECRET_FORMS)('formulário de $name só com o teclado', (form) => {
+  const [submitName, order] = {
+    login: ['Entrar', ['Usuário', 'Senha', 'Mostrar senha', 'Entrar', 'Esqueci minha senha', 'Criar conta']],
+    cadastro: [
+      'Criar conta',
+      ['Nome', 'Usuário', 'Senha', 'Mostrar senha', 'Confirmar senha', 'Mostrar confirmação da senha']
+        .concat(['Criar conta', 'Entrar']),
+    ],
+    recuperação: [
+      'Redefinir senha',
+      ['Usuário', 'Código de recuperação', 'Nova senha', 'Mostrar nova senha', 'Confirmar nova senha']
+        .concat(['Mostrar confirmação da nova senha', 'Redefinir senha', 'Voltar para entrar']),
+    ],
+  }[form.name] as [string, string[]]
+
+  const control = (name: string) =>
+    screen.queryByLabelText(name) ?? screen.queryByRole('button', { name }) ?? screen.getByRole('link', { name })
+
+  // Many steps, so a loaded run needs more than the default. A timeout here does
+  // not stop the test: it goes on tabbing and typing into the next form.
+  it('o Tab segue a ordem da tela e o Enter leva até o fim', { timeout: 20_000 }, async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      [form.endpoint]: () => jsonResponse(form.success.status, form.success.body),
+    })
+    renderAuthRoutes(form.page)
+
+    const values = new Map(form.fields.map(([label, value]) => [label, value]))
+    for (const name of order) {
+      await user.tab()
+      expect(control(name), name).toHaveFocus()
+      const value = values.get(name)
+      if (value) await user.keyboard(value)
+    }
+    const submit = screen.getByRole('button', { name: submitName })
+    for (let step = 0; step < 3 && document.activeElement !== submit; step++) await user.tab({ shift: true })
+    expect(submit).toHaveFocus()
+    await user.keyboard('{Enter}')
+
+    if (form.name !== 'login') {
+      // The recovery-code step: copy, say it is kept, move on.
+      await screen.findByRole('button', { name: 'Copiar código' })
+      await user.tab()
+      expect(control('Copiar código')).toHaveFocus()
+      await user.keyboard('{Enter}')
+      expect(await screen.findByText('Código copiado.')).toBeInTheDocument()
+      await user.tab()
+      expect(screen.getByRole('checkbox')).toHaveFocus()
+      await user.keyboard(' ')
+      await user.tab()
+      expect(control(form.name === 'cadastro' ? 'Continuar para a visão geral' : 'Entrar')).toHaveFocus()
+      await user.keyboard('{Enter}')
+    }
+
+    const arrival = form.name === 'recuperação' ? 'Entrar no Finora' : 'Área da conta'
+    expect(await screen.findByText(arrival)).toBeInTheDocument()
+    expect(requestsTo(form.endpoint)).toHaveLength(1)
+  })
+})
+
 describe('o botão ocupado e o botão desativado', () => {
   const SHARED = cssRules('index.css')
 

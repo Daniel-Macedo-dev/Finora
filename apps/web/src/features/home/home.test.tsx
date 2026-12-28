@@ -981,7 +981,8 @@ describe('figures after an answer', () => {
     await waitFor(() => expect(sentence()).toHaveTextContent(money(balance)))
     await waitFor(() => expect(ahead()).toHaveTextContent(money(`fica ${lowest}`)))
     expect(screen.getByTestId('lead')).toHaveTextContent(money(`ficam ${left}`))
-    await waitFor(() => expect(bell()).toHaveAccessibleName(`Notificações: ${unread} não lidas`))
+    const count = unread === 1 ? '1 não lida' : `${unread} não lidas`
+    await waitFor(() => expect(bell()).toHaveAccessibleName(`Notificações: ${count}`))
   }
 
   it('ends on the newest figures after two answers whose reads arrive late and out of order', async () => {

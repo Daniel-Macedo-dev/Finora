@@ -2,12 +2,15 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AlertCircle, AlertTriangle, ShieldCheck } from 'lucide-react'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
+import { Button } from '../../components/ui/button'
 import { ApiError } from '../../lib/api'
 import { useGenerateRecoveryCode } from '../auth/api'
 import { useHoldCodeStep } from '../auth/codeStepHold'
 import { serverFieldErrors } from '../auth/fieldErrors'
 import PasswordInput from '../auth/PasswordInput'
 import RecoveryCodeStep from '../auth/RecoveryCodeStep'
+import { BUSY_OUTLINE, WRAPS } from './buttonClasses'
+import ProfileLeaf from './ProfileLeaf'
 
 /**
  * The record's leaf for the recovery code: whether there is one, and the way to
@@ -78,11 +81,11 @@ export default function RecoveryCodeSection({ hasCode }: { hasCode: boolean }) {
     generate.error && !passwordRejected && !rejected ? errorMessage(generate.error) : null
 
   return (
-    <section className="profile-section" aria-labelledby="profile-recovery-title">
-      <div className="profile-section-head">
-        <h2 id="profile-recovery-title">Código de recuperação</h2>
-        <p className="profile-note">É com ele que você cria uma nova senha se esquecer a atual.</p>
-      </div>
+    <ProfileLeaf
+      headingId="profile-recovery-title"
+      title="Código de recuperação"
+      note="É com ele que você cria uma nova senha se esquecer a atual."
+    >
 
       {code ? (
         <div className="profile-recovery-step">
@@ -134,38 +137,42 @@ export default function RecoveryCodeSection({ hasCode }: { hasCode: boolean }) {
                   <span>{sectionError}</span>
                 </div>
               )}
-              <div className="profile-actions">
-                <button
+              <div className="profile-actions" data-kit="">
+                <Button
                   type="submit"
-                  className="btn btn-secondary"
+                  variant="outline"
+                  className={`${WRAPS} ${BUSY_OUTLINE}`}
                   aria-disabled={generate.isPending || undefined}
                 >
                   {generate.isPending ? 'Gerando…' : 'Confirmar'}
-                </button>
-                <button
+                </Button>
+                {/* Backing out is the quiet answer beside "Confirmar". */}
+                <Button
                   type="button"
-                  className="btn btn-ghost profile-cancel"
+                  variant="ghost"
+                  className={`${WRAPS} text-muted-foreground`}
                   disabled={generate.isPending}
                   onClick={cancel}
                 >
                   Cancelar
-                </button>
+                </Button>
               </div>
             </form>
           ) : (
-            <div className="profile-actions">
-              <button
+            <div className="profile-actions" data-kit="">
+              <Button
                 ref={triggerRef}
                 type="button"
-                className="btn btn-secondary"
+                variant="outline"
+                className={WRAPS}
                 onClick={() => setAsking(true)}
               >
                 {hasCode ? 'Gerar novo código' : 'Gerar código'}
-              </button>
+              </Button>
             </div>
           )}
         </>
       )}
-    </section>
+    </ProfileLeaf>
   )
 }

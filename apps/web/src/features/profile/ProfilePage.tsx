@@ -2,7 +2,11 @@ import { useState, type FormEvent } from 'react'
 import { AlertCircle, Check } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import FormField from '../../components/FormField'
+import { Button } from '../../components/ui/button'
+import { BUSY } from '../auth/busyButton'
+import { BUSY_OUTLINE, WRAPS } from './buttonClasses'
 import { initialsOf } from './initials'
+import ProfileLeaf from './ProfileLeaf'
 import { localIsoDate, timeAsMember } from './tenure'
 import { errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
@@ -184,11 +188,11 @@ function AccountRecord({ user }: { user: AuthUser }) {
       </section>
 
       <div className="profile-leaves">
-      <section className="profile-section" aria-labelledby="profile-name-title">
-        <div className="profile-section-head">
-          <h2 id="profile-name-title">Como chamamos você</h2>
-          <p className="profile-note">É como o Finora se dirige a você dentro do app.</p>
-        </div>
+      <ProfileLeaf
+        headingId="profile-name-title"
+        title="Como chamamos você"
+        note="É como o Finora se dirige a você dentro do app."
+      >
         <form onSubmit={handleNameSubmit} noValidate className="profile-form profile-name-form">
           <FormField label="Nome de exibição" error={nameError}>
             <input
@@ -212,11 +216,17 @@ function AccountRecord({ user }: { user: AuthUser }) {
               <span>{errorMessage(updateProfile.error)}</span>
             </div>
           )}
-          <div className="profile-actions">
+          {/* data-kit on the row: the kit reset reaches a button from above it. */}
+          <div className="profile-actions" data-kit="">
             {/* Secondary: the page has one primary action, the password change. */}
-            <button type="submit" className="btn btn-secondary" aria-disabled={updateProfile.isPending || undefined}>
+            <Button
+              type="submit"
+              variant="outline"
+              className={`${WRAPS} ${BUSY_OUTLINE}`}
+              aria-disabled={updateProfile.isPending || undefined}
+            >
               {updateProfile.isPending ? 'Salvando…' : 'Salvar nome'}
-            </button>
+            </Button>
             <div role="status" className="profile-status">
               {showNameSaved && (
                 <span className="profile-saved">
@@ -227,16 +237,13 @@ function AccountRecord({ user }: { user: AuthUser }) {
             </div>
           </div>
         </form>
-      </section>
+      </ProfileLeaf>
 
-      <section className="profile-section" aria-labelledby="profile-password-title">
-        <div className="profile-section-head">
-          <h2 id="profile-password-title">Alterar senha</h2>
-          <p className="profile-note">
-            Ao alterar a senha, suas outras sessões ativas são encerradas — apenas esta
-            permanece conectada.
-          </p>
-        </div>
+      <ProfileLeaf
+        headingId="profile-password-title"
+        title="Alterar senha"
+        note="Ao alterar a senha, suas outras sessões ativas são encerradas — apenas esta permanece conectada."
+      >
         <form onSubmit={handlePasswordSubmit} noValidate className="profile-form">
           <FormField label="Senha atual" error={currentPasswordError}>
             <PasswordInput
@@ -286,10 +293,14 @@ function AccountRecord({ user }: { user: AuthUser }) {
               <span>{passwordServerError}</span>
             </div>
           )}
-          <div className="profile-actions">
-            <button type="submit" className="btn btn-primary" aria-disabled={changePassword.isPending || undefined}>
+          <div className="profile-actions" data-kit="">
+            <Button
+              type="submit"
+              className={`${WRAPS} ${BUSY}`}
+              aria-disabled={changePassword.isPending || undefined}
+            >
               {changePassword.isPending ? 'Alterando…' : 'Alterar senha'}
-            </button>
+            </Button>
             <div role="status" className="profile-status">
               {showPasswordSaved && (
                 <span className="profile-saved">
@@ -300,7 +311,7 @@ function AccountRecord({ user }: { user: AuthUser }) {
             </div>
           </div>
         </form>
-      </section>
+      </ProfileLeaf>
 
       <RecoveryCodeSection hasCode={user.hasRecoveryCode} />
       </div>

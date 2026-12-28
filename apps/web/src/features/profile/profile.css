@@ -145,20 +145,6 @@
   border-top: 1px solid var(--border);
 }
 
-.profile-section-head h2 {
-  font-size: var(--fs-title);
-  line-height: var(--lh-title);
-}
-
-.profile-note {
-  max-width: 60ch;
-  margin-top: var(--space-xs);
-  color: var(--ink-muted);
-  font-size: var(--fs-body-md);
-  line-height: var(--lh-body-md);
-  text-wrap: pretty;
-}
-
 /* One gap between fields; a hint or an error belongs to the field above it. */
 .profile-form {
   display: flex;
@@ -224,12 +210,6 @@
 
 .profile-recovery-status dd[data-active='true'] svg {
   color: var(--positive);
-}
-
-/* Backing out is the quiet answer beside "Confirmar": no edge until reached for. */
-.profile-cancel {
-  border-color: transparent;
-  color: var(--ink-secondary);
 }
 
 .profile-recovery-step {
