@@ -26,9 +26,3 @@
   flex-wrap: wrap;
   gap: var(--space-sm);
 }
-
-/* Dismissing is the quiet answer: no edge until it is reached for. */
-.recovery-notice-dismiss {
-  border-color: transparent;
-  color: var(--ink-secondary);
-}
