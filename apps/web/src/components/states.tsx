@@ -3,6 +3,7 @@ import { CircleAlert } from 'lucide-react'
 import { ApiError, NetworkError, UnconfirmedSaveError } from '../lib/api'
 import { QueueRejectedError } from '../offline/outbox/queue'
 import { LocalRecordError } from '../offline/outbox/useOutbox'
+import { WRAPS } from './buttonClasses'
 import { Alert, AlertDescription, AlertTitle } from './ui/alert'
 import { Button } from './ui/button'
 import { EmptyContent, EmptyDescription } from './ui/empty'
@@ -97,7 +98,7 @@ export function ErrorState({
           <Button
             type="button"
             variant="outline"
-            className="h-auto min-h-8 py-1 whitespace-normal text-foreground"
+            className={`${WRAPS} text-foreground`}
             onClick={onRetry}
           >
             Tentar novamente

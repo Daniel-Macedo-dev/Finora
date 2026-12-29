@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { Button } from '../../components/ui/button'
-import { WRAPS } from '../profile/buttonClasses'
+import { WRAPS } from '../../components/buttonClasses'
 import { browserPermission, requestBrowserPermission, type BrowserPermissionState } from './browserNotifications'
 import { useNotificationPreferences, useUpdateNotificationPreferences } from './api'
 import type { NotificationPreferences as Preferences } from './types'

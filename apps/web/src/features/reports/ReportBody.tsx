@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button } from '../../components/ui/button'
+import { WRAPS } from '../../components/buttonClasses'
 import MonthSection from './MonthSection'
 import MonthStrip from './MonthStrip'
 import { monthName } from './months'
@@ -70,7 +71,7 @@ export default function ReportBody({ data }: { data: AnnualReport }) {
           <Button
             type="button"
             variant="outline"
-            className="h-auto min-h-8 py-1 whitespace-normal"
+            className={WRAPS}
             onClick={() => setOpen(allOpen ? new Set() : new Set(withMovement.map((month) => month.month)))}
           >
             {allOpen ? 'Recolher tudo' : 'Expandir tudo'}

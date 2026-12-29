@@ -6,7 +6,7 @@ import { writeFailure } from '../../components/states'
 import { Badge } from '../../components/ui/badge'
 import { Button, buttonVariants } from '../../components/ui/button'
 import { formatDate } from '../../lib/format'
-import { WRAPS } from '../profile/buttonClasses'
+import { WRAPS } from '../../components/buttonClasses'
 import { useDismissNotification, useReadNotification, useRestoreNotification, useSnoozeNotification, useUnreadNotification } from './api'
 import type { FinoraNotification } from './types'
 
