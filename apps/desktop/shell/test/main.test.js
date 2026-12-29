@@ -2954,3 +2954,141 @@ test('restore: a run that throws does not leave the progress window', async (t) 
 
   assert.equal(require('../src/windows').hasProgress(), false)
 })
+
+/* ---------- the app window opened again by a copy or a restore: its wait has a limit ---------- */
+
+const LIMIT = 60_000
+
+const errorWindows = (s) =>
+  s.loaded.filter((url) => url.startsWith('data:') && decodeURIComponent(url).includes('<h1>')).length
+
+/** `until` for a test whose setTimeout is fake: it waits by turns of the event loop. */
+async function turnsUntil(condition, what) {
+  const deadline = Date.now() + 5000
+  while (!condition()) {
+    assert.ok(Date.now() < deadline, `it did not happen: ${what}`)
+    await settle()
+  }
+}
+
+/** A copy or a restore, as far as the app window it opens again, which does nothing by itself. */
+async function reopening(t, flow) {
+  const s = flow === 'backup' ? await startCopy(t) : await startRestore(t)
+  if (flow === 'backup') {
+    s.answers.push(CONFIRM)
+    s.choices.push(s.target)
+  } else {
+    s.picks.push(await realCopy(t))
+    s.answers.push(RESTORE)
+  }
+  s.hooks.appWindow = () => {}
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const set = t.mock.method(global, 'setTimeout')
+  const cleared = t.mock.method(global, 'clearTimeout')
+  let over = false
+  const ended = () => (over = true)
+  ;(flow === 'backup' ? s.copy() : s.restore()).then(ended)
+  await turnsUntil(() => appWindows(s).length === 2, 'the app window opened again')
+  /** The timers of the length of the limit that were set and not cleared. */
+  const left = () =>
+    set.mock.calls.filter(
+      (call) => call.arguments[1] === LIMIT && !cleared.mock.calls.some((c) => c.arguments[0] === call.result),
+    ).length
+  return { s, window: appWindows(s)[1], isOver: () => over, left }
+}
+
+test('an app window opened again that never paints gives the error window after 60 s', async (t) => {
+  for (const flow of ['backup', 'restore']) {
+    await t.test(flow, async (t) => {
+      const { s, window, isOver, left } = await reopening(t, flow)
+
+      t.mock.timers.tick(LIMIT - 1)
+      await settle()
+      assert.equal(errorWindows(s), 0)
+      assert.equal(isOver(), false)
+
+      t.mock.timers.tick(1)
+      await turnsUntil(isOver, 'the flow ended')
+
+      assert.equal(errorWindows(s), 1)
+      assert.ok(errorText(s.loaded).includes(messages.loadFailed(path.join(s.dir, 'logs')).split('.')[0]))
+      // A page that never painted may not answer close(): left there, it would keep the app running.
+      assert.equal(window.destroyed, true)
+      assert.equal(require('../src/windows').hasProgress(), false)
+      assert.equal(s.boxes.length, 1) // the question: no result
+      assert.equal(left(), 0)
+      await s.close() // and the quit goes through
+    })
+  }
+})
+
+test('an app window opened again that paints in time is as today, with no timer left', async (t) => {
+  for (const flow of ['backup', 'restore']) {
+    await t.test(flow, async (t) => {
+      const { s, window, isOver, left } = await reopening(t, flow)
+      assert.equal(left(), 1)
+
+      t.mock.timers.tick(LIMIT - 1)
+      window.emit('ready-to-show')
+      await turnsUntil(isOver, 'the flow ended')
+
+      assert.equal(left(), 0)
+      t.mock.timers.tick(LIMIT)
+      await settle()
+      assert.equal(errorWindows(s), 0)
+      assert.equal(window.destroyed, undefined)
+      assert.equal(s.boxes.length, 2) // the question and the result
+    })
+  }
+})
+
+test('no timer is left after a load failure, a closed window or a dead page process', async (t) => {
+  for (const flow of ['backup', 'restore']) {
+    for (const [name, happen, errors] of [
+      [
+        'it fails to load',
+        (window) => window.webContents.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', APP_URL, true),
+        1,
+      ],
+      ['it is closed', (window) => window.destroy(), 0],
+      ['its process ends', rendererGone, 1],
+    ]) {
+      await t.test(`${flow}: ${name}`, async (t) => {
+        const { s, window, isOver, left } = await reopening(t, flow)
+        assert.equal(left(), 1)
+
+        happen(window)
+        await turnsUntil(isOver, 'the flow ended')
+
+        assert.equal(left(), 0)
+        t.mock.timers.tick(LIMIT)
+        await settle()
+        assert.equal(errorWindows(s), errors)
+      })
+    }
+  }
+})
+
+test('the API ending while the page does not paint: one error window, and the hidden one goes', async (t) => {
+  const { s, window, isOver, left } = await reopening(t, 'backup')
+
+  s.apiExits() // its error window asks the others to close, which this page does not answer
+  t.mock.timers.tick(LIMIT)
+  await turnsUntil(isOver, 'the flow ended')
+
+  assert.equal(errorWindows(s), 1)
+  assert.match(errorText(s.loaded), /O Finora parou inesperadamente/)
+  assert.equal(window.destroyed, true)
+  assert.equal(left(), 0)
+})
+
+test('the ordinary start of the app waits for its first paint with no limit', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const shell = await startShell(t)
+
+  t.mock.timers.tick(10 * LIMIT)
+  await settle()
+
+  assert.equal(errorWindows(shell), 0)
+  assert.equal(shell.mainWindow.destroyed, undefined)
+})
