@@ -713,6 +713,32 @@ const CLICKED: ScreenState[] = [
     steps: (page) => tabTo(page, button(page, 'Não lidas')),
     requires: 'Aluguel exemplo vence em breve',
   },
+  // The ring of the keyboard and the pointer on the chosen filter, over its fill.
+  {
+    page: 'notifications',
+    state: 'chosen-focus',
+    path: '/notifications',
+    steps: (page) => tabTo(page, button(page, 'Ativas')),
+    requires: 'Aluguel exemplo vence em breve',
+  },
+  {
+    page: 'notifications',
+    state: 'chosen-hover',
+    path: '/notifications',
+    steps: (page) => button(page, 'Ativas').hover(),
+    requires: 'Aluguel exemplo vence em breve',
+  },
+  {
+    page: 'notifications',
+    state: 'preferences-saving',
+    path: '/settings',
+    replies: { 'PUT /notification-preferences': { hold: true } },
+    steps: async (page) => {
+      // Too far down the page to reach by Tab.
+      await button(page, 'Salvar notificações').press('Enter')
+    },
+    requires: 'Vencimentos de faturas',
+  },
   // The preferences are rendered inside Ajustes only.
   {
     page: 'notifications',
