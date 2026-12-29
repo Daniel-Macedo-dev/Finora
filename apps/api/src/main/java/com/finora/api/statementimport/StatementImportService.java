@@ -31,6 +31,7 @@ import com.finora.api.statementimport.parser.csv.CsvEncoding;
 import com.finora.api.statementimport.parser.csv.CsvMappingConfig;
 import com.finora.api.statementimport.parser.csv.CsvStatementParser;
 import com.finora.api.statementimport.parser.ofx.OfxStatementParser;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -265,6 +266,20 @@ public class StatementImportService {
             throw new BusinessRuleException("STATEMENT_BATCH_LOCKED",
                     "A conta de destino não pode mudar após a confirmação da importação.");
         }
+        // The status only moves after the last row, while each row is saved on
+        // its own: the rows say whether money already went in. They are locked
+        // before being read, so a row being imported right now is seen as
+        // imported, and none can be imported until this change is committed.
+        List<StatementImportItem> batchItems =
+                items.lockAllByBatchIdAndUserId(batch.getId(), userId).stream()
+                        .sorted(Comparator.comparingInt(StatementImportItem::getSourceIndex))
+                        .toList();
+        if (batchItems.stream()
+                .anyMatch(item -> item.getStatus() == StatementImportItemStatus.IMPORTED)) {
+            throw new BusinessRuleException("STATEMENT_BATCH_LOCKED",
+                    "Parte deste extrato já entrou na conta escolhida. Importe o resto nela "
+                            + "ou desfaça a importação para trocar de conta.");
+        }
         Account account = resolveDestination(userId, request.accountId());
         // Checked before a single field moves: the batch, its items and their
         // account-scoped duplicate state must never briefly hold a destination
@@ -281,8 +296,6 @@ public class StatementImportService {
                                     batch.getDeclaredCurrency().name()));
         }
         batch.setAccountId(account.getId());
-        List<StatementImportItem> batchItems =
-                items.findAllByBatchIdAndUserIdOrderBySourceIndexAsc(batch.getId(), userId);
         for (StatementImportItem item : batchItems) {
             item.setAccountId(account.getId());
         }
