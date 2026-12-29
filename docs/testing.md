@@ -1231,7 +1231,41 @@ As classes de teste abaixo são as do web, em `apps/web/src/`; as jornadas ficam
 - **Abertura que falha:** `e2e/start-failure.spec.ts`.
 - **Casca** (`apps/desktop/shell/test/`): `guard.test.js` (a 1.3.2 é aceita como
   atualização da 1.3.1, da 1.3.0, da 1.2.0, da 1.1.0 e da 0.0.1; voltar à 1.3.1 é
-  recusado). A suíte da casca tem 281 testes, todos aprovados.
+  recusado).
+
+## Cobertura do que a 1.3.3 entrega
+
+As classes `*Test.java` são da API, em `apps/api/src/test/java/com/finora/api/`; os
+arquivos do web ficam em `apps/web/src/`, e as jornadas em `apps/web/e2e/`.
+
+- **Contas recorrentes depois de uma mudança:** `commitment/RecurringEditHorizonTest`,
+  `commitment/OccurrenceOwedDatesTest`, `commitment/OccurrenceReleaseTest`,
+  `commitment/OccurrenceReleaseMigrationTest`, `commitment/OccurrenceRunRaceTest`,
+  `commitment/OccurrenceBillLockTest`,
+  `features/commitments/occurrences-confirm.test.tsx` e `e2e/recurring.spec.ts`.
+- **Linhas de extrato já salvas:** `statementimport/StatementImportRepeatedRowTest`,
+  `statementimport/StatementImportBankIdColumnTest`,
+  `statementimport/StatementImportInvoicePaymentTest`,
+  `statementimport/StatementImportHalfConfirmedTest`,
+  `statementimport/StatementImportLargeHistoryTest`,
+  `statementimport/MigrationFromPopulatedV20Test` e
+  `features/statement-imports/duplicate-review.test.tsx`.
+- **Linhas editadas antes de importar:** `statementimport/StatementImportRepeatedRowTest`.
+- **Valores sem conta definida no Início:** `features/home/home.test.tsx`.
+- **Análise de compra:** `purchaseanalysis/PurchaseAnalysisUncountedBillsTest`,
+  `purchaseanalysis/PurchaseAnalysisUpcomingExpensesTest` e
+  `financialcontext/FinancialContextNextMonthBillsTest`.
+- **Telas de acesso enquanto enviam:** `features/auth/auth.test.tsx`.
+- **Preferências de notificação:** `features/notifications/notification-save.test.tsx` e
+  `features/notifications/notifications.test.tsx`.
+- **Telas no kit:** `components/kit-look.test.tsx`, `components/foundation-css.test.ts`,
+  `features/dashboard/month-summary.test.tsx`,
+  `features/settings/SettingsPage.test.tsx`,
+  `features/settings/CategoryManager.test.tsx` e
+  `features/settings/DataExportSettings.test.tsx`.
+- **Casca** (`apps/desktop/shell/test/`): `guard.test.js` (a 1.3.3 é aceita como
+  atualização da 1.3.2, da 1.3.1, da 1.3.0, da 1.2.0, da 1.1.0 e da 0.0.1; voltar à
+  1.3.2 é recusado). A suíte da casca tem 772 testes: 770 aprovados e 2 pulados.
 
 ## Aplicativo para Windows
 
@@ -1239,7 +1273,7 @@ Casca (`apps/desktop/shell`): `npm --prefix apps/desktop/shell test` roda `node 
 sem dependência extra e cobre comparação de versões e recusa de versão mais antiga,
 rotação e cópia fria de backup, navegação da janela, processos sobrados, formato e
 verificação da assinatura Ed25519, o portão de decisão da atualização e o script de
-assinatura (281 testes, todos aprovados na última execução). As chaves de teste nascem
+assinatura (772 testes na última execução: 770 aprovados e 2 pulados). As chaves de teste nascem
 na memória; nenhuma chave privada vai a disco nem é impressa.
 
 API (perfil `desktop`): testes `Desktop*Test` em `apps/api/src/test/java/com/finora/api/desktop`
