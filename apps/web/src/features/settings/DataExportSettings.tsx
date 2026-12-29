@@ -1,10 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Download, Info, TriangleAlert } from 'lucide-react'
+import { cn } from 'cn'
+import { Download, Info } from 'lucide-react'
+import { WRAPS } from '../../components/buttonClasses'
+import { Button } from '../../components/ui/button'
 import { ApiError, OfflineMutationError, api } from '../../lib/api'
 import { sendAsMutation } from '../../offline/connection'
 import { useVault } from '../../offline/VaultProvider'
 import { saveFile } from '../reports/download'
+import SettingsFeedback from './SettingsFeedback'
+import SettingsNotice from './SettingsNotice'
 import './settings.css'
 
 /*
@@ -162,7 +167,7 @@ export default function DataExportSettings() {
   function renderButton(job: ExportJob, extraDescription?: string) {
     const working = pendingKey === job.key
     return (
-      <button
+      <Button
         key={job.key}
         ref={(element) => {
           if (element) {
@@ -172,37 +177,34 @@ export default function DataExportSettings() {
           }
         }}
         type="button"
-        className="btn btn-secondary"
+        variant="outline"
+        className={WRAPS}
         disabled={offline || pendingKey !== null}
         aria-describedby={extraDescription ? `${describedBy} ${extraDescription}` : describedBy}
         onClick={() => void run(job)}
       >
         <Download size={16} aria-hidden="true" />
         <span>{working ? 'Gerando…' : job.label}</span>
-      </button>
+      </Button>
     )
   }
 
-  // Styling comes entirely from settings.css (the confirm panel for the notice,
-  // the offline-actions row for the buttons): this block adds no stylesheet.
   return (
     <div className="offline-settings" aria-busy={pendingKey !== null}>
-      <div id={noticeId} role="note" className="settings-notice settings-notice-warning">
-        <TriangleAlert className="settings-notice-icon" size={16} aria-hidden="true" />
-        <div className="settings-notice-body">
-          <p className="settings-notice-title">O arquivo baixado não é criptografado.</p>
-          <p>
-            Ele traz seus dados financeiros em texto simples. Guarde-o em um lugar seguro e não
-            compartilhe.
-          </p>
-        </div>
-      </div>
+      <SettingsNotice
+        id={noticeId}
+        role="note"
+        tone="warning"
+        title="O arquivo baixado não é criptografado."
+      >
+        Ele traz seus dados financeiros em texto simples. Guarde-o em um lugar seguro e não
+        compartilhe.
+      </SettingsNotice>
 
       {offline && (
-        <p id={offlineId} className="settings-notice">
-          <Info className="settings-notice-icon" size={16} aria-hidden="true" />
+        <SettingsNotice id={offlineId} icon={Info}>
           Exportar só funciona quando o Finora está respondendo. Com a cópia offline aberta, os downloads ficam desligados.
-        </p>
+        </SettingsNotice>
       )}
 
       <div role="group" aria-labelledby={csvTitleId} className="offline-settings">
@@ -231,18 +233,15 @@ export default function DataExportSettings() {
       </div>
 
       <div className="offline-settings">
+        {/* Always in the page, so the change of its words is what gets announced. */}
         <p
           role="status"
-          className={state.kind === 'success' ? 'settings-saved settings-feedback' : 'settings-feedback'}
+          className={cn('text-sm wrap-anywhere', state.kind === 'success' && 'text-success')}
         >
           {state.kind === 'pending' && 'Gerando o arquivo…'}
           {state.kind === 'success' && `Arquivo baixado: ${state.name}`}
         </p>
-        {state.kind === 'error' && (
-          <div role="alert" className="field-error settings-feedback">
-            {state.message}
-          </div>
-        )}
+        {state.kind === 'error' && <SettingsFeedback kind="error">{state.message}</SettingsFeedback>}
       </div>
     </div>
   )
