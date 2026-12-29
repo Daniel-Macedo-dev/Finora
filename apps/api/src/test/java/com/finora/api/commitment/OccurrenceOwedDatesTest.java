@@ -13,15 +13,23 @@ import com.finora.api.common.money.CurrencyTotals;
 import com.finora.api.financialcontext.FinancialContextService;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -49,7 +57,7 @@ class OccurrenceOwedDatesTest extends AbstractIntegrationTest {
         @Bean
         @Primary
         MutableClock owedDatesTestClock() {
-            return new MutableClock(Instant.parse("2027-03-28T12:00:00Z"));
+            return new MutableClock(START);
         }
     }
 
@@ -57,8 +65,16 @@ class OccurrenceOwedDatesTest extends AbstractIntegrationTest {
 
     private enum Settle { POSTED, SKIPPED, LINKED }
 
+    private static final Instant START = Instant.parse("2027-03-28T12:00:00Z");
+
     @Autowired
     private MutableClock clock;
+
+    /** The clock is shared by the class; a test that moves it gives it back. */
+    @AfterEach
+    void returnToStart() {
+        clock.advance(Duration.between(clock.instant(), START));
+    }
 
     @Autowired
     private FinancialContextService context;
@@ -358,6 +374,182 @@ class OccurrenceOwedDatesTest extends AbstractIntegrationTest {
         assertThat(processDue()).isZero();
     }
 
+    // ── an end that is removed or followed by another change ─────────────────
+
+    /** The two ways a person leaves a pending date with nothing done to it. */
+    private enum Untouched { SKIP_TAKEN_BACK, RELEASED }
+
+    private enum EndSet { IN_THE_SAME_SAVE, IN_AN_EARLIER_SAVE, BY_THE_END_ACTION }
+
+    static Stream<Arguments> untouchedAndEnd() {
+        return Arrays.stream(Untouched.values()).flatMap(how ->
+                Arrays.stream(EndSet.values()).map(end -> Arguments.of(how, end)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("untouchedAndEnd")
+    void aRemovedEndDoesNotLeaveTheMonthOwedTwice(Untouched how, EndSet endSet)
+            throws Exception {
+        Bill bill = monthly("MANUAL");
+        leaveUntouched(bill, first, how);
+
+        endAndChangeDueDay(bill, endSet, 15);
+        bill.end = null;
+        bill.save();
+
+        assertOwedOnce(bill, fifteenth);
+        bill.save();
+        assertOwedOnce(bill, fifteenth);
+    }
+
+    @ParameterizedTest
+    @EnumSource(EndSet.class)
+    void anAutomaticBillPostsTheMonthOnceAfterTheEndIsRemoved(EndSet endSet) throws Exception {
+        Bill bill = monthly("AUTOMATIC");
+        leaveUntouched(bill, first, Untouched.SKIP_TAKEN_BACK);
+        endAndChangeDueDay(bill, endSet, 15);
+        bill.end = null;
+        bill.save();
+
+        goTo(first.plusDays(29));
+
+        assertThat(processDue()).isEqualTo(1);
+        assertThat(processDue()).isZero();
+        assertThat(postedDates(bill)).containsExactly(fifteenth.toString());
+    }
+
+    @ParameterizedTest
+    @MethodSource("untouchedAndEnd")
+    void anEndDoesNotHideTheMonthFromTheNextDueDay(Untouched how, EndSet endSet)
+            throws Exception {
+        Bill bill = new Bill();
+        bill.dueDay = 15;
+        bill.create();
+        leaveUntouched(bill, fifteenth, how);
+        LocalDate fifth = first.withDayOfMonth(5);
+
+        endAndChangeDueDay(bill, endSet, 5);
+
+        assertOwedOnce(bill, fifth);
+        bill.save();
+        assertOwedOnce(bill, fifth);
+        bill.end = null;
+        bill.save();
+        assertOwedOnce(bill, fifth);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aNewFrequencyOnAnEndedBillWithoutHistorySkipsNothing(boolean oneSave)
+            throws Exception {
+        Bill bill = new Bill();
+        bill.dueDay = 5;
+        bill.start = LocalDate.of(2026, 1, 5); // a Monday, like the 5th of next month
+        bill.create();
+        leaveUntouched(bill, first.withDayOfMonth(5), Untouched.SKIP_TAKEN_BACK);
+
+        bill.end = first;
+        if (!oneSave) {
+            bill.save();
+        }
+        bill.cadence = "WEEKLY";
+        bill.save();
+
+        for (JsonNode row : read(bill.url("/occurrences/history?size=100")).get("content")) {
+            assertThat(row.get("status").asString()).isNotEqualTo("SKIPPED");
+        }
+    }
+
+    // ── a new start after a date that was moved or failed ────────────────────
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aMovedDateBeforeTheNewStartDoesNotSettleTheMonth(boolean oneSave) throws Exception {
+        Bill bill = monthly("MANUAL");
+        act(bill, first, "reschedule", "{\"newDate\": \"%s\"}".formatted(first.plusDays(1)));
+
+        bill.start = first.plusDays(4);
+        if (!oneSave) {
+            bill.save();
+        }
+        bill.dueDay = 15;
+        bill.save();
+
+        assertOwedOnce(bill, fifteenth);
+        bill.save();
+        assertOwedOnce(bill, fifteenth);
+
+        bill.start = today;
+        bill.save();
+        assertThat(upcoming(bill)).containsExactly(first.plusDays(1).toString());
+        assertThat(bills()).isEqualTo("BRL 99.90");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aFailedDateBeforeTheNewStartDoesNotSettleTheMonth(boolean oneSave) throws Exception {
+        LocalDate thirtieth = today.withDayOfMonth(30);
+        Bill bill = failedOnTheTwentieth();
+
+        bill.start = today.withDayOfMonth(25);
+        if (!oneSave) {
+            bill.save();
+        }
+        bill.dueDay = 30;
+        bill.save();
+        bill.save();
+
+        assertThat(forecast(bill, YearMonth.from(today)))
+                .containsExactly(thirtieth.toString());
+        assertThat(notices(bill)).containsExactly(thirtieth.toString());
+        assertThat(read("/api/commitments/" + bill.id).get("nextDueDate").asString())
+                .isEqualTo(thirtieth.toString());
+
+        goTo(today.withDayOfMonth(31));
+        assertThat(processDue()).isEqualTo(1);
+        assertThat(postedDates(bill)).containsExactly(thirtieth.toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aFailedDateBeforeTheStartIsNoOpenFailureUntilTheStartComesBack(boolean moved)
+            throws Exception {
+        LocalDate due = today.withDayOfMonth(20);
+        LocalDate thirtieth = today.withDayOfMonth(30);
+        Bill bill = failedOnTheTwentieth();
+        if (moved) {
+            act(bill, due, "reschedule",
+                    "{\"newDate\": \"%s\"}".formatted(today.withDayOfMonth(29)));
+        }
+        assertOpenFailures(bill, 1);
+
+        bill.start = today.withDayOfMonth(25);
+        bill.dueDay = 30;
+        bill.save();
+
+        assertOpenFailures(bill, 0);
+        assertThat(forecast(bill, YearMonth.from(today)))
+                .containsExactly(thirtieth.toString());
+
+        bill.start = due;
+        bill.save();
+
+        assertOpenFailures(bill, 1);
+    }
+
+    @Test
+    void aPaidDateBeforeTheNewStartStillSettlesTheMonth() throws Exception {
+        Bill bill = monthly("MANUAL");
+        act(bill, first, "materialize", null);
+
+        bill.start = first.plusDays(4);
+        bill.dueDay = 15;
+        bill.save();
+
+        assertThat(upcoming(bill)).isEmpty();
+        assertThat(bills()).isEqualTo("BRL 99.90");
+    }
+
     // ── an entry converted to a card purchase ────────────────────────────────
 
     @Test
@@ -470,6 +662,65 @@ class OccurrenceOwedDatesTest extends AbstractIntegrationTest {
         return bill;
     }
 
+    /** An automatic bill of day 20 whose date of this month failed. */
+    private Bill failedOnTheTwentieth() throws Exception {
+        LocalDate due = today.withDayOfMonth(20);
+        Bill bill = new Bill();
+        bill.mode = "AUTOMATIC";
+        bill.dueDay = 20;
+        bill.start = due;
+        bill.create();
+        long entry = entry(today);
+        link(bill, due, entry);
+        send(delete("/api/transactions/" + entry), null, 204);
+        assertThat(statusOf(bill, due)).isEqualTo("FAILED");
+        return bill;
+    }
+
+    /** The count on the bill, on the list and in the warning of the dashboard. */
+    private void assertOpenFailures(Bill bill, int expected) throws Exception {
+        assertThat(read("/api/commitments/" + bill.id).get("failedOccurrences").asInt())
+                .as("on the bill").isEqualTo(expected);
+        assertThat(read("/api/commitments").get(0).get("failedOccurrences").asInt())
+                .as("on the list").isEqualTo(expected);
+        assertThat(read("/api/dashboard").get("futureCash").get("failedOccurrences").asInt())
+                .as("on the dashboard").isEqualTo(expected);
+    }
+
+    private void leaveUntouched(Bill bill, LocalDate date, Untouched how) throws Exception {
+        if (how == Untouched.SKIP_TAKEN_BACK) {
+            act(bill, date, "skip", null);
+            act(bill, date, "unskip", null);
+        } else {
+            link(bill, date, entry(today));
+            act(bill, date, "unlink", null);
+        }
+        assertThat(statusOf(bill, date)).isEqualTo("SCHEDULED");
+    }
+
+    /** Ends the bill on day 10 of next month and gives it a new due day. */
+    private void endAndChangeDueDay(Bill bill, EndSet endSet, int dueDay) throws Exception {
+        bill.end = first.withDayOfMonth(10);
+        if (endSet == EndSet.IN_AN_EARLIER_SAVE) {
+            bill.save();
+        } else if (endSet == EndSet.BY_THE_END_ACTION) {
+            send(post(bill.url("/end")), "{\"endDate\": \"%s\"}".formatted(bill.end), 200);
+        }
+        bill.dueDay = dueDay;
+        bill.save();
+    }
+
+    private void goTo(LocalDate date) {
+        clock.advance(Duration.ofDays(ChronoUnit.DAYS.between(LocalDate.now(clock), date)));
+    }
+
+    /** Dates of the entries the bill's automatic run posted. */
+    private List<String> postedDates(Bill bill) {
+        return jdbc.queryForList(
+                "select occurred_on::text from transactions where commitment_id = ? order by 1",
+                String.class, bill.id);
+    }
+
     private long entry(LocalDate date) throws Exception {
         return create("/api/transactions", """
                 {"type": "EXPENSE", "amount": 99.90, "description": "Paga", "date": "%s",
@@ -547,9 +798,14 @@ class OccurrenceOwedDatesTest extends AbstractIntegrationTest {
     }
 
     private List<String> forecast(Bill bill) throws Exception {
+        return forecast(bill, YearMonth.from(first));
+    }
+
+    private List<String> forecast(Bill bill, YearMonth month) throws Exception {
         List<String> dates = new ArrayList<>();
         for (JsonNode event : read("/api/forecast?days=30").get("events")) {
-            if (of(event, bill) && inNextMonth(event.get("dueDate").asString())) {
+            if (of(event, bill) && YearMonth.from(
+                    LocalDate.parse(event.get("dueDate").asString())).equals(month)) {
                 dates.add(event.get("dueDate").asString());
             }
         }
