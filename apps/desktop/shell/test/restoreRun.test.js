@@ -99,6 +99,8 @@ function world(t, { data = 'before', ...overrides } = {}) {
       showBox: async (text) => {
         w.events.push('box')
         w.boxes.push(text)
+        await new Promise((resolve) => setImmediate(resolve)) // the person reads it
+        w.stateAtClose = w.state()
       },
       showError: (text) => {
         w.events.push('error window')
@@ -149,6 +151,7 @@ test('a good restore: the order, the erasing of the whole profile, and T12 with 
   assert.ok(w.boxes[0].includes(`Os dados de ${DATE} foram restaurados.`), w.boxes[0])
   assert.ok(w.boxes[0].includes(result.safetyCopy), w.boxes[0])
   assert.equal(control(w.paths.pgdata), 'restored')
+  assert.equal(w.stateAtClose, 'erased', 'not seen before the box is closed')
   assert.equal(w.state(), 'missing', 'seen, so the record goes')
 })
 
@@ -266,6 +269,55 @@ test('a restore that does not happen leaves the app open, and says why', async (
   assert.deepEqual(w.events, ['box'])
 })
 
+/** Makes every write of the record fail; the tries on the disk then end at once. */
+function recordCannotBeWritten(t, w) {
+  const { renameSync } = fs
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === w.paths.recordFile) throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+    return renameSync(from, to)
+  })
+}
+
+test('asked in the error window and refused before the stop: the error window again, with the reason', async (t) => {
+  for (const [name, setUp, state] of [
+    ['the record cannot be written', recordCannotBeWritten, 'missing'],
+    [
+      'a folder of an earlier restore is there',
+      (t, w) => {
+        putData(w.paths.beforeRestore, 'earlier')
+        writeRecord(w.paths.recordFile, record('undone'))
+      },
+      'undone',
+    ],
+  ]) {
+    await t.test(name, async (t) => {
+      let now = 0
+      const w = world(t, { clock: { now: () => (now += 5_000), sleep: () => {} } })
+      setUp(t, w)
+
+      const result = await w.restore({ fromErrorWindow: true })
+
+      assert.deepEqual([result.text, result.apiMayStart], ['T11', true])
+      assert.deepEqual(w.events, ['api stop', 'error window'])
+      assert.deepEqual(w.errors, [result.message])
+      assert.equal(w.state(), state, 'not acknowledged')
+      assert.equal(control(w.paths.pgdata), 'before')
+    })
+  }
+})
+
+test('refused before the stop, with data the app may not open: the API is stopped, then the error window', async (t) => {
+  const w = world(t)
+  putData(w.paths.beforeRestore, 'earlier')
+  writeRecord(w.paths.recordFile, record('confirmed'))
+
+  const result = await w.restore() // asked in the running app
+
+  assert.deepEqual([result.text, result.apiMayStart], ['T11', false])
+  assert.deepEqual(w.events, ['api stop', 'error window'])
+  assert.equal(w.state(), 'confirmed')
+})
+
 test('an app window that cannot open: no box, and the result is not taken as seen', async (t) => {
   const w = world(t)
   w.opens = false
@@ -320,10 +372,12 @@ async function withOldCopies(t, options) {
   // Its date is the one of the restore; here that must also be an old one.
   w.createdAt = createdAtText(new Date(Date.UTC(2019, 5, 1)))
   await make(CHOSEN, new Date(w.createdAt))
+  w.before = w.safetyFiles()
   return w
 }
 
-const oldOnes = (w) => w.safetyFiles().filter((name) => !name.startsWith('Finora-antes-de-restaurar-2026'))
+/** Of the copies that were there before the restore, the ones still there. */
+const oldOnes = (w) => w.safetyFiles().filter((name) => w.before.includes(name))
 const newestIsNow = (w) => w.restore({ createdAt: w.createdAt })
 
 test('after a restore that worked, the old safety copies go: not the newest 3 nor the restored one', async (t) => {
@@ -345,6 +399,16 @@ test('the chosen file is kept while it is there; a chosen file that is gone keep
   w = await withOldCopies(t)
   await w.restore({ createdAt: w.createdAt, copyPath: path.join(w.dir, 'unplugged.finora') })
   assert.deepEqual(oldOnes(w), [OLD[2], OLD[3], CHOSEN].sort())
+})
+
+test('after a restore that kept the folder of before (T12b), the old safety copies go too', async (t) => {
+  const w = await withOldCopies(t)
+  fullDrive(t)
+
+  const result = await w.restore({ createdAt: w.createdAt, fromErrorWindow: true })
+
+  assert.equal(result.text, 'T12b')
+  assert.deepEqual(oldOnes(w), [OLD[1], OLD[2], OLD[3], CHOSEN].sort())
 })
 
 test('after a restore that the next start finishes, the old safety copies go too', async (t) => {

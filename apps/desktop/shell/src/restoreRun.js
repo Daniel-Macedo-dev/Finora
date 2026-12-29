@@ -163,7 +163,8 @@ function createRestoreRun({ paths, appVersion, profileDir, log, api, session, ui
     }
     result = await conclude(result, copyPath)
 
-    if (!result.apiMayStart) {
+    // Refused before the stop when asked in the error window: there is no app to go back to.
+    if (!result.apiMayStart || (!stopped && fromErrorWindow)) {
       await api.stop()
       ui.showError(result.message) // not acknowledged: the next start deals with it again
     } else if (!stopped || (await ui.openMain())) {
