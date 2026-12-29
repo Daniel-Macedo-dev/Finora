@@ -4,6 +4,8 @@ import com.finora.api.statementimport.parser.Fingerprints;
 import com.finora.api.statementimport.parser.TextNormalizer;
 import com.finora.api.transaction.Transaction;
 import com.finora.api.transaction.TransactionRepository;
+import com.finora.api.transaction.TransactionType;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -30,8 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li><b>POSSIBLE_DUPLICATE</b> (user decides): something equal is already
  *       saved — same type, amount and canonical description within a
  *       {@value #DATE_WINDOW_DAYS}-day window of an existing live transaction,
- *       or the same content fingerprint imported by another batch (for a row
- *       without a strong id).</li>
+ *       or, for a row without a strong id, the same content fingerprint imported
+ *       by another batch, or the same original values (what the file said) as
+ *       a row another batch has imported.</li>
  *   <li><b>DUPLICATE_WITHIN_FILE</b>: repeats an earlier row of the same
  *       upload (same external id or same content fingerprint). A row without a
  *       strong id gets it only when nothing equal is saved: how many times the
@@ -198,6 +201,8 @@ public class DuplicateDetectionService {
                 classification.put(item.getId(), DuplicateStatus.POSSIBLE_DUPLICATE);
             }
         }
+        markImportedOriginals(userId, accountId, batchItems.getFirst().getBatchId(), open,
+                classification);
 
         LocalDate min = null;
         LocalDate max = null;
@@ -243,6 +248,55 @@ public class DuplicateDetectionService {
                 matchedTransaction.put(item.getId(), best.getId());
             }
         }
+    }
+
+    /**
+     * A row edited before it was imported is saved with the edited values, so
+     * rows without a strong id are also compared by what the files said:
+     * original type, amount, date and canonical description.
+     */
+    private void markImportedOriginals(Long userId, Long accountId, Long batchId,
+                                       List<StatementImportItem> open,
+                                       Map<Long, DuplicateStatus> classification) {
+        Map<Long, String> keys = new HashMap<>();
+        LocalDate min = null;
+        LocalDate max = null;
+        for (StatementImportItem item : open) {
+            String key = item.getExternalId() != null ? null : originalKey(item.getOriginalType(),
+                    item.getOriginalAmount(), item.getOriginalDate(),
+                    item.getOriginalDescription());
+            if (key == null) {
+                continue;
+            }
+            keys.put(item.getId(), key);
+            LocalDate date = item.getOriginalDate();
+            min = min == null || date.isBefore(min) ? date : min;
+            max = max == null || date.isAfter(max) ? date : max;
+        }
+        if (keys.isEmpty()) {
+            return;
+        }
+        Set<String> imported = items.findImportedOriginals(userId, accountId, batchId, min, max)
+                .stream()
+                .map(row -> originalKey(row.getOriginalType(), row.getOriginalAmount(),
+                        row.getOriginalDate(), row.getOriginalDescription()))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        keys.forEach((id, key) -> {
+            if (imported.contains(key)) {
+                classification.put(id, DuplicateStatus.POSSIBLE_DUPLICATE);
+            }
+        });
+    }
+
+    /** {@code null} when the originals are incomplete: nothing to compare. */
+    private static String originalKey(TransactionType type, BigDecimal amount, LocalDate date,
+                                      String description) {
+        if (type == null || amount == null || date == null || description == null) {
+            return null;
+        }
+        return type.name() + '|' + amount.stripTrailingZeros().toPlainString() + '|' + date + '|'
+                + TextNormalizer.canonical(description);
     }
 
     private static String identityKey(Transaction transaction) {

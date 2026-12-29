@@ -1,6 +1,9 @@
 package com.finora.api.statementimport;
 
+import com.finora.api.transaction.TransactionType;
 import jakarta.persistence.LockModeType;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -62,6 +65,37 @@ public interface StatementImportItemRepository extends JpaRepository<StatementIm
                                           @Param("accountId") Long accountId,
                                           @Param("batchId") Long batchId,
                                           @Param("fingerprints") Collection<String> fingerprints);
+
+    /**
+     * What the file said about the rows without a strong id that other batches
+     * have imported, within a range of original dates.
+     */
+    @Query("""
+            select i.originalType as originalType, i.originalAmount as originalAmount,
+                   i.originalDate as originalDate, i.originalDescription as originalDescription
+            from StatementImportItem i
+            where i.userId = :userId
+              and i.accountId = :accountId
+              and i.batchId <> :batchId
+              and i.status = com.finora.api.statementimport.StatementImportItemStatus.IMPORTED
+              and i.externalId is null
+              and i.originalDate between :from and :to
+            """)
+    List<ImportedOriginal> findImportedOriginals(@Param("userId") Long userId,
+                                                 @Param("accountId") Long accountId,
+                                                 @Param("batchId") Long batchId,
+                                                 @Param("from") LocalDate from,
+                                                 @Param("to") LocalDate to);
+
+    interface ImportedOriginal {
+        TransactionType getOriginalType();
+
+        BigDecimal getOriginalAmount();
+
+        LocalDate getOriginalDate();
+
+        String getOriginalDescription();
+    }
 
     long countByBatchIdAndStatus(Long batchId, StatementImportItemStatus status);
 
