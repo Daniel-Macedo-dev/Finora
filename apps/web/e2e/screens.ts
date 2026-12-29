@@ -343,7 +343,7 @@ export function answer(path: string): unknown {
       /^\/credit-cards\/1\/invoices\/1$/,
       {
         invoice,
-        installments: [{ id: 1, purchaseId: 1, description: 'Compra exemplo', merchant: null, categoryName: 'Alimentação', purchaseDate: '2026-08-02', sequenceNumber: 1, totalInstallments: 1, amount: 300, status: 'ACTIVE' }],
+        installments: [{ id: 1, purchaseId: 1, description: 'Compra exemplo', merchant: 'Papelaria exemplo', categoryName: 'Alimentação', purchaseDate: '2026-08-02', sequenceNumber: 1, totalInstallments: 1, amount: 300, status: 'ACTIVE' }],
         adjustments: [],
         payments: [{ id: 1, accountId: 1, accountName: 'Conta exemplo', amount: 100, paidOn: '2026-08-05', status: 'COMPLETED', notes: null, reversedAt: null }],
       },
@@ -549,6 +549,7 @@ const PERSON_TEXTS: Array<[text: string, limit: number, words?: 'words']> = [
   ['Pessoa Exemplo', 100],
   ['Bicicleta exemplo', 150],
   ['Loja exemplo', 150],
+  ['Papelaria exemplo', 150],
   ['Mercado exemplo', 200],
   ['Aluguel exemplo', 200],
   ['Compra exemplo', 200],
