@@ -574,14 +574,15 @@ public class CommitmentService {
      * period with a posted or reversed date, or with a date from the old start
      * on that stays owed: that period is not owed twice. The period is the month
      * when the bill becomes or stays monthly, else that of the cadence before
-     * this change: one month does not settle a year, nor one week a month.
+     * this change, and a date of the new calendar must share the period of the
+     * new cadence too: one month does not settle a year, nor one year a week.
      */
     private void settleForNewStart(Commitment commitment, Before before,
                                    Map<LocalDate, CommitmentOccurrence> rows) {
         CommitmentCadence cadence = commitment.getCadence() == CommitmentCadence.MONTHLY
                 ? CommitmentCadence.MONTHLY : before.cadence();
         Commitment calendar = calendarOf(commitment);
-        Set<LocalDate> settled = rows.values().stream()
+        List<LocalDate> settled = rows.values().stream()
                 .filter(row -> row.getStatus() == OccurrenceStatus.MATERIALIZED
                         || row.getStatus() == OccurrenceStatus.REVERSED
                         || row.getStatus() != OccurrenceStatus.SKIPPED
@@ -589,17 +590,22 @@ public class CommitmentService {
                         && (settledOrOwed(commitment, before, row)
                         || row.getScheduledDate().isBefore(before.today())
                         && onCalendar(calendar, row.getScheduledDate())))
-                .map(row -> periodStart(cadence, row.getScheduledDate()))
-                .collect(Collectors.toSet());
+                .map(CommitmentOccurrence::getScheduledDate)
+                .toList();
         rows.values().stream()
                 .filter(row -> row.getStatus() == OccurrenceStatus.SCHEDULED
                         || row.getStatus() == OccurrenceStatus.FAILED)
                 .filter(row -> row.getScheduledDate().isBefore(before.startDate())
-                        && !row.getScheduledDate().isBefore(commitment.getStartDate())
-                        && settled.contains(periodStart(cadence, row.getScheduledDate())))
+                        && !row.getScheduledDate().isBefore(commitment.getStartDate()))
                 .forEach(row -> {
-                    row.markSkipped();
-                    occurrences.save(row);
+                    LocalDate date = row.getScheduledDate();
+                    List<CommitmentCadence> shared = onCalendar(calendar, date)
+                            ? List.of(cadence, commitment.getCadence()) : List.of(cadence);
+                    if (settled.stream().anyMatch(other -> shared.stream().allMatch(
+                            period -> periodStart(period, date).equals(periodStart(period, other))))) {
+                        row.markSkipped();
+                        occurrences.save(row);
+                    }
                 });
     }
 

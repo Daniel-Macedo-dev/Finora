@@ -809,6 +809,67 @@ class OccurrenceOwedDatesTest extends AbstractIntegrationTest {
         assertThat(statusOf(bill, first)).isEqualTo("SCHEDULED");
     }
 
+    // ── a new frequency that is then undone ──────────────────────────────────
+
+    @Test
+    void aMonthlyFrequencyUndoneKeepsAMovedWeekOwed() throws Exception {
+        LocalDate eighth = first.plusWeeks(1);
+        LocalDate ninth = eighth.plusDays(1);
+        Bill bill = new Bill();
+        bill.mode = "AUTOMATIC";
+        bill.cadence = "WEEKLY";
+        bill.dueDay = null;
+        bill.start = first;
+        bill.create();
+        act(bill, first, "materialize", null);
+        act(bill, eighth, "reschedule", "{\"newDate\": \"%s\"}".formatted(ninth));
+        bill.cadence = "MONTHLY";
+        bill.start = first.withDayOfMonth(12);
+        bill.dueDay = 16;
+        bill.save();
+
+        bill.cadence = "WEEKLY";
+        bill.start = first;
+        bill.dueDay = null;
+        bill.save();
+
+        List<String> owed = List.of(ninth.toString(), first.plusWeeks(2).toString(),
+                first.plusWeeks(3).toString(), first.plusWeeks(4).toString());
+        assertThat(upcoming(bill)).as("next bills").isEqualTo(owed);
+        bill.save();
+        assertThat(upcoming(bill)).as("next bills after a second save").isEqualTo(owed);
+        goTo(first.plusDays(29));
+        assertThat(processDue()).isEqualTo(4);
+        assertThat(processDue()).isZero();
+        assertThat(postedDates(bill)).containsExactly(first.toString(), ninth.toString(),
+                first.plusWeeks(2).toString(), first.plusWeeks(3).toString(),
+                first.plusWeeks(4).toString());
+    }
+
+    @Test
+    void aYearlyFrequencyUndoneKeepsAMovedWeekOwed() throws Exception {
+        LocalDate paid = today.minusDays(3);
+        LocalDate moved = first.plusDays(1);
+        Bill bill = new Bill();
+        bill.cadence = "WEEKLY";
+        bill.dueDay = null;
+        bill.start = paid;
+        bill.create();
+        act(bill, paid, "materialize", null);
+        act(bill, first, "reschedule", "{\"newDate\": \"%s\"}".formatted(moved));
+        bill.cadence = "YEARLY";
+        bill.start = first.withDayOfMonth(5);
+        bill.save();
+
+        bill.cadence = "WEEKLY";
+        bill.start = paid;
+        bill.save();
+
+        assertThat(upcoming(bill)).containsExactly(moved.toString(),
+                first.plusWeeks(1).toString(), first.plusWeeks(2).toString(),
+                first.plusWeeks(3).toString(), first.plusWeeks(4).toString());
+    }
+
     // ── an entry converted to a card purchase ────────────────────────────────
 
     @Test
