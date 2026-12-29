@@ -1,6 +1,9 @@
 package com.finora.api.commitment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.reset;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -27,6 +30,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Propagation;
@@ -55,8 +59,14 @@ class RecurringEditHorizonTest extends AbstractIntegrationTest {
 
     private enum OtherEdit { AMOUNT, ACCOUNT, EARLIER_END }
 
-    @Autowired
+    @MockitoSpyBean
     private MutableClock clock;
+
+    @Autowired
+    private CommitmentService service;
+
+    @Autowired
+    private CommitmentRepository commitments;
 
     private TestUser user;
     private Long expense;
@@ -439,7 +449,440 @@ class RecurringEditHorizonTest extends AbstractIntegrationTest {
         assertThat(processDue()).isEqualTo(1);
     }
 
+    // ── a period already dealt with ahead of time ────────────────────────────
+
+    private enum Ahead { POSTED, MOVED, SKIPPED }
+
+    @ParameterizedTest
+    @EnumSource(Ahead.class)
+    void aMonthDealtWithAheadIsNotPostedAgainOnItsNewDay(Ahead ahead) throws Exception {
+        setToday("2026-12-29");
+        Bill bill = postedForAYear(new Bill());
+        dealWith(bill, "2027-01-05", ahead, "2027-01-20");
+
+        bill.dueDay = 10;
+        bill.save();
+
+        assertThat(statusOf(bill, "2027-01-10")).isEqualTo("SKIPPED");
+        setToday("2027-01-10");
+        assertThat(processDue()).isZero();
+        setToday("2027-01-20");
+        assertThat(processDue()).isEqualTo(ahead == Ahead.MOVED ? 1 : 0);
+        setToday("2027-02-10");
+        assertThat(processDue()).isEqualTo(1);
+        assertThat(processDue()).isZero();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Ahead.class)
+    void aWeekDealtWithAheadIsNotPostedAgainOnItsNewWeekday(Ahead ahead) throws Exception {
+        setToday("2026-12-29");
+        Bill bill = weekly("2026-11-02"); // a Monday
+        processDue();
+        dealWith(bill, "2027-01-04", ahead, "2027-01-12");
+
+        bill.start = date("2026-11-06"); // the Friday of that week
+        bill.save();
+
+        assertThat(statusOf(bill, "2027-01-08")).isEqualTo("SKIPPED");
+        setToday("2027-01-08");
+        assertThat(processDue()).isZero();
+        setToday("2027-01-12");
+        assertThat(processDue()).isEqualTo(ahead == Ahead.MOVED ? 1 : 0);
+        setToday("2027-01-15");
+        assertThat(processDue()).isEqualTo(1);
+    }
+
+    // ── nothing is owed outside the period the bill still has ────────────────
+
+    @ParameterizedTest
+    @CsvSource({
+        "MONTHLY, 2026-01-20, 2026-12-01, ''",
+        "MONTHLY, 2026-01-20, 2026-11-01, 2026-11-20",
+        "WEEKLY, 2026-09-07, 2026-12-14, ''",
+        "WEEKLY, 2026-09-07, 2026-11-30, 2026-11-30 2026-12-07",
+    })
+    void aCorrectedStartOwesNothingBeforeIt(String cadence, String start, String corrected,
+                                            String owed) throws Exception {
+        setToday("2026-12-10");
+        Bill bill = new Bill();
+        bill.cadence = cadence;
+        bill.dueDay = cadence.equals("MONTHLY") ? 20 : null;
+        bill.start = date(start);
+        bill.create();
+
+        bill.start = date(corrected);
+        JsonNode saved = bill.save();
+
+        List<String> expected = owed.isEmpty() ? List.of() : List.of(owed.split(" "));
+        assertThat(failedDates(bill)).isEqualTo(expected);
+        assertThat(saved.get("failedOccurrences").asInt()).isEqualTo(expected.size());
+        assertThat(processDue()).isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "false, 2026-12-31, 2026-12-20",
+        "true, 2026-12-31, 2026-12-20",
+        "false, 2026-11-30, ''",
+    })
+    void aNewEarlierEndOwesNothingAfterIt(boolean pause, String end, String owed)
+            throws Exception {
+        Bill bill = appClosedSinceNovember();
+
+        if (pause) {
+            bill.active = false;
+        } else {
+            bill.dueDay = 25;
+        }
+        bill.end = date(end);
+        bill.save();
+
+        assertThat(failedDates(bill))
+                .isEqualTo(owed.isEmpty() ? List.of() : List.of(owed));
+        assertThat(rowOf(bill, "2027-01-20")).isNull();
+    }
+
+    // ── a new cadence on a bill with no history ──────────────────────────────
+
+    @ParameterizedTest
+    @CsvSource({
+        "MANUAL, MONTHLY, 2026-01-05, 5, false",
+        "MANUAL, WEEKLY, 2026-01-05, 5, false",
+        "AUTOMATIC, MONTHLY, 2027-01-20, 30, false",
+        "MANUAL, MONTHLY, 2026-01-05, 5, true",
+    })
+    void aNewCadenceOnABillWithoutHistoryLeavesNoRow(String mode, String cadence, String start,
+                                                     int day, boolean unskipped)
+            throws Exception {
+        Bill bill = new Bill();
+        bill.mode = mode;
+        bill.cadence = cadence;
+        bill.dueDay = day;
+        bill.start = date(start);
+        bill.create();
+        if (unskipped) {
+            // An untouched row, which the new schedule does not produce.
+            send(post(bill.url("/occurrences/2027-01-05/skip")), null, 200);
+            send(post(bill.url("/occurrences/2027-01-05/unskip")), null, 200);
+        }
+
+        bill.cadence = cadence.equals("MONTHLY") ? "WEEKLY" : "MONTHLY";
+        bill.save();
+
+        assertThat(read(bill.url("/occurrences/history")).get("content")).isEmpty();
+        assertThat(processDue()).isZero();
+        send(delete("/api/commitments/" + bill.id), null, 204);
+    }
+
+    // ── a month already paid, when the bill becomes monthly ──────────────────
+
+    private enum ThisMonth { POSTED, REVERSED, MOVED, OWED }
+
+    @ParameterizedTest
+    @EnumSource(ThisMonth.class)
+    void aMonthlyBillBackFromWeeklyDoesNotPostThisMonthAgain(ThisMonth january)
+            throws Exception {
+        Bill bill = postedUpToDecember();
+        setToday("2027-01-08");
+        switch (january) {
+            case POSTED -> processDue();
+            case REVERSED -> {
+                processDue();
+                send(post(bill.url("/occurrences/2027-01-05/reverse")), null, 200);
+            }
+            case MOVED -> dealWith(bill, "2027-01-05", Ahead.MOVED, "2027-01-20");
+            case OWED -> { /* January came due with the app closed */ }
+        }
+
+        weeklyAndBackToDayTen(bill);
+
+        assertThat(statusOf(bill, "2027-01-10")).isEqualTo("SKIPPED");
+        setToday("2027-01-10");
+        assertThat(processDue()).isZero();
+        // A moved one, now behind the horizon, is the person's to post.
+        setToday("2027-01-20");
+        assertThat(processDue()).isZero();
+        setToday("2027-02-10");
+        assertThat(processDue()).isEqualTo(1);
+        assertThat(processDue()).isZero();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Ahead.class, names = {"POSTED", "MOVED"})
+    void aMonthlyBillBackFromWeeklyDoesNotPostALaterMonthAgain(Ahead february) throws Exception {
+        Bill bill = postedUpToDecember();
+        setToday("2027-01-08");
+        processDue();
+        dealWith(bill, "2027-02-05", february, "2027-02-20");
+
+        weeklyAndBackToDayTen(bill);
+
+        assertThat(statusOf(bill, "2027-02-10")).isEqualTo("SKIPPED");
+        setToday("2027-02-10");
+        assertThat(processDue()).isZero();
+        setToday("2027-02-20");
+        assertThat(processDue()).isEqualTo(february == Ahead.MOVED ? 1 : 0);
+        setToday("2027-03-10");
+        assertThat(processDue()).isEqualTo(1);
+    }
+
+    @Test
+    void aWeeklyBillMadeMonthlyDoesNotPostAMonthWithAPaidWeek() throws Exception {
+        setToday("2027-01-08");
+        Bill bill = weekly("2026-11-02");
+        processDue();
+
+        bill.cadence = "MONTHLY";
+        bill.dueDay = 10;
+        bill.save();
+
+        setToday("2027-01-10");
+        assertThat(processDue()).isZero();
+        setToday("2027-02-10");
+        assertThat(processDue()).isEqualTo(1);
+    }
+
+    @Test
+    void aSkippedOccurrenceDoesNotMakeTheNewMonthlyDatePaid() throws Exception {
+        Bill bill = postedUpToDecember();
+        setToday("2027-01-02");
+        send(post(bill.url("/occurrences/2027-01-05/skip")), null, 200);
+
+        weeklyAndBackToDayTen(bill);
+
+        setToday("2027-01-10");
+        assertThat(processDue()).isEqualTo(1);
+    }
+
+    // ── a bill that stops running by itself ──────────────────────────────────
+
+    private enum Stop { PAUSE_ACTION, PAUSE_EDIT, MANUAL }
+
+    @ParameterizedTest
+    @CsvSource({
+        "PAUSE_ACTION, MONTHLY",
+        "PAUSE_EDIT, MONTHLY",
+        "MANUAL, MONTHLY",
+        "PAUSE_ACTION, WEEKLY",
+        "MANUAL, WEEKLY",
+    })
+    void whatWasOwedWhenABillStopsRunningWaitsForThePerson(Stop stop, String cadence)
+            throws Exception {
+        Bill bill;
+        List<String> owed;
+        if (cadence.equals("WEEKLY")) {
+            setToday("2027-01-12");
+            bill = weekly("2026-11-02");
+            processDue();
+            setToday("2027-01-29");
+            owed = List.of("2027-01-18", "2027-01-25");
+        } else {
+            bill = appClosedSinceNovember();
+            owed = List.of("2026-12-20", "2027-01-20");
+        }
+        List<String> before = entryDates();
+
+        switch (stop) {
+            case PAUSE_ACTION -> send(post(bill.url("/pause")), null, 200);
+            case PAUSE_EDIT -> {
+                bill.active = false;
+                bill.save();
+            }
+            case MANUAL -> {
+                bill.mode = "MANUAL";
+                bill.save();
+            }
+        }
+
+        assertThat(failedDates(bill)).isEqualTo(owed);
+        assertThat(rowOf(bill, owed.get(0)).get("failureMessage").asString())
+                .isEqualTo(OWED_MESSAGE);
+        assertThat(commitments.findById(bill.id).orElseThrow().getAutomationFrom()).isNull();
+        assertThat(read(bill.url("/occurrences/history?size=100")).get("content"))
+                .noneMatch(row -> row.get("status").asString().equals("SKIPPED"));
+
+        switch (stop) {
+            case PAUSE_ACTION -> send(post(bill.url("/resume")), null, 200);
+            case PAUSE_EDIT -> {
+                bill.active = true;
+                bill.save();
+            }
+            case MANUAL -> {
+                bill.mode = "AUTOMATIC";
+                bill.save();
+            }
+        }
+        assertThat(processDue()).isZero();
+        assertThat(entryDates()).isEqualTo(before);
+    }
+
+    // ── the limits of what a change records ──────────────────────────────────
+
+    @Test
+    void theHorizonNeverGoesBackOnTheSameDay() throws Exception {
+        Bill bill = new Bill();
+        bill.mode = "MANUAL";
+        bill.dueDay = 29;
+        bill.create();
+        bill.mode = "AUTOMATIC";
+        bill.save();
+
+        bill.dueDay = 28;
+        bill.save();
+        bill.dueDay = 29;
+        bill.save();
+
+        assertThat(processDue()).isZero();
+    }
+
+    @Test
+    void aPastOccurrenceBehindTheHorizonIsNotCalledOwed() throws Exception {
+        Bill bill = new Bill();
+        bill.mode = "MANUAL";
+        bill.dueDay = 10;
+        bill.create();
+        bill.mode = "AUTOMATIC";
+        bill.save();
+        send(post(bill.url("/occurrences/2027-01-10/skip")), null, 200);
+        send(post(bill.url("/occurrences/2027-01-10/unskip")), null, 200);
+
+        bill.dueDay = 15;
+        bill.save();
+
+        assertThat(failedDates(bill)).isEmpty();
+    }
+
+    @Test
+    void anOccurrencePastTheOldEndIsNotCalledOwed() throws Exception {
+        setToday("2027-01-15");
+        Bill bill = new Bill();
+        bill.dueDay = 20;
+        bill.start = date("2026-09-20");
+        bill.create();
+        processDue();
+        send(post(bill.url("/occurrences/2027-01-20/reschedule")),
+                "{\"newDate\": \"2027-01-22\"}", 200);
+        bill.end("2027-01-10");
+        setToday("2027-01-29");
+
+        bill.end = null;
+        bill.save();
+
+        assertThat(statusOf(bill, "2027-01-20")).isEqualTo("SCHEDULED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void noDateOlderThanThirtyDaysIsSkipped(boolean newCadence) throws Exception {
+        Bill bill = postedForAYear(new Bill());
+
+        if (newCadence) {
+            bill.cadence = "WEEKLY";
+        } else {
+            bill.dueDay = 10;
+        }
+        bill.save();
+
+        for (JsonNode row : read(bill.url("/occurrences/history?size=100")).get("content")) {
+            if (row.get("status").asString().equals("SKIPPED")) {
+                assertThat(date(row.get("scheduledDate").asString()))
+                        .isAfterOrEqualTo(date("2026-12-30"));
+            }
+        }
+    }
+
+    /** "Today" is read once: midnight during a save loses no date. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aSaveOverMidnightKeepsTheDateOfTheDayThatEnds(boolean resume) throws Exception {
+        setToday("2026-12-30");
+        Bill bill = new Bill();
+        bill.dueDay = 29;
+        bill.start = date("2026-09-29");
+        bill.create();
+        processDue();
+        if (resume) {
+            send(post(bill.url("/pause")), null, 200);
+        }
+        setToday("2027-01-29");
+        actAs(user);
+        doReturn(Instant.parse("2027-01-29T23:59:59Z"), Instant.parse("2027-01-30T00:00:01Z"))
+                .when(clock).instant();
+
+        if (resume) {
+            service.resume(bill.id);
+        } else {
+            service.update(bill.id, new CommitmentDtos.CommitmentRequest("Conta fixa",
+                    new BigDecimal("10.00"), expense, CommitmentCadence.MONTHLY, 29,
+                    date("2026-09-28"), null, null, null, ExecutionMode.AUTOMATIC,
+                    RecurrenceTarget.ACCOUNT_TRANSACTION, accountId, null, null, null));
+        }
+        reset(clock);
+        setToday("2027-01-30");
+
+        assertThat(processDue()).isEqualTo(1);
+        assertThat(entryDates()).contains("2027-01-29");
+    }
+
     // ── fixtures ─────────────────────────────────────────────────────────────
+
+    private Bill weekly(String start) throws Exception {
+        Bill bill = new Bill();
+        bill.cadence = "WEEKLY";
+        bill.dueDay = null;
+        bill.start = date(start);
+        return bill.create();
+    }
+
+    /** What the person does with an occurrence still to come. */
+    private void dealWith(Bill bill, String scheduled, Ahead action, String movedTo)
+            throws Exception {
+        String url = bill.url("/occurrences/" + scheduled);
+        switch (action) {
+            case POSTED -> send(post(url + "/materialize"), null, 200);
+            case SKIPPED -> send(post(url + "/skip"), null, 200);
+            case MOVED -> send(post(url + "/reschedule"),
+                    "{\"newDate\": \"%s\"}".formatted(movedTo), 200);
+        }
+    }
+
+    private void weeklyAndBackToDayTen(Bill bill) throws Exception {
+        bill.cadence = "WEEKLY";
+        bill.save();
+        bill.cadence = "MONTHLY";
+        bill.dueDay = 10;
+        bill.save();
+    }
+
+    private Bill postedUpToDecember() throws Exception {
+        setToday("2026-12-06");
+        Bill bill = new Bill().create();
+        processDue();
+        return bill;
+    }
+
+    /** Day 20, posted up to November; December's and January's came due unposted. */
+    private Bill appClosedSinceNovember() throws Exception {
+        setToday("2026-11-21");
+        Bill bill = new Bill();
+        bill.dueDay = 20;
+        bill.start = date("2026-09-20");
+        bill.create();
+        processDue();
+        setToday("2027-01-29");
+        return bill;
+    }
+
+    private List<String> failedDates(Bill bill) throws Exception {
+        List<String> dates = new ArrayList<>();
+        for (JsonNode row : read(bill.url("/occurrences/history?size=100")).get("content")) {
+            if (row.get("status").asString().equals("FAILED")) {
+                dates.add(row.get("scheduledDate").asString());
+            }
+        }
+        return dates.stream().sorted().toList();
+    }
 
     /** A monthly automatic bill of day 5 that started a year ago, on the account. */
     private final class Bill {

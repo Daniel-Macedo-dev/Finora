@@ -37,6 +37,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
@@ -249,7 +250,7 @@ public class CommitmentService {
         keepThePast(commitment, before);
         pruneStaleScheduledOccurrences(commitment);
         Map<Long, Long> failedCounts = failedCountsByCommitment(userId);
-        return toResponse(commitment, LocalDate.now(clock),
+        return toResponse(commitment, before.today(),
                 failedCounts.getOrDefault(commitment.getId(), 0L));
     }
 
@@ -291,9 +292,10 @@ public class CommitmentService {
         commitment.setAccount(null);
         commitment.setInstallmentCount(request.installmentCount());
         commitment.setExecutionMode(request.executionMode());
-        commitment.advanceAutomationFrom(LocalDate.now(clock));
+        LocalDate today = LocalDate.now(clock);
+        commitment.advanceAutomationFrom(today);
         Map<Long, Long> failedCounts = failedCountsByCommitment(userId);
-        return toResponse(commitment, LocalDate.now(clock),
+        return toResponse(commitment, today,
                 failedCounts.getOrDefault(commitment.getId(), 0L));
     }
 
@@ -318,7 +320,7 @@ public class CommitmentService {
         keepThePast(commitment, before);
         pruneStaleScheduledOccurrences(commitment);
         Map<Long, Long> failedCounts = failedCountsByCommitment(commitment.getUserId());
-        return toResponse(commitment, LocalDate.now(clock),
+        return toResponse(commitment, before.today(),
                 failedCounts.getOrDefault(commitment.getId(), 0L));
     }
 
@@ -348,7 +350,7 @@ public class CommitmentService {
         commitment.setActive(active);
         keepThePast(commitment, before);
         Map<Long, Long> failedCounts = failedCountsByCommitment(commitment.getUserId());
-        return toResponse(commitment, LocalDate.now(clock),
+        return toResponse(commitment, before.today(),
                 failedCounts.getOrDefault(commitment.getId(), 0L));
     }
 
@@ -480,20 +482,17 @@ public class CommitmentService {
     }
 
     /** What {@link #keepThePast} needs from a bill as it was before a change. */
-    private record Before(CommitmentCadence cadence, Integer dueDay, LocalDate startDate,
-                          LocalDate endDate, boolean active, ExecutionMode mode,
-                          boolean runsItself, LocalDate automationStart,
+    private record Before(LocalDate today, CommitmentCadence cadence, Integer dueDay,
+                          LocalDate startDate, LocalDate endDate, boolean active,
+                          ExecutionMode mode, boolean runsItself, LocalDate automationStart,
                           List<LocalDate> pastDates) {
 
+        /** {@code today} is read once per change: midnight may pass while it is saved. */
         static Before of(Commitment commitment, LocalDate today) {
-            // Same rule as CommitmentRepository.findAllAutomaticForUser.
-            boolean runsItself = commitment.isActive()
-                    && commitment.getExecutionMode() == ExecutionMode.AUTOMATIC
-                    && commitment.getTargetKind() != RecurrenceTarget.PROJECTION_ONLY;
-            return new Before(commitment.getCadence(), commitment.getDueDay(),
+            return new Before(today, commitment.getCadence(), commitment.getDueDay(),
                     commitment.getStartDate(), commitment.getEndDate(), commitment.isActive(),
-                    commitment.getExecutionMode(), runsItself, commitment.automationStart(),
-                    RecurrenceCalculator.occurrencesBetween(
+                    commitment.getExecutionMode(), CommitmentService.runsItself(commitment),
+                    commitment.automationStart(), RecurrenceCalculator.occurrencesBetween(
                             commitment, commitment.automationStart(), today.minusDays(1)));
         }
 
@@ -504,15 +503,23 @@ public class CommitmentService {
         }
     }
 
+    /** Same rule as {@link CommitmentRepository#findAllAutomaticForUser}. */
+    private static boolean runsItself(Commitment commitment) {
+        return commitment.isActive()
+                && commitment.getExecutionMode() == ExecutionMode.AUTOMATIC
+                && commitment.getTargetKind() != RecurrenceTarget.PROJECTION_ONLY;
+    }
+
     /**
      * Applied to every change of a bill, in the same transaction. A new
      * schedule, a switch to automatic and a bill brought back move the
      * automation horizon forward, so the change never makes the run post the
-     * past. What the run still had to post is left to the person, and a period
-     * already dealt with is not owed again on its new date.
+     * past. What the run still had to post is left to the person, also when the
+     * bill stops running by itself, and a period already dealt with is not owed
+     * again on its new date.
      */
     private void keepThePast(Commitment commitment, Before before) {
-        LocalDate today = LocalDate.now(clock);
+        LocalDate today = before.today();
         boolean rescheduled = commitment.getCadence() != before.cadence()
                 || !commitment.getStartDate().equals(before.startDate())
                 || commitment.getCadence() == CommitmentCadence.MONTHLY
@@ -523,32 +530,41 @@ public class CommitmentService {
         boolean reopened = before.endDate() != null && before.endDate().isBefore(today)
                 && (commitment.getEndDate() == null
                 || commitment.getEndDate().isAfter(before.endDate()));
-        if (!rescheduled && !madeAutomatic && !resumed && !reopened) {
+        boolean movesHorizon = rescheduled || madeAutomatic || resumed || reopened;
+        boolean stopped = before.runsItself() && !runsItself(commitment);
+        if (!movesHorizon && !stopped) {
             return;
         }
-        // What is due on the day a bill turns automatic was the person's to do.
-        commitment.advanceAutomationFrom(madeAutomatic ? today.plusDays(1) : today);
+        if (movesHorizon) {
+            // What is due on the day a bill turns automatic was the person's to do.
+            commitment.advanceAutomationFrom(madeAutomatic ? today.plusDays(1) : today);
+        }
         Map<LocalDate, CommitmentOccurrence> rows = rowsByDate(commitment);
         if (before.runsItself()) {
-            failUnposted(commitment, before, rows, today);
+            failUnposted(commitment, before, rows);
         }
         if (rescheduled) {
-            skipPastOfNewSchedule(commitment, before.cadence(), rows, today);
+            skipDatesNotOwed(commitment, before.cadence(), rows, today);
         }
     }
 
-    /** Records as failed what was due and not posted yet, for the person to settle. */
+    /**
+     * Records as failed what was due and not posted yet, for the person to
+     * settle. A date the bill no longer has inside its start and end is not owed.
+     */
     private void failUnposted(Commitment commitment, Before before,
-                              Map<LocalDate, CommitmentOccurrence> rows, LocalDate today) {
-        for (LocalDate date : before.pastDates()) {
-            rows.computeIfAbsent(date,
-                    key -> new CommitmentOccurrence(commitment.getUserId(), commitment, key));
-        }
+                              Map<LocalDate, CommitmentOccurrence> rows) {
+        LocalDate today = before.today();
+        Predicate<LocalDate> owed = date -> before.reached(date)
+                && !date.isBefore(commitment.getStartDate())
+                && !commitment.endsBefore(date);
+        before.pastDates().stream().filter(owed).forEach(date -> rows.computeIfAbsent(date,
+                key -> new CommitmentOccurrence(commitment.getUserId(), commitment, key)));
         for (CommitmentOccurrence row : rows.values()) {
             if (row.getStatus() == OccurrenceStatus.SCHEDULED
                     && row.getScheduledDate().isBefore(today)
                     && row.getEffectiveDate().isBefore(today)
-                    && before.reached(row.getScheduledDate())) {
+                    && owed.test(row.getScheduledDate())) {
                 row.markFailed("OCCURRENCE_OWED_BEFORE_CHANGE",
                         "Venceu antes da alteração e ainda não tinha sido lançada. "
                                 + "Lance ou pule esta ocorrência.");
@@ -559,35 +575,45 @@ public class CommitmentService {
 
     /**
      * Skips dates of a new schedule that are not owed, from 30 days back (as far
-     * as a pending date still counts as late). With a new cadence, every past
-     * one. With the same cadence, those whose week, month or year already has a
-     * settled, failed or moved occurrence, up to the end of the current one (a
-     * year only up to yesterday).
+     * as a pending date still counts as late). With the same cadence, those
+     * whose week, month or year already has a settled, failed or moved
+     * occurrence, also when that week or month is still to come (a year only up
+     * to yesterday). With a new cadence, every past one of a bill that has
+     * history and, when it becomes monthly, those of a month already paid, owed
+     * or moved.
      */
-    private void skipPastOfNewSchedule(Commitment commitment, CommitmentCadence previous,
+    private void skipDatesNotOwed(Commitment commitment, CommitmentCadence previous,
                                        Map<LocalDate, CommitmentOccurrence> rows,
                                        LocalDate today) {
         CommitmentCadence cadence = commitment.getCadence();
         boolean newCadence = cadence != previous;
-        LocalDate yesterday = today.minusDays(1);
-        LocalDate to = newCadence ? yesterday : switch (cadence) {
-            case WEEKLY -> periodStart(cadence, today).plusDays(6);
-            case MONTHLY -> YearMonth.from(today).atEndOfMonth();
-            case YEARLY -> yesterday;
-        };
+        if (newCadence && rows.values().stream().allMatch(row -> isStale(commitment, row))) {
+            return;
+        }
+        // A skipped week says nothing about a whole month, so it is left out then.
         Set<LocalDate> dealtWith = rows.values().stream()
-                .filter(row -> row.getStatus() != OccurrenceStatus.SCHEDULED
-                        || !row.getEffectiveDate().equals(row.getScheduledDate()))
+                .filter(row -> !untouched(row))
+                .filter(row -> !newCadence || row.getStatus() != OccurrenceStatus.SKIPPED)
                 .map(row -> periodStart(cadence, row.getScheduledDate()))
                 .collect(Collectors.toSet());
+        Predicate<LocalDate> notOwed = date -> {
+            boolean past = date.isBefore(today);
+            boolean dealt = dealtWith.contains(periodStart(cadence, date));
+            if (newCadence) {
+                return past || cadence == CommitmentCadence.MONTHLY && dealt;
+            }
+            return dealt && (past || cadence != CommitmentCadence.YEARLY);
+        };
+        // No period is longer than a year, so this reaches the last one dealt with.
+        LocalDate to = dealtWith.stream().reduce(today, (a, b) -> a.isAfter(b) ? a : b)
+                .plusYears(1);
         // A pause or an end can be undone, so neither hides a date here.
         Commitment schedule = new Commitment(commitment.getUserId(), commitment.getDescription(),
                 commitment.getAmount(), commitment.getCategory(), cadence,
                 commitment.getDueDay(), commitment.getStartDate());
         for (LocalDate date : RecurrenceCalculator.occurrencesBetween(
                 schedule, today.minusDays(30), to)) {
-            if (!rows.containsKey(date)
-                    && (newCadence || dealtWith.contains(periodStart(cadence, date)))) {
+            if (!rows.containsKey(date) && notOwed.test(date)) {
                 CommitmentOccurrence row =
                         new CommitmentOccurrence(commitment.getUserId(), commitment, date);
                 row.markSkipped();
@@ -604,29 +630,26 @@ public class CommitmentService {
         };
     }
 
-    /** Removes untouched future SCHEDULED rows that the new schedule no longer produces. */
+    /** Still as the schedule produced it: not settled, failed or moved. */
+    private static boolean untouched(CommitmentOccurrence row) {
+        return row.getStatus() == OccurrenceStatus.SCHEDULED
+                && row.getScheduledDate().equals(row.getEffectiveDate());
+    }
+
+    /** An untouched row on a date the bill no longer produces. */
+    private static boolean isStale(Commitment commitment, CommitmentOccurrence row) {
+        LocalDate date = row.getScheduledDate();
+        return untouched(row)
+                && RecurrenceCalculator.occurrencesBetween(commitment, date, date).isEmpty();
+    }
+
+    /** Removes untouched SCHEDULED rows that the new schedule no longer produces. */
     private void pruneStaleScheduledOccurrences(Commitment commitment) {
-        List<CommitmentOccurrence> persisted =
-                occurrences.findAllByCommitmentIdAndUserId(commitment.getId(), commitment.getUserId());
-        if (persisted.isEmpty()) {
-            return;
-        }
-        LocalDate min = persisted.stream()
-                .map(CommitmentOccurrence::getScheduledDate)
-                .min(Comparator.naturalOrder())
-                .orElseThrow();
-        LocalDate max = persisted.stream()
-                .map(CommitmentOccurrence::getScheduledDate)
-                .max(Comparator.naturalOrder())
-                .orElseThrow();
-        Set<LocalDate> validDates =
-                Set.copyOf(RecurrenceCalculator.occurrencesBetween(commitment, min, max));
-        List<CommitmentOccurrence> stale = persisted.stream()
-                .filter(o -> o.getStatus() == OccurrenceStatus.SCHEDULED)
-                .filter(o -> o.getScheduledDate().equals(o.getEffectiveDate()))
-                .filter(o -> !validDates.contains(o.getScheduledDate()))
-                .toList();
-        occurrences.deleteAll(stale);
+        occurrences.deleteAll(occurrences
+                .findAllByCommitmentIdAndUserId(commitment.getId(), commitment.getUserId())
+                .stream()
+                .filter(row -> isStale(commitment, row))
+                .toList());
     }
 
     private Map<Long, Long> failedCountsByCommitment(Long userId) {

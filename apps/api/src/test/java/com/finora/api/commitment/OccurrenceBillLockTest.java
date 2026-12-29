@@ -13,7 +13,6 @@ import com.finora.api.commitment.occurrence.OccurrenceDtos.ProcessDueResponse;
 import com.finora.api.commitment.occurrence.OccurrenceService;
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
-import com.finora.api.transaction.PaymentMethod;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -426,11 +425,14 @@ class OccurrenceBillLockTest extends AbstractIntegrationTest {
         long bill = bill("Conta mensal", scheduled);
 
         ProcessDueResponse response = processDueDuring(() -> {
-            commitmentService.update(bill, new CommitmentDtos.CommitmentRequest("Legado",
-                    new BigDecimal("500.00"), expense, CommitmentCadence.MONTHLY,
-                    scheduled.getDayOfMonth(), scheduled.minusDays(6), null, null,
-                    PaymentMethod.CREDIT, ExecutionMode.MANUAL,
-                    RecurrenceTarget.PROJECTION_ONLY, null, null, null, null));
+            // The legacy state is set on the row: switching to manual through an
+            // edit would itself record what was owed.
+            jdbc.update("""
+                    update commitments
+                    set payment_method = 'CREDIT', execution_mode = 'MANUAL',
+                        target_kind = 'PROJECTION_ONLY', account_id = null
+                    where id = ?
+                    """, bill);
             commitmentService.mapLegacyCredit(bill, new CommitmentDtos.MapLegacyCreditRequest(
                     cardId, 1, ExecutionMode.AUTOMATIC));
         });
