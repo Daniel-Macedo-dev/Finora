@@ -870,6 +870,87 @@ class OccurrenceOwedDatesTest extends AbstractIntegrationTest {
                 first.plusWeeks(3).toString(), first.plusWeeks(4).toString());
     }
 
+    // ── a bill that becomes monthly owes a month once ────────────────────────
+
+    /** {@code between} is the frequency of one more save, with a later start. */
+    @ParameterizedTest
+    @ValueSource(strings = {"NONE", "WEEKLY", "MONTHLY"})
+    void aReleasedDateIsNotOwedBesideAMovedOneOfItsMonth(String between) throws Exception {
+        LocalDate paid = today.minusDays(3);
+        LocalDate moved = first.plusDays(1);
+        LocalDate fifth = first.withDayOfMonth(5);
+        Bill bill = new Bill();
+        bill.mode = "AUTOMATIC";
+        bill.cadence = "WEEKLY";
+        bill.dueDay = null;
+        bill.start = paid;
+        bill.create();
+        act(bill, paid, "materialize", null);
+        act(bill, first, "reschedule", "{\"newDate\": \"%s\"}".formatted(moved));
+        bill.cadence = "YEARLY";
+        bill.start = fifth;
+        bill.save();
+        link(bill, fifth, entry(today));
+        bill.cadence = "WEEKLY";
+        bill.start = paid;
+        bill.save();
+        act(bill, fifth, "unlink", null);
+        assertThat(statusOf(bill, fifth)).isEqualTo("FAILED");
+        bill.dueDay = 1;
+        if (!between.equals("NONE")) {
+            bill.cadence = between;
+            bill.start = first.withDayOfMonth(12);
+            bill.save();
+        }
+
+        bill.cadence = "MONTHLY";
+        bill.start = first;
+        bill.save();
+
+        assertOwedAndPostedOnce(bill, moved);
+        assertThat(postedDates(bill)).containsExactly(paid.toString(), moved.toString());
+    }
+
+    @Test
+    void twoMovedWeeksOfAMonthAreOwedOnceByAMonthlyBill() throws Exception {
+        LocalDate moved = first.plusDays(1);
+        Bill bill = new Bill();
+        bill.mode = "AUTOMATIC";
+        bill.cadence = "WEEKLY";
+        bill.dueDay = null;
+        bill.start = first;
+        bill.create();
+        act(bill, first, "reschedule", "{\"newDate\": \"%s\"}".formatted(moved));
+        act(bill, first.plusWeeks(1), "reschedule",
+                "{\"newDate\": \"%s\"}".formatted(moved.plusWeeks(1)));
+
+        bill.cadence = "MONTHLY";
+        bill.dueDay = 1;
+        bill.save();
+
+        assertOwedAndPostedOnce(bill, moved);
+        assertThat(postedDates(bill)).containsExactly(moved.toString());
+    }
+
+    @Test
+    void twoLateWeeksOfAMonthBothStayWhenTheBillBecomesMonthly() throws Exception {
+        LocalDate eighteenth = today.minusDays(10);
+        Bill bill = new Bill();
+        bill.mode = "AUTOMATIC";
+        bill.cadence = "WEEKLY";
+        bill.dueDay = null;
+        bill.start = eighteenth;
+        bill.create();
+
+        bill.cadence = "MONTHLY";
+        bill.dueDay = 1;
+        bill.save();
+        bill.save();
+
+        assertThat(lateDates(read("/api/forecast?days=30"), bill)).containsExactly(
+                eighteenth.toString(), eighteenth.plusWeeks(1).toString());
+    }
+
     // ── an entry converted to a card purchase ────────────────────────────────
 
     @Test
@@ -1079,6 +1160,17 @@ class OccurrenceOwedDatesTest extends AbstractIntegrationTest {
         assertThat(bills()).as("next month's sum").isEqualTo("BRL 99.90");
         assertThat(read("/api/commitments/" + bill.id).get("nextDueDate").asString())
                 .as("next due date").isEqualTo(date.toString());
+    }
+
+    /** Next month owes only {@code date}, also after one more save, and the run posts it. */
+    private void assertOwedAndPostedOnce(Bill bill, LocalDate date) throws Exception {
+        assertThat(upcoming(bill)).as("next bills").containsExactly(date.toString());
+        assertThat(bills()).as("next month's sum").isEqualTo("BRL 99.90");
+        bill.save();
+        assertThat(upcoming(bill)).as("after a second save").containsExactly(date.toString());
+        goTo(first.plusDays(29));
+        assertThat(processDue()).isEqualTo(1);
+        assertThat(processDue()).isZero();
     }
 
     /** Next month is paid on {@code paid}: nothing else is owed or posted in it. */

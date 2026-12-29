@@ -565,6 +565,7 @@ public class CommitmentService {
         }
         if (rescheduled) {
             settleForNewStart(commitment, before, rows);
+            keepOnePerMonth(commitment, before, rows);
             skipDatesNotOwed(commitment, before, rows);
         }
     }
@@ -607,6 +608,32 @@ public class CommitmentService {
                         occurrences.save(row);
                     }
                 });
+    }
+
+    /**
+     * A monthly bill owes a month once: of the dates owed in one, the earliest
+     * stays and the others from today on are skipped. A date before today is
+     * late and stays with the person.
+     */
+    private void keepOnePerMonth(Commitment commitment, Before before,
+                                 Map<LocalDate, CommitmentOccurrence> rows) {
+        if (commitment.getCadence() != CommitmentCadence.MONTHLY) {
+            return;
+        }
+        rows.values().stream()
+                .filter(row -> row.getStatus() == OccurrenceStatus.SCHEDULED
+                        || row.getStatus() == OccurrenceStatus.FAILED)
+                .filter(row -> settledOrOwed(commitment, before, row))
+                .sorted(Comparator.comparing(CommitmentOccurrence::getScheduledDate))
+                .collect(Collectors.groupingBy(row -> YearMonth.from(row.getScheduledDate())))
+                .values()
+                .forEach(month -> month.stream()
+                        .skip(1)
+                        .filter(row -> !row.getScheduledDate().isBefore(before.today()))
+                        .forEach(row -> {
+                            row.markSkipped();
+                            occurrences.save(row);
+                        }));
     }
 
     /**
