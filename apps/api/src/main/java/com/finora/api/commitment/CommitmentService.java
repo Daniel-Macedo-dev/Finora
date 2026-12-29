@@ -564,8 +564,33 @@ public class CommitmentService {
             failUnposted(commitment, before, rows);
         }
         if (rescheduled) {
+            settleForNewStart(commitment, before, rows);
             skipDatesNotOwed(commitment, before, rows);
         }
+    }
+
+    /**
+     * A start that goes back reaches pending dates again. One in a period with a
+     * posted or reversed date is skipped: that period is not owed twice.
+     */
+    private void settleForNewStart(Commitment commitment, Before before,
+                                   Map<LocalDate, CommitmentOccurrence> rows) {
+        CommitmentCadence cadence = commitment.getCadence();
+        Set<LocalDate> posted = rows.values().stream()
+                .filter(row -> row.getStatus() == OccurrenceStatus.MATERIALIZED
+                        || row.getStatus() == OccurrenceStatus.REVERSED)
+                .map(row -> periodStart(cadence, row.getScheduledDate()))
+                .collect(Collectors.toSet());
+        rows.values().stream()
+                .filter(row -> row.getStatus() == OccurrenceStatus.SCHEDULED
+                        || row.getStatus() == OccurrenceStatus.FAILED)
+                .filter(row -> row.getScheduledDate().isBefore(before.startDate())
+                        && !row.getScheduledDate().isBefore(commitment.getStartDate())
+                        && posted.contains(periodStart(cadence, row.getScheduledDate())))
+                .forEach(row -> {
+                    row.markSkipped();
+                    occurrences.save(row);
+                });
     }
 
     /**
@@ -711,7 +736,8 @@ public class CommitmentService {
     /**
      * Removes the untouched rows that this change takes off the calendar; one
      * that was off before is owed and stays. In the same cadence, so does one
-     * whose period has nothing paid and no date left to pay on the new calendar.
+     * from the start on whose period has nothing paid and no date left to pay on
+     * the new calendar. Before the start it goes: the calendar gives it back.
      */
     private void pruneStaleScheduledOccurrences(Commitment commitment, Before before) {
         Commitment calendar = calendarOf(commitment);
@@ -720,6 +746,7 @@ public class CommitmentService {
         occurrences.deleteAll(rows.values().stream()
                 .filter(row -> takenOff(before.calendar(), calendar, row))
                 .filter(row -> commitment.getCadence() != before.cadence()
+                        || row.getScheduledDate().isBefore(commitment.getStartDate())
                         || paid.contains(periodStart(before.cadence(), row.getScheduledDate()))
                         || hasDateToPay(calendar, rows, row.getScheduledDate()))
                 .toList());

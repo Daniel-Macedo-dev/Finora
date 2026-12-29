@@ -550,6 +550,113 @@ class OccurrenceOwedDatesTest extends AbstractIntegrationTest {
         assertThat(bills()).isEqualTo("BRL 99.90");
     }
 
+    // ── a start that goes forward and is then undone ─────────────────────────
+
+    @ParameterizedTest
+    @ValueSource(strings = {"MANUAL", "AUTOMATIC"})
+    void aStartGoingBackDoesNotOweAPaidMonthOnAMovedDate(String mode) throws Exception {
+        Bill bill = monthly(mode);
+        act(bill, first, "reschedule", "{\"newDate\": \"%s\"}".formatted(first.plusDays(1)));
+        bill.start = first.plusDays(4);
+        bill.dueDay = 15;
+        bill.save();
+        act(bill, fifteenth, "materialize", null);
+
+        bill.start = today;
+        bill.save();
+
+        assertPaidOnlyOnce(bill, fifteenth);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"MANUAL", "AUTOMATIC"})
+    void aStartGoingBackDoesNotOweAPaidMonthOnASkipTakenBack(String mode) throws Exception {
+        Bill bill = monthly(mode);
+        leaveUntouched(bill, first, Untouched.SKIP_TAKEN_BACK);
+        bill.start = first.plusDays(4);
+        bill.save();
+        bill.dueDay = 15;
+        bill.save();
+        act(bill, fifteenth, "materialize", null);
+
+        bill.start = today;
+        bill.save();
+
+        assertPaidOnlyOnce(bill, fifteenth);
+    }
+
+    @Test
+    void aStartGoingBackDoesNotOweAPaidMonthOnAFailedDate() throws Exception {
+        LocalDate due = today.withDayOfMonth(20);
+        LocalDate thirtieth = today.withDayOfMonth(30);
+        Bill bill = failedOnTheTwentieth();
+        bill.start = today.withDayOfMonth(25);
+        bill.dueDay = 30;
+        bill.save();
+        act(bill, thirtieth, "materialize", null);
+
+        bill.start = due;
+        bill.save();
+
+        assertOpenFailures(bill, 0);
+        assertThat(statusOf(bill, due)).isEqualTo("SKIPPED");
+        assertNotLate(bill);
+        goTo(today.withDayOfMonth(31));
+        assertThat(processDue()).isZero();
+        assertThat(postedDates(bill)).containsExactly(thirtieth.toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"MANUAL", "AUTOMATIC"})
+    void aDateLeftBehindByANewStartIsNotOwedBesideTheNewOne(String mode) throws Exception {
+        LocalDate second = first.plusDays(1);
+        LocalDate fifth = first.withDayOfMonth(5); // a Monday
+        Bill bill = new Bill();
+        bill.mode = mode;
+        bill.cadence = "WEEKLY";
+        bill.dueDay = null;
+        bill.start = fifth;
+        bill.create();
+        leaveUntouched(bill, fifth, Untouched.SKIP_TAKEN_BACK);
+        bill.start = first.withDayOfMonth(12);
+        bill.save();
+        bill.cadence = "MONTHLY";
+        bill.start = first;
+        bill.dueDay = 2;
+        bill.end = first.withDayOfMonth(3);
+        bill.save();
+
+        bill.end = null;
+        bill.save();
+
+        assertOwedOnce(bill, second);
+        goTo(first.plusDays(29));
+        assertThat(processDue()).isEqualTo(mode.equals("AUTOMATIC") ? 1 : 0);
+        assertThat(postedDates(bill)).isEqualTo(
+                mode.equals("AUTOMATIC") ? List.of(second.toString()) : List.of());
+    }
+
+    @Test
+    void aDateLeftBehindByANewStartDoesNotSettleTheMonth() throws Exception {
+        LocalDate fifth = first.withDayOfMonth(5);
+        Bill bill = new Bill();
+        bill.dueDay = 15;
+        bill.create();
+        leaveUntouched(bill, fifteenth, Untouched.SKIP_TAKEN_BACK);
+        bill.start = first.withDayOfMonth(20);
+        bill.save();
+
+        bill.start = today;
+        bill.dueDay = 5;
+        bill.end = first.withDayOfMonth(10);
+        bill.save();
+
+        assertOwedOnce(bill, fifth);
+        bill.end = null;
+        bill.save();
+        assertOwedOnce(bill, fifth);
+    }
+
     // ── an entry converted to a card purchase ────────────────────────────────
 
     @Test
@@ -749,6 +856,15 @@ class OccurrenceOwedDatesTest extends AbstractIntegrationTest {
         assertThat(bills()).as("next month's sum").isEqualTo("BRL 99.90");
         assertThat(read("/api/commitments/" + bill.id).get("nextDueDate").asString())
                 .as("next due date").isEqualTo(date.toString());
+    }
+
+    /** Next month is paid on {@code paid}: nothing else is owed or posted in it. */
+    private void assertPaidOnlyOnce(Bill bill, LocalDate paid) throws Exception {
+        assertThat(upcoming(bill)).as("next bills").isEmpty();
+        assertThat(bills()).as("next month's sum").isEqualTo("BRL 99.90");
+        goTo(first.plusDays(29));
+        assertThat(processDue()).isZero();
+        assertThat(postedDates(bill)).containsExactly(paid.toString());
     }
 
     private void assertNothingOwed(Bill bill) throws Exception {
