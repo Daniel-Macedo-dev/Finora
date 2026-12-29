@@ -47,7 +47,13 @@
             </div>`
         }
         function onError(event) {
-          if (event.target === window || event.target.type === 'module') show()
+          if (event.target === window || event.target.type === 'module') {
+            // Says what fired, never the exception's message: that can carry data.
+            var where =
+              event.target === window ? event.filename.split(/[?#]/)[0] + ':' + event.lineno : event.target.src
+            console.error('start failed:', where)
+            show()
+          }
         }
         addEventListener('error', onError, true)
         new MutationObserver(function (_, observer) {
