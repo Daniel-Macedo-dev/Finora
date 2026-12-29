@@ -247,7 +247,7 @@ Classificação por item:
 |---|---|
 | `UNIQUE` | Sem qualquer correspondência. |
 | `EXACT_DUPLICATE` | Identidade forte já importada nesta conta — **bloqueado** por padrão. |
-| `POSSIBLE_DUPLICATE` | Já existe algo igual salvo: uma transação (manual ou importada) com o mesmo tipo, valor e descrição dentro de uma janela de 3 dias ou, para linha sem ID forte, o mesmo fingerprint importado por outro lote — exige decisão explícita (pular ou importar mesmo assim). |
+| `POSSIBLE_DUPLICATE` | Já existe algo igual salvo: uma transação (manual ou importada) com o mesmo tipo, valor e descrição dentro de uma janela de 3 dias ou, para linha sem ID forte, o mesmo fingerprint ou os mesmos valores originais do arquivo importados por outro lote — exige decisão explícita (pular ou importar mesmo assim). |
 | `DUPLICATE_WITHIN_FILE` | Repetição da mesma identidade/fingerprint dentro do próprio arquivo. Sem ID forte, só quando nada igual está salvo. |
 
 **Linha repetida sem ID forte.** Duas linhas iguais no mesmo dia (duas passagens
@@ -258,6 +258,17 @@ não há, é `DUPLICATE_WITHIN_FILE` e entra, de modo que as duas de uma primeir
 importação são criadas. O que o próprio lote já importou (os fingerprints dos
 seus itens e as transações que eles geraram) não conta como salvo para as suas
 linhas: confirmar uma das duas não transforma a outra em pergunta.
+
+**Linha editada na pré-visualização.** A linha importada e a transação dela
+ficam com os valores editados, que o arquivo reenviado não traz. Por isso a
+linha sem ID forte também é comparada pelo que o **arquivo** disse: tipo, valor,
+data e descrição (na forma canônica) originais, contra os originais das linhas
+sem ID forte que o mesmo usuário já importou de outro lote para a mesma conta.
+Os quatro iguais: `POSSIBLE_DUPLICATE`. A comparação se soma às demais; editar a
+linha nova não a torna única, porque os originais dela não mudam. Linha
+desfeita não conta, e linha com algum original ausente não é comparada assim.
+Quando só esta comparação encontra a linha, não há transação correspondente a
+mostrar.
 
 **A confirmação classifica de novo.** A pré-visualização pode ser antiga (o mesmo
 arquivo enviado duas vezes, um gasto anotado depois do envio). Antes de salvar a
@@ -271,7 +282,8 @@ A trava é por lote: dois lotes diferentes confirmados no mesmo instante não se
 enxergam (com ID forte, o índice único parcial ainda barra a repetição).
 
 Toda a classificação roda em consultas em lote (nunca uma consulta por linha):
-IDs externos já importados, fingerprints já importados e o pool de transações
+IDs externos já importados, fingerprints já importados, os valores originais já
+importados no período das datas originais do lote e o pool de transações
 candidatas no período (com margem de 3 dias) são carregados de uma vez.
 Reenviar o mesmo arquivo mostra duplicatas exatas para linhas com identidade
 forte e possíveis duplicatas para as demais — nunca importa nada de novo sem
