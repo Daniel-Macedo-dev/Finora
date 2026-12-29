@@ -197,6 +197,96 @@ const annual = (moved: Record<number, { byCategory: object[]; totals: object }>,
 
 const dashboardWith = (changes: object) => ({ body: { ...(answer('/dashboard') as object), ...changes } })
 
+/** One of two equal bus fares of an imported file, in the state its review shows. */
+const fare = (id: number, changes: object = {}) => ({
+  id,
+  sourceIndex: id,
+  externalId: null,
+  sourceType: 'CSV',
+  postedDate: '2026-08-12',
+  amount: 5,
+  currency: 'BRL',
+  type: 'EXPENSE',
+  description: 'Passagem de ônibus',
+  memo: null,
+  originalDate: '2026-08-12',
+  originalAmount: 5,
+  originalType: 'EXPENSE',
+  originalDescription: 'Passagem de ônibus',
+  suggestedCategoryId: null,
+  suggestedCategoryName: null,
+  matchedRuleId: null,
+  matchedRulePattern: null,
+  ruleConfidence: null,
+  selectedCategoryId: 1,
+  selectedCategoryName: 'Alimentação',
+  included: true,
+  duplicateStatus: 'UNIQUE',
+  duplicateOverride: false,
+  matchedTransaction: null,
+  status: 'READY',
+  validationCode: null,
+  validationMessage: null,
+  resultCode: null,
+  resultMessage: null,
+  transactionId: null,
+  importedAt: null,
+  undoneAt: null,
+  importable: true,
+  ...changes,
+})
+
+/** Opens the review of the second row of the only import, which `changes` describe. */
+function review(changes: object, badge: RegExp): Pick<ScreenState, 'path' | 'replies' | 'steps'> {
+  const items = [fare(1), fare(2, changes)]
+  // The second fare is the only duplicate, and only a possible one waits outside the confirmation.
+  const possible = items[1].duplicateStatus === 'POSSIBLE_DUPLICATE' ? 1 : 0
+  const batch = {
+    id: 1,
+    createdAt: '2026-08-14T12:00:00Z',
+    accountId: 1,
+    accountName: 'Conta exemplo',
+    currency: {
+      accountCurrency: 'BRL',
+      currencySource: 'ACCOUNT',
+      declaredCurrency: null,
+      effectiveCurrency: 'BRL',
+      valuesAreConverted: false,
+      currencyAcknowledgementRequired: false,
+    },
+    originalFilename: 'extrato-exemplo.csv',
+    format: 'CSV',
+    status: 'PREVIEW_READY',
+    fileSha256: 'exemplo',
+    fileSizeBytes: 96,
+    sourceAccountHint: null,
+    fileAlreadyImported: false,
+    csvMapping: null,
+    csvMappingSuggestion: null,
+    csvRawPreview: null,
+    confirmedAt: null,
+    undoneAt: null,
+    totals: {
+      currency: 'BRL', totalRows: 2, readyCount: 2, invalidCount: 0, importedCount: 0, failedCount: 0,
+      skippedCount: 0, undoneCount: 0, excludedCount: 0, includedPendingCount: 2 - possible, exactDuplicateCount: 0,
+      possibleDuplicateCount: possible, withinFileDuplicateCount: 1 - possible, unmappedCategoryCount: 0,
+      pendingIncomeTotal: 0, pendingExpenseTotal: 10 - 5 * possible, pendingNetEffect: 5 * possible - 10,
+    },
+    items,
+  }
+  return {
+    path: '/statement-imports',
+    replies: { 'GET /statement-imports/1': { body: batch } },
+    steps: async (page) => {
+      await page.getByRole('button', { name: /^Abrir/ }).click()
+      await page.getByRole('button', { name: badge }).click()
+      await page.getByRole('dialog').waitFor()
+    },
+  }
+}
+
+const possibleFare = { duplicateStatus: 'POSSIBLE_DUPLICATE', importable: false }
+
 const bell = (page: Page) => page.getByRole('button', { name: /^Notificações:/ }).click()
 
 /** Names of the routes whose path does not say it. */
@@ -979,6 +1069,38 @@ const CLICKED: ScreenState[] = [
     path: '/dashboard',
     replies: noRecoveryCode,
     requires: /Sua conta ainda não tem um código de recuperação/,
+  },
+  {
+    page: 'statement-import',
+    state: 'repeated-row',
+    ...review({ duplicateStatus: 'DUPLICATE_WITHIN_FILE' }, /^Repetido no arquivo/),
+    requires: /aparece mais de uma vez no arquivo/,
+  },
+  {
+    page: 'statement-import',
+    state: 'possible-duplicate',
+    ...review(
+      {
+        ...possibleFare,
+        matchedTransaction: {
+          id: 2,
+          date: '2026-08-11',
+          description: 'Passagem de ônibus',
+          amount: 5,
+          currency: 'BRL',
+          type: 'EXPENSE',
+          categoryName: 'Transporte',
+        },
+      },
+      /^Possível duplicata/,
+    ),
+    requires: 'Transação existente no Finora',
+  },
+  {
+    page: 'statement-import',
+    state: 'possible-duplicate-unmatched',
+    ...review(possibleFare, /^Possível duplicata/),
+    requires: /Um lançamento igual já foi importado nesta conta/,
   },
 ]
 
