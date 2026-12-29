@@ -30,7 +30,6 @@ export const ELLIPSIS: Record<string, string> = {
   'span.si-history-account': 'account in the import history, one column of a row',
   'span.tx-description': 'description of a transaction, one line per row',
   'span.tx-category': 'category of a transaction, one column of a row',
-  'small.price-notes': 'note under a price of the history, whole in its title',
 }
 
 /**

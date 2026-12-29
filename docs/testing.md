@@ -767,6 +767,9 @@ algo, na tela deste build:
 - tem o texto cortado na horizontal (`cut text`);
 - fica fora da janela (`outside the window`).
 
+Não são medidos o texto cortado para baixo (altura fixa, `line-clamp`) nem o
+texto cortado dentro de um campo ou `select`.
+
 A mensagem diz a página, o estado, qual dos três e o elemento. Ela vai numa
 linha só, que é a que o relatório guarda.
 
