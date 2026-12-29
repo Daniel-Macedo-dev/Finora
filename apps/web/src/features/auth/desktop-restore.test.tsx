@@ -75,11 +75,16 @@ describe('restoring from the login page', () => {
   it('does the same on a click, without sending the login form', async () => {
     const user = userEvent.setup()
     renderLogin()
+    await user.type(screen.getByLabelText('Usuário'), 'maria')
+    await user.type(screen.getByLabelText('Senha'), 'senha-longa-1')
 
     await user.click(screen.getByRole('button', { name: NAME }))
 
     expect(requestRestore.mock.calls).toEqual([[]])
-    expect(screen.queryByText('Informe seu usuário.')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Usuário')).toHaveValue('maria')
+    expect(screen.getByLabelText('Senha')).toHaveValue('senha-longa-1')
+    const asked = vi.mocked(fetch).mock.calls.map(([url]) => String(url))
+    expect(asked.filter((url) => url.includes('/auth/login'))).toEqual([])
   })
 })
 
