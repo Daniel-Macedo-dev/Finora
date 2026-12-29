@@ -123,10 +123,10 @@ intervalo continua `FAILED`, para nova tentativa manual. Só conta em `failed` a
 falha de negócio da própria tentativa, e um recorrente excluído durante o
 processamento é ignorado, sem interromper os demais.
 
-Na tela, a pergunta de "Executar" diz o valor atual do recorrente, na moeda dele,
-e a conta ou o cartão (no parcelado, o total), e avisa, quando a data é anterior a
-hoje, que o valor daquela data pode ter sido outro (um recorrente somente de
-planejamento mantém a pergunta sem valor).
+Na tela, a pergunta de "Executar" e de "Tentar de novo" (numa data que falhou) diz
+o valor atual do recorrente, na moeda dele, e a conta ou o cartão (no parcelado, o
+total), e avisa, quando a data é anterior a hoje, que o valor daquela data pode ter
+sido outro (um recorrente somente de planejamento mantém a pergunta sem valor).
 
 Sequência por tentativa, em transação própria (`REQUIRES_NEW`):
 

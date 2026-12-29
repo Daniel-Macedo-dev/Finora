@@ -477,11 +477,7 @@ export default function Occurrences({ commitment, late = null }: OccurrencesProp
                               <button
                                 type="button"
                                 className="btn btn-secondary btn-small"
-                                onClick={() =>
-                                  occurrence.status === 'FAILED'
-                                    ? run(occurrence, 'retry')
-                                    : setConfirming({ occurrence, kind: 'materialize' })
-                                }
+                                onClick={() => setConfirming({ occurrence, kind: 'materialize' })}
                               >
                                 {occurrence.status === 'FAILED' ? 'Tentar de novo' : 'Executar'}
                               </button>
@@ -594,10 +590,12 @@ export default function Occurrences({ commitment, late = null }: OccurrencesProp
         confirmLabel={confirmCopy?.label ?? ''}
         danger={confirmCopy?.danger ?? false}
         busy={action.isPending}
-        onConfirm={() =>
-          confirming &&
-          run(confirming.occurrence, confirming.kind === 'materialize' ? 'materialize' : confirming.kind)
-        }
+        onConfirm={() => {
+          if (!confirming) return
+          const { occurrence, kind } = confirming
+          // A failed date is asked the same question, and runs as a retry.
+          run(occurrence, kind === 'materialize' && occurrence.status === 'FAILED' ? 'retry' : kind)
+        }}
         onCancel={() => setConfirming(null)}
       />
 
