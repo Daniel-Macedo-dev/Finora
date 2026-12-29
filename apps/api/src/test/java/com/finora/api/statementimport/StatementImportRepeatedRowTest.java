@@ -376,14 +376,93 @@ class StatementImportRepeatedRowTest extends AbstractIntegrationTest {
         assertClasses(second, "UNIQUE", "DUPLICATE_WITHIN_FILE");
     }
 
+    // ── A decision belongs to the row as it was ─────────────────────────────
+
+    @Test
+    void anEditThatMovesTheRowToAnotherSavedPurchaseAsksAgain() throws Exception {
+        saveExpense("5.00", accountId);
+        saveExpense("7.00", accountId);
+        long batch = uploadFareAndImportAnyway();
+
+        patchItem(batch, 1, "{\"amount\": 7.00}");
+
+        assertAsksAgainAndSavesNothing(batch, 2);
+    }
+
+    @Test
+    void anAccountChangeToAnotherSavedPurchaseAsksAgain() throws Exception {
+        long otherAccount = createAccount("Conta Reserva");
+        saveExpense("5.00", accountId);
+        saveExpense("5.00", otherAccount);
+        long batch = uploadFareAndImportAnyway();
+
+        changeAccount(batch, otherAccount);
+
+        assertAsksAgainAndSavesNothing(batch, 2);
+    }
+
+    @Test
+    void aDecisionSentTogetherWithAnEditIsNotKept() throws Exception {
+        saveExpense("5.00", accountId);
+        saveExpense("7.00", accountId);
+        long batch = uploadCsv("05/06/2026;Passagem de onibus;-5,00\n");
+        selectCategories(batch);
+
+        patchItem(batch, 1, "{\"amount\": 7.00, \"duplicateOverride\": true}");
+
+        assertAsksAgainAndSavesNothing(batch, 2);
+    }
+
+    @Test
+    void anEditThatLeavesTheRowTheSameKeepsTheDecision() throws Exception {
+        saveExpense("5.00", accountId);
+        long batch = uploadFareAndImportAnyway();
+
+        patchItem(batch, 1,
+                "{\"description\": \"PASSAGEM DE ÔNIBUS\", \"amount\": 5.00}");
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(2);
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────
 
     private String typedFare(String description, String date) throws Exception {
+        return typedExpense(description, date, "5.00", accountId);
+    }
+
+    private String typedExpense(String description, String date, String amount, long account)
+            throws Exception {
         return """
-                {"type": "EXPENSE", "amount": 5.00, "description": "%s",
+                {"type": "EXPENSE", "amount": %s, "description": "%s",
                  "date": "%s", "categoryId": %d, "accountId": %d}
-                """.formatted(description, date,
-                categoryId(user, "Alimentação", CategoryType.EXPENSE), accountId);
+                """.formatted(amount, description, date,
+                categoryId(user, "Alimentação", CategoryType.EXPENSE), account);
+    }
+
+    private void saveExpense(String amount, long account) throws Exception {
+        mockMvc.perform(post("/api/transactions")
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(typedExpense("Passagem de onibus", "2026-06-05", amount, account)))
+                .andExpect(status().isCreated());
+    }
+
+    /** One fare that asks because of a saved purchase, already told to go in anyway. */
+    private long uploadFareAndImportAnyway() throws Exception {
+        long batch = uploadCsv("05/06/2026;Passagem de onibus;-5,00\n");
+        assertClasses(batch, "POSSIBLE_DUPLICATE");
+        selectCategories(batch);
+        override(batch, 1);
+        return batch;
+    }
+
+    private void assertAsksAgainAndSavesNothing(long batch, long saved) throws Exception {
+        assertClasses(batch, "POSSIBLE_DUPLICATE");
+        confirm(batch);
+        assertThat(transactionCount()).isEqualTo(saved);
+        assertThat(detail(batch).get("items").get(0).get("duplicateOverride").asBoolean())
+                .isFalse();
     }
 
     private void changeAccount(long batchId, long account) throws Exception {

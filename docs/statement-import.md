@@ -263,7 +263,10 @@ linhas: confirmar uma das duas não transforma a outra em pergunta.
 arquivo enviado duas vezes, um gasto anotado depois do envio). Antes de salvar a
 primeira linha, a confirmação reclassifica o lote numa transação própria, com as
 linhas do lote travadas. A linha que passou a `POSSIBLE_DUPLICATE` não é salva e
-pede decisão; uma decisão tomada sobre uma classe que não mudou continua valendo.
+pede decisão; uma decisão tomada sobre uma linha e uma classe que não mudaram
+continua valendo. O "importar mesmo assim" vale para a linha como ela era: se
+conta, data, tipo, valor ou descrição (na forma canônica) mudam, a decisão é
+apagada e a linha que continua `POSSIBLE_DUPLICATE` pergunta de novo.
 A trava é por lote: dois lotes diferentes confirmados no mesmo instante não se
 enxergam (com ID forte, o índice único parcial ainda barra a repetição).
 

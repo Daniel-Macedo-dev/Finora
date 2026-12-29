@@ -72,8 +72,10 @@ public class DuplicateDetectionService {
     /**
      * Recomputes fingerprint and duplicate classification of a whole batch, in
      * file order (after parse, reparse, account change, item edit or before a
-     * confirmation). Imported and undone rows keep what they have; explicit
-     * overrides are cleared only when the classification changed.
+     * confirmation). Imported and undone rows keep what they have. An explicit
+     * override was decided about the row as it was, so it is cleared when the
+     * fingerprint (account, date, type, amount or canonical description) or the
+     * classification changes, even if the same request also sent the override.
      */
     public void classify(Long userId, Long accountId, List<StatementImportItem> batchItems) {
         List<StatementImportItem> candidates = batchItems.stream()
@@ -83,6 +85,7 @@ public class DuplicateDetectionService {
                         || item.getStatus() == StatementImportItemStatus.SKIPPED)
                 .toList();
         for (StatementImportItem item : candidates) {
+            String before = item.getFingerprint();
             if (item.getType() != null && item.getAmount() != null
                     && item.getPostedDate() != null) {
                 item.setFingerprint(Fingerprints.contentFingerprint(
@@ -90,6 +93,9 @@ public class DuplicateDetectionService {
                         item.getAmount(), item.getNormalizedDescription()));
             } else {
                 item.setFingerprint(null);
+            }
+            if (!Objects.equals(before, item.getFingerprint())) {
+                item.setDuplicateOverride(false);
             }
         }
 
