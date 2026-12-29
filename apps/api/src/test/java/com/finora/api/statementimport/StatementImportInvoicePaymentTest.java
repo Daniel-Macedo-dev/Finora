@@ -19,6 +19,7 @@ import java.time.format.DateTimeFormatter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -472,6 +473,81 @@ class StatementImportInvoicePaymentTest extends AbstractIntegrationTest {
         assertThat(item(batch, 1).hasNonNull("matchedInvoicePayment")).isFalse();
     }
 
+    @Test
+    void aRepeatedBankIdAsksWhenItsFirstRowMovedOutOfReach() throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        String line = idRow(paidOn, "Pagamento de fatura", "-400,00", "FIT-1");
+        long batch = uploadCsvWithIds(line + line);
+        patchItem(batch, 1, "{\"postedDate\": \"%s\", \"included\": false}"
+                .formatted(paidOn.minusDays(8)));
+
+        confirmWithCategories(batch);
+
+        assertThat(transactionCount()).isZero();
+        assertThat(item(batch, 2).get("duplicateStatus").asString())
+                .isEqualTo("POSSIBLE_DUPLICATE");
+        assertMatchedPayment(item(batch, 2), paidOn, "400.00", "BRL");
+        override(batch, 2);
+        confirm(batch);
+        confirm(batch);
+        assertThat(transactionCount()).isEqualTo(1);
+    }
+
+    @Test
+    void aRepeatedBankIdAsksAboutATransactionOnlyItsSecondRowMatches() throws Exception {
+        saveExpense("Padaria", "400.00", paidOn);
+        String line = idRow(paidOn, "Padaria", "-400,00", "FIT-1");
+        long batch = uploadCsvWithIds(line + line);
+        patchItem(batch, 1, "{\"description\": \"Outro nome\", \"included\": false}");
+
+        confirmWithCategories(batch);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertThat(item(batch, 2).get("duplicateStatus").asString())
+                .isEqualTo("POSSIBLE_DUPLICATE");
+        assertThat(item(batch, 2).get("matchedTransaction").isNull()).isFalse();
+        override(batch, 2);
+        confirm(batch);
+        assertThat(transactionCount()).isEqualTo(2);
+    }
+
+    @Test
+    void theAnswerOfASkippedRowRefusesNothing() throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        String line = row(paidOn, "Pagamento de fatura", "-400,00");
+        long batch = uploadCsv(line + line);
+        selectCategories(batch);
+        override(batch, 1);
+        patchItem(batch, 1, "{\"included\": false}");
+
+        confirm(batch);
+
+        // As if the first row had been skipped without an answer: it is the payment.
+        assertClasses(batch, "POSSIBLE_DUPLICATE", "DUPLICATE_WITHIN_FILE");
+        assertThat(transactionCount()).isEqualTo(1);
+    }
+
+    @Test
+    void aSkippedRowIncludedAgainAsksAgain() throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        String line = row(paidOn, "Pagamento de fatura", "-400,00");
+        // The third row stays pending, so the batch can still be edited.
+        long batch = uploadCsv(line + line + row(paidOn, "Padaria", "-7,00"));
+        selectCategories(batch);
+        override(batch, 1);
+        patchItem(batch, 1, "{\"included\": false}");
+        confirm(batch, itemId(batch, 2));
+
+        patchItem(batch, 1, "{\"included\": true}");
+        confirm(batch, itemId(batch, 1));
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertThat(item(batch, 1).get("duplicateOverride").asBoolean()).isFalse();
+        assertThat(item(batch, 1).get("duplicateStatus").asString())
+                .isEqualTo("POSSIBLE_DUPLICATE");
+        assertMatchedPayment(item(batch, 1), paidOn, "400.00", "BRL");
+    }
+
     // ── A decision is about the payment the person saw ──────────────────────
 
     @Test
@@ -526,7 +602,254 @@ class StatementImportInvoicePaymentTest extends AbstractIntegrationTest {
         assertThat(item(batch, 1).get("matchedTransaction").isNull()).isFalse();
     }
 
+    // ── Anything equal saved after the answer asks again ────────────────────
+
+    @Test
+    void aPaymentRecordedAfterAnAnswerAboutAnotherPaymentAsksAgain() throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        long batch = uploadCsv(row(paidOn, "Pagamento de fatura", "-400,00"));
+        selectCategories(batch);
+        override(batch, 1);
+        pay(invoice, accountId, "400.00", paidOn.plusDays(1));
+
+        assertAsksAgainThenGoesInOnce(batch, 1, 0);
+    }
+
+    @Test
+    void aPaymentRecordedAfterAnAnswerAboutATransactionAsksAgain() throws Exception {
+        saveExpense("Padaria", "400.00", paidOn);
+        long batch = uploadCsv(row(paidOn, "Padaria", "-400,00"));
+        selectCategories(batch);
+        override(batch, 1);
+        pay(invoice, accountId, "400.00", paidOn);
+
+        assertAsksAgainThenGoesInOnce(batch, 1, 1);
+    }
+
+    @Test
+    void aNewPaymentAsksAgainAfterTheOtherRowOfTheBankLineMoved() throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        String line = idRow(paidOn, "Pagamento de fatura", "-400,00", "F1");
+        long batch = uploadCsvWithIds(line + line);
+        selectCategories(batch);
+        override(batch, 2);
+        pay(invoice, accountId, "400.00", paidOn.plusDays(2));
+        patchItem(batch, 1, "{\"postedDate\": \"%s\", \"included\": false}"
+                .formatted(paidOn.plusDays(4)));
+
+        assertAsksAgainThenGoesInOnce(batch, 2, 0);
+    }
+
+    @Test
+    void anOlderExpenseEditedToMatchAnotherRowOfTheBankLineAsksAgain() throws Exception {
+        long cinema = saveExpense("Cinema", "400.00", paidOn);
+        saveExpense("Padaria", "400.00", paidOn);
+        saveExpense("Mercado", "400.00", paidOn);
+        long batch = uploadCsvWithIds(idRow(paidOn, "Padaria", "-400,00", "F1")
+                + idRow(paidOn, "Mercado", "-400,00", "F1")
+                + idRow(paidOn, "Outro", "-400,00", "F1"));
+        selectCategories(batch);
+        override(batch, 3);
+        editExpense(cinema, "Padaria", "400.00", paidOn);
+
+        assertAsksAgainThenGoesInOnce(batch, 3, 3);
+    }
+
+    @Test
+    void aRepeatedRowAsksAboutWhatOnlyAnEarlierRowReaches() throws Exception {
+        LocalDate first = paidOn.minusDays(5);
+        long cinema = saveExpense("Cinema", "400.00", first.minusDays(1));
+        saveExpense("Padaria", "400.00", first.plusDays(2));
+        long batch = uploadCsvWithIds(idRow(first, "Padaria", "-400,00", "F1")
+                + idRow(first.plusDays(5), "Padaria", "-400,00", "F1")
+                + idRow(first.plusDays(9), "Padaria", "-400,00", "F1"));
+        selectCategories(batch);
+        override(batch, 3);
+        editExpense(cinema, "Padaria", "400.00", first.minusDays(1));
+
+        assertAsksAgainThenGoesInOnce(batch, 3, 2);
+    }
+
+    @Test
+    void anAnsweredRowAsksAboutWhatMatchesAnotherRowOfItsBankLine() throws Exception {
+        saveExpense("Padaria", "400.00", paidOn);
+        long batch = uploadCsvWithIds(idRow(paidOn, "Padaria", "-400,00", "F1")
+                + idRow(paidOn, "Compra Padaria", "-400,00", "F1"));
+        selectCategories(batch);
+        override(batch, 1);
+        saveExpense("Compra Padaria", "400.00", paidOn);
+
+        assertAsksAgainThenGoesInOnce(batch, 1, 2);
+    }
+
+    @Test
+    void editingAnotherRowOfTheBankLineDoesNotHideWhatOnlyItMatched() throws Exception {
+        saveExpense("Compra Padaria", "400.00", paidOn);
+        long batch = uploadCsvWithIds(idRow(paidOn, "Padaria", "-400,00", "F1")
+                + idRow(paidOn, "Compra Padaria", "-400,00", "F1"));
+        selectCategories(batch);
+        override(batch, 2);
+        saveExpense("Padaria", "400.00", paidOn);
+        patchItem(batch, 1, "{\"description\": \"Outro nome\"}");
+
+        assertAsksAgainThenGoesInOnce(batch, 2, 2);
+    }
+
+    @Test
+    void anAnswerGivenAgainWhileTheOldOneStillShowsCounts() throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        long batch = uploadCsv(row(paidOn, "Pagamento de fatura", "-400,00"));
+        selectCategories(batch);
+        override(batch, 1);
+        pay(invoice, accountId, "400.00", paidOn.plusDays(1));
+
+        override(batch, 1);
+        confirm(batch);
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(1);
+    }
+
+    // ── What happens to one row never silences another ──────────────────────
+
+    @Test
+    void takingBackAnAnswerDoesNotRemoveTheQuestionOfAnotherRow() throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        long batch = uploadCsv(row(paidOn, "Pagamento de fatura", "-400,00")
+                + row(paidOn.minusDays(1), "Pagamento de fatura", "-400,00")
+                + row(paidOn.plusDays(3), "Pagamento de fatura", "-400,00"));
+        override(batch, 1);
+        // Editing after the answer classifies again: the second row now asks.
+        selectCategories(batch);
+        assertMatchedPayment(item(batch, 2), paidOn, "400.00", "BRL");
+        pay(invoice, accountId, "400.00", paidOn.plusDays(3));
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isZero();
+        assertThat(item(batch, 1).get("duplicateOverride").asBoolean()).isFalse();
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isZero();
+        assertThat(item(batch, 2).get("duplicateStatus").asString())
+                .isEqualTo("POSSIBLE_DUPLICATE");
+        assertMatchedPayment(item(batch, 2), paidOn, "400.00", "BRL");
+
+        override(batch, 1);
+        confirm(batch);
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertThat(item(batch, 1).get("status").asString()).isEqualTo("IMPORTED");
+    }
+
+    @Test
+    void aCoveredBankIdSpendsNoPaymentAnotherLineNeeds() throws Exception {
+        saveExpense("Padaria", "400.00", paidOn);
+        String line = idRow(paidOn, "Padaria", "-400,00", "F1");
+        long batch = uploadCsvWithIds(line + line
+                + idRow(paidOn.plusDays(1), "Fatura", "-250,00", "F2"));
+        selectCategories(batch);
+        override(batch, 1);
+        patchItem(batch, 2, "{\"amount\": 250.00}");
+        pay(invoice, accountId, "250.00", paidOn);
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertClasses(batch,
+                "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+        assertThat(item(batch, 1).get("duplicateOverride").asBoolean()).isFalse();
+
+        override(batch, 1);
+        override(batch, 3);
+        confirm(batch);
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(3);
+    }
+
+    /** No edit between the answer and the new payment: no other row asked again yet. */
+    @ParameterizedTest
+    @CsvSource({"1, 5", "2, 2"})
+    void aRefusedPaymentStillCountsWhenItsAnswerIsOutdated(int second, int third)
+            throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        long batch = uploadCsv(row(paidOn, "Fatura um", "-400,00")
+                + row(paidOn.plusDays(second), "Fatura dois", "-400,00")
+                + row(paidOn.plusDays(third), "Fatura três", "-400,00"));
+        selectCategories(batch);
+        override(batch, 1);
+        pay(invoice, accountId, "400.00", paidOn.plusDays(2));
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isZero();
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isZero();
+        assertClasses(batch,
+                "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+
+        override(batch, 1);
+        confirm(batch);
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertThat(item(batch, 1).get("status").asString()).isEqualTo("IMPORTED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 4})
+    void aPartlySkippedBankLineKeepsAsking(int answered) throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        long batch = uploadCsvWithIds(
+                idRow(paidOn.minusDays(3), "Fatura zero", "-400,00", "F0")
+                        + idRow(paidOn, "Fatura dois", "-400,00", "F2")
+                        + idRow(paidOn.plusDays(1), "Fatura um", "-400,00", "F1")
+                        + idRow(paidOn.plusDays(5), "Fatura um", "-400,00", "F1"));
+        selectCategories(batch);
+        override(batch, 2);
+        patchItem(batch, 1, "{\"description\": \"Outro nome\"}");
+        assertMatchedPayment(item(batch, 3), paidOn, "400.00", "BRL");
+        assertMatchedPayment(item(batch, 4), paidOn, "400.00", "BRL");
+        patchItem(batch, 3, "{\"included\": false}");
+        pay(invoice, accountId, "400.00", paidOn.minusDays(3));
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isZero();
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isZero();
+        assertThat(item(batch, 4).get("duplicateStatus").asString())
+                .isEqualTo("POSSIBLE_DUPLICATE");
+        assertMatchedPayment(item(batch, 4), paidOn, "400.00", "BRL");
+
+        override(batch, answered);
+        confirm(batch);
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertThat(item(batch, answered).get("status").asString()).isEqualTo("IMPORTED");
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────
+
+    /** Nothing is saved, the answer is gone, and one new answer saves the row once. */
+    private void assertAsksAgainThenGoesInOnce(long batch, int sourceIndex, long saved)
+            throws Exception {
+        confirm(batch);
+        assertThat(transactionCount()).isEqualTo(saved);
+        assertThat(item(batch, sourceIndex).get("duplicateOverride").asBoolean()).isFalse();
+        override(batch, sourceIndex);
+        confirm(batch);
+        confirm(batch);
+        assertThat(transactionCount()).isEqualTo(saved + 1);
+    }
 
     private void assertNoQuestion(long batch) throws Exception {
         assertClasses(batch, "UNIQUE");
@@ -614,12 +937,22 @@ class StatementImportInvoicePaymentTest extends AbstractIntegrationTest {
                 .formatted(paid.cardId(), paid.invoiceId(), payment)), null);
     }
 
-    private void saveExpense(String description, String amount, LocalDate date) throws Exception {
-        send(post("/api/transactions"), """
+    private long saveExpense(String description, String amount, LocalDate date) throws Exception {
+        return send(post("/api/transactions"), expense(description, amount, date))
+                .get("id").asLong();
+    }
+
+    private void editExpense(long id, String description, String amount, LocalDate date)
+            throws Exception {
+        send(put("/api/transactions/" + id), expense(description, amount, date));
+    }
+
+    private String expense(String description, String amount, LocalDate date) throws Exception {
+        return """
                 {"type": "EXPENSE", "amount": %s, "description": "%s",
                  "date": "%s", "categoryId": %d, "accountId": %d}
                 """.formatted(amount, description, date,
-                categoryId(user, "Alimentação", CategoryType.EXPENSE), accountId));
+                categoryId(user, "Alimentação", CategoryType.EXPENSE), accountId);
     }
 
     private void assertBalance(String expected) throws Exception {

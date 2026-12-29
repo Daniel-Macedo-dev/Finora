@@ -285,16 +285,24 @@ Cada pagamento responde por uma só linha. Escolhem primeiro as linhas que
 nenhuma outra comparação fez perguntar; entre elas, a de data mais próxima (no
 empate, a primeira do arquivo), e havendo pagamentos para todas, todas
 perguntam. Quem responde "importar mesmo assim" continua com o pagamento e a
-decisão, mas não o gasta: a próxima linha igual passa a perguntar por ele. A
-resposta traz `matchedInvoicePayment` (cartão, data, valor e moeda). Pular ou
-importar mesmo assim continua sendo decisão da pessoa; nada muda em pagamentos,
-saldos ou resultado do mês. O caso inverso (extrato importado antes de "Pagar
-fatura") não é detectado.
+decisão, mas não o gasta: a próxima linha igual passa a perguntar por ele.
+"Pular" (tirar a linha da importação) apaga a decisão: incluída de novo, a linha
+volta a perguntar. A linha que pergunta por um pagamento continua perguntando
+enquanto ele existir e ela não for respondida, pulada nem editada para outro
+valor ou para fora da janela. Nas linhas com o mesmo ID do banco, pular uma não
+encerra a pergunta enquanto outra delas estiver incluída e sem resposta. A
+exceção: pular a linha respondida encerra a pergunta que outra linha fazia pelo
+mesmo pagamento por causa dessa resposta. A resposta traz
+`matchedInvoicePayment` (cartão, data, valor e moeda). Pular ou importar mesmo assim continua sendo decisão da pessoa; nada
+muda em pagamentos, saldos ou resultado do mês. O caso inverso (extrato
+importado antes de "Pagar fatura") não é detectado.
 
-**Mesma linha do banco duas vezes.** Se a primeira linha válida com um ID forte
-bate com uma transação ou um pagamento já salvo, as repetições dela com o mesmo
-tipo e valor são `POSSIBLE_DUPLICATE` do mesmo registro, sem gastar outro
-pagamento. Sem nada igual salvo, continuam `DUPLICATE_WITHIN_FILE`.
+**Mesma linha do banco duas vezes.** Se qualquer linha com um ID forte bate com
+uma transação ou um pagamento já salvo, as repetições dela com o mesmo tipo e
+valor também são `POSSIBLE_DUPLICATE`, e a linha do banco gasta no máximo um
+pagamento. O ID do banco que já tem resposta numa transação ou num "importar
+mesmo assim" não gasta pagamento algum. Sem nada igual salvo, continuam
+`DUPLICATE_WITHIN_FILE`.
 
 **A confirmação classifica de novo.** A pré-visualização pode ser antiga (o mesmo
 arquivo enviado duas vezes, um gasto anotado depois do envio). Antes de salvar a
@@ -305,7 +313,12 @@ continua valendo. O "importar mesmo assim" vale para a linha como ela era: se
 conta, data, tipo, valor ou descrição (na forma canônica) mudam, a decisão é
 apagada e a linha que continua `POSSIBLE_DUPLICATE` pergunta de novo. Também é
 apagada quando a linha passa a bater com uma transação ou um pagamento que não
-era o dela.
+era o dela. Entre as transações iguais, a da linha é a salva ou alterada por
+último. A resposta vale para o que existia quando foi dada: uma transação igual,
+um pagamento de fatura de mesmo valor na janela ou, sem ID forte, o que outra
+importação salvou dos mesmos valores originais (mesmo editado antes de salvar),
+se salvos ou alterados depois, fazem a linha perguntar de novo. Nas linhas com o
+mesmo ID do banco, conta o que é igual a qualquer uma delas.
 A trava é por lote: dois lotes diferentes confirmados no mesmo instante não se
 enxergam (com ID forte, o índice único parcial ainda barra a repetição).
 

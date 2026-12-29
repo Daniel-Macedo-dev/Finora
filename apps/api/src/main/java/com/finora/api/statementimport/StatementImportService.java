@@ -331,6 +331,21 @@ public class StatementImportService {
         }
         CurrencyCode currency = requireAccount(userId, batch.getAccountId()).getCurrency();
 
+        // A write can date an answered row after what was saved since its
+        // answer, or take that record out of its reach, so answers are settled
+        // first. A skip drops the answer of its own row anyway.
+        boolean skipping = Boolean.FALSE.equals(request.included());
+        // The payment this skip stops refusing, read before the answer is touched.
+        Long refused = skipping && item.isDuplicateOverride() ? item.getMatchedPaymentId() : null;
+        List<StatementImportItem> batchItems =
+                items.findAllByBatchIdAndUserIdOrderBySourceIndexAsc(batch.getId(), userId);
+        if (batchItems.stream()
+                .anyMatch(row -> row.isDuplicateOverride() && !(skipping && row == item))) {
+            duplicates.classify(userId, batch.getAccountId(), batchItems);
+            // Written now, so that answering again in this request is a change.
+            items.flush();
+        }
+
         boolean identityChanged = false;
         if (request.description() != null) {
             String description = TextNormalizer.truncate(
@@ -398,19 +413,29 @@ public class StatementImportService {
             }
             item.setDuplicateOverride(request.duplicateOverride());
         }
+        // Skipping is the later decision: included again, the row asks again.
+        if (skipping) {
+            item.setDuplicateOverride(false);
+        }
 
         if (item.getStatus() == StatementImportItemStatus.INVALID && coreFieldsComplete(item)
                 && MoneyRules.fractionViolation(item.getAmount(), currency) == null) {
             item.setStatus(StatementImportItemStatus.READY);
             item.setValidation(null, null);
         }
-        List<StatementImportItem> batchItems =
-                items.findAllByBatchIdAndUserIdOrderBySourceIndexAsc(batch.getId(), userId);
-        if (identityChanged) {
+        // The one question another row takes away: what was asked only because
+        // of this answer ends when its row is skipped.
+        if (refused != null) {
+            batchItems.stream()
+                    .filter(row -> row != item && !row.isDuplicateOverride()
+                            && refused.equals(row.getMatchedPaymentId()))
+                    .forEach(row -> row.setMatchedPaymentId(null));
+        }
+        if (identityChanged || refused != null) {
             duplicates.classify(userId, batch.getAccountId(), batchItems);
-            if (item.getSuggestedCategoryId() == null) {
-                applySuggestions(userId, List.of(item));
-            }
+        }
+        if (identityChanged && item.getSuggestedCategoryId() == null) {
+            applySuggestions(userId, List.of(item));
         }
         return assembler.toItemResponses(userId, List.of(item), currency).getFirst();
     }
