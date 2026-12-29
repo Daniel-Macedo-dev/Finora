@@ -44,6 +44,14 @@ module.exports = {
 
   closeToExit: 'Feche esta janela para sair.',
 
+  // The progress window of the copy of the data; each line is a paragraph.
+  progress: {
+    backup: 'Fazendo a cópia de segurança…\nNão desligue o computador.',
+    check: 'Conferindo o arquivo…',
+    restore: 'Restaurando a cópia de segurança…\nNão desligue o computador.',
+  },
+  waitToClose: 'Espere terminar. O Finora não pode ser fechado agora.',
+
   update: {
     available: (version) => `Há uma nova versão (${version}). Baixar e instalar agora?`,
     install: 'Baixar e instalar',
