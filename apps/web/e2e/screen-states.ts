@@ -39,7 +39,7 @@ export const ELLIPSIS: Record<string, string> = {
 export const KNOWN_FAULTS: Array<{
   page: string
   state: string
-  fault: 'sideways scroll' | 'cut text' | 'outside the window'
+  fault: 'sideways scroll' | 'cut text' | 'outside the window' | 'spills'
   element: string
   reason: string
 }> = []

@@ -25,7 +25,8 @@ import {
  * state, size and theme, over the build in dist and a made-up API, and more with
  * long names. It fails when a state does not show up, the app calls something
  * with no made-up answer, a page error happens, or something scrolls sideways,
- * is cut or is outside the window; focus and differences are only reported.
+ * is cut, spills out of its box or is outside the window; focus and differences
+ * are only reported.
  *
  * Without VISUAL_QA nothing is declared, so the e2e run keeps its count of tests.
  */
@@ -134,8 +135,8 @@ if (process.env.VISUAL_QA) {
 }
 
 /**
- * Fails over what scrolls sideways, is cut or is outside the window, and over a
- * known fault that is gone. One line each, which is what the report keeps.
+ * Fails over what scrolls sideways, is cut, spills or is outside the window, and
+ * over a known fault that is gone. One line each, which is what the report keeps.
  */
 function expectNone({ page, state }: ScreenState, faults: string[], known: string[] = []) {
   const found = faults.filter((fault) => !known.includes(fault))
@@ -282,6 +283,43 @@ function measure(page: Page, longStarts?: string[]): Promise<{ found: Omit<Findi
         outside.push(element)
       }
     }
+    /** Text painted past a side of a box that holds it, its card included, even inside the window. */
+    const spills = new Set<Element>()
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      const element = text.parentElement!
+      // Left out: screen-reader text; SVG text, which a chart places by coordinates; a control's own value.
+      if (!text.textContent?.trim() || element instanceof SVGElement) continue
+      if (element.closest('.visually-hidden, select, textarea')) continue
+      if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+      range.selectNodeContents(text)
+      for (const line of range.getClientRects()) {
+        if (line.width <= 1 || line.height <= 1) continue
+        let { left, right } = line
+        // Every box up to the page: one that grows with its text holds it, and still leaves its card.
+        for (let node: Element | null = element; node && node !== document.body; node = node.parentElement) {
+          const around = getComputedStyle(node)
+          // A turned or moved label is drawn off its box on purpose.
+          if (around.transform !== 'none' || around.rotate !== 'none') break
+          // Neither has a block of its own to hold a line.
+          if (around.display === 'inline' || around.display === 'contents') continue
+          const frame = node.getBoundingClientRect()
+          if (around.overflowX !== 'visible') {
+            // Cut or scrolled here, so nothing is painted past it; "cut text" judges the cut.
+            left = Math.max(left, frame.left)
+            right = Math.min(right, frame.right)
+            if (right <= left) break
+          } else if (left < frame.left - 1 || right > frame.right + 1) {
+            spills.add(element)
+            break
+          }
+          // Out of the flow: laid over the boxes around it on purpose.
+          if (around.position === 'absolute' || around.position === 'fixed') break
+        }
+      }
+    }
+
     // The outermost is enough: what is inside it left with it.
     const outermost = outside.filter((element) => !outside.some((other) => other !== element && other.contains(element)))
 
@@ -365,6 +403,7 @@ function measure(page: Page, longStarts?: string[]): Promise<{ found: Omit<Findi
         },
         cut: shortened(cut.map(name)),
         outside: shortened(outermost.map(name)),
+        spills: shortened([...spills].map(name)),
         focus,
         ...(longStarts && {
           long: {
@@ -377,6 +416,7 @@ function measure(page: Page, longStarts?: string[]): Promise<{ found: Omit<Findi
         ...scrolling.flatMap(sticking).map((element) => `sideways scroll: ${name(element)}`),
         ...unwanted.map((element) => `cut text: ${name(element)}`),
         ...outermost.map((element) => `outside the window: ${name(element)}`),
+        ...[...spills].map((element) => `spills: ${name(element)}`),
       ],
     }
   }, { longStarts, allowed: Object.keys(ELLIPSIS) })

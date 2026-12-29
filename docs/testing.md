@@ -768,12 +768,14 @@ algo, na tela deste build:
 
 - rola para o lado, a página ou o diálogo aberto (`sideways scroll`);
 - tem o texto cortado na horizontal (`cut text`);
-- fica fora da janela (`outside the window`).
+- fica fora da janela (`outside the window`);
+- tem uma linha de texto pintada mais de 1 px além da lateral de um bloco que o
+  contém, como o cartão, mesmo dentro da janela (`spills`).
 
 Não são medidos o texto cortado para baixo (altura fixa, `line-clamp`) nem o
 texto cortado dentro de um campo ou `select`.
 
-A mensagem diz a página, o estado, qual dos três e o elemento. Ela vai numa
+A mensagem diz a página, o estado, qual dos quatro e o elemento. Ela vai numa
 linha só, que é a que o relatório guarda.
 
 **Nomes longos.** Cada estado de quem está com a sessão aberta e mostra dados
@@ -802,7 +804,7 @@ motivo:
   só passa se o elemento casa com um seletor **e** termina mesmo em "…"
   (`text-overflow: ellipsis` ou `line-clamp`); qualquer outro corte falha.
 - `KNOWN_FAULTS`: falhas de hoje aceitas por enquanto, por página, estado, qual
-  dos três e elemento (escrito como a mensagem o nomeia). Vale só para os testes
+  dos quatro e elemento (escrito como a mensagem o nomeia). Vale só para os testes
   `long-names`. Uma falha listada que deixou de acontecer faz o teste falhar, e
   uma entrada de página e estado sem teste `long-names` para a execução. Está
   vazia.
@@ -832,9 +834,10 @@ screens.spec.ts › accounts loaded 1280x800 light
 - `before-<hash>/`: as capturas do outro build (abaixo);
 - `report/report.md`: o resumo **desta execução**, também dito no console. Por
   captura: rolagem lateral da página e do diálogo aberto, texto cortado,
-  elementos fora da janela, se o elemento com foco tem anel visível e a
-  diferença para o antes. A rolagem, o corte e o que está fora da janela falham
-  o teste, como acima; o foco e a diferença são só para olhar. O relatório lista
+  elementos fora da janela, texto que passa do seu bloco, se o elemento com foco
+  tem anel visível e a diferença para o antes. A rolagem, o corte, o que está
+  fora da janela e o que passa do bloco falham o teste, como acima; o foco e a
+  diferença são só para olhar. O relatório lista
   todo corte, inclusive os permitidos por `ELLIPSIS`. Quando nenhum teste roda
   (como em `--list`), o relatório anterior fica como está.
 
