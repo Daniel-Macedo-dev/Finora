@@ -51,8 +51,17 @@ function dataDir() {
   return override ? path.resolve(override) : path.join(localAppData(), 'Finora')
 }
 
+/**
+ * The window's Chromium profile: %APPDATA%\Finora (`appData` is %APPDATA%), or the subfolder
+ * "profile" of an overridden data folder.
+ */
+function profileDir(appData) {
+  return process.env.FINORA_DESKTOP_DATA_DIR ? path.join(dataDir(), 'profile') : path.join(appData, 'Finora')
+}
+
 function paths() {
   const base = dataDir()
+  const restoreWork = path.join(base, 'restore-work')
   return {
     dataDir: base,
     pgdata: path.join(base, 'pgdata'),
@@ -61,6 +70,12 @@ function paths() {
     apiLog: path.join(base, 'logs', 'api.log'),
     stateFile: path.join(base, 'shell-state.json'),
     backupsDir: path.join(base, 'backups'),
+    // The restore (restoreSwap.js).
+    beforeRestore: path.join(base, 'pgdata-before-restore'),
+    restoreWork,
+    unpacked: path.join(restoreWork, 'pgdata'),
+    safetyDir: path.join(base, 'restore-safety'),
+    recordFile: path.join(base, 'restore-record.json'),
   }
 }
 
@@ -83,5 +98,6 @@ module.exports = {
   sigFileName,
   localAppData,
   dataDir,
+  profileDir,
   paths,
 }

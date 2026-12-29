@@ -150,6 +150,10 @@ function showProgress(text) {
   progress.loadURL(spinnerPage(text)).catch(() => {}) // a next text may abort this load
 }
 
+function hasProgress() {
+  return alive(progress)
+}
+
 function closeProgress() {
   waitBox?.abort()
   waitBox = null
@@ -185,8 +189,8 @@ function showError(text) {
   for (const other of [loading, main]) if (alive(other)) other.close()
 }
 
-/** The app window: the web build served by the API, on the fixed origin. */
-function showMain({ onShown, onLoadFailed }) {
+/** The app window: the web build served by the API, on the fixed origin. Only it gets a preload. */
+function showMain({ onShown, onLoadFailed, preload }) {
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -197,7 +201,7 @@ function showMain({ onShown, onLoadFailed }) {
     autoHideMenuBar: true,
     show: false,
     backgroundColor: background(),
-    webPreferences: SECURE,
+    webPreferences: preload ? { ...SECURE, preload } : SECURE,
   })
   main = win
   const contents = win.webContents
@@ -275,6 +279,7 @@ module.exports = {
   closeMain,
   showProgress,
   closeProgress,
+  hasProgress,
   refuseWhileBusy,
   focusAny,
   hideAll,

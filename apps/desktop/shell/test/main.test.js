@@ -113,9 +113,24 @@ function installFakeWindows(t, machine) {
  * folder, as a later launch does. Resolves once the shell reached its last step:
  * the app window, the error window or the quit.
  */
-async function startShell(t, { refuse = {}, api = null, dir = tempDir(t), machine = fakeWindows() } = {}) {
+async function startShell(
+  t,
+  { refuse = {}, api = null, dir = tempDir(t), machine = fakeWindows(), flows = null, updates = null } = {},
+) {
   installFakeWindows(t, machine)
   fs.writeFileSync(path.join(dir, 'FinoraApi.exe'), '')
+  // With `updates` (a stand-in for electron-updater) the app is an installed one, whose API is beside it.
+  if (updates) {
+    const resources = path.join(dir, 'resources')
+    fs.mkdirSync(path.join(resources, 'api', 'FinoraApi'), { recursive: true })
+    fs.writeFileSync(path.join(resources, 'api', 'FinoraApi', 'FinoraApi.exe'), '')
+    const before = Object.getOwnPropertyDescriptor(process, 'resourcesPath')
+    Object.defineProperty(process, 'resourcesPath', { value: resources, configurable: true })
+    t.after(() => {
+      if (before) Object.defineProperty(process, 'resourcesPath', before)
+      else delete process.resourcesPath
+    })
+  }
   for (const [name, value] of Object.entries({ FINORA_DESKTOP_DATA_DIR: dir, FINORA_API_IMAGE_DIR: dir })) {
     const before = process.env[name]
     process.env[name] = value
@@ -135,21 +150,34 @@ async function startShell(t, { refuse = {}, api = null, dir = tempDir(t), machin
     finished = resolve
   })
 
+  const opened = [] // every window, in the order of creation
+  const menus = []
+  const boxes = []
+  const userData = []
+  const ipcMain = new EventEmitter()
   class BrowserWindow extends EventEmitter {
-    constructor() {
+    constructor(options) {
       super()
+      this.options = options
       this.webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler: () => {} })
+      opened.push(this)
     }
     static getAllWindows() {
       return []
     }
     removeMenu() {}
     close() {}
+    destroy() {
+      this.destroyed = true
+      this.emit('closed')
+    }
     hide() {}
+    show() {}
     isDestroyed() {
-      return false
+      return this.destroyed === true
     }
     loadURL(url) {
+      this.url = url
       loaded.push(url)
       const text = url.startsWith('data:') ? decodeURIComponent(url) : ''
       if (!url.startsWith('data:') || text.includes('<h1>')) finished()
@@ -165,10 +193,10 @@ async function startShell(t, { refuse = {}, api = null, dir = tempDir(t), machin
       handlers['before-quit']({ preventDefault: () => {} })
     })
   const app = {
-    isPackaged: false,
+    isPackaged: updates !== null,
     setName: () => {},
     setAppUserModelId: () => {},
-    setPath: () => {},
+    setPath: (name, value) => userData.push([name, value]),
     getPath: () => dir,
     getVersion: () => '1.0.0',
     commandLine: { appendSwitch: (name, value) => events.push(`switch ${name} ${value}`) },
@@ -189,7 +217,7 @@ async function startShell(t, { refuse = {}, api = null, dir = tempDir(t), machin
   const electron = {
     app,
     BrowserWindow,
-    Menu: { buildFromTemplate: (template) => template, setApplicationMenu: () => {} },
+    Menu: { buildFromTemplate: (template) => template, setApplicationMenu: (menu) => menus.push(menu) },
     session: {
       defaultSession: {
         setPermissionRequestHandler: () => {},
@@ -198,13 +226,33 @@ async function startShell(t, { refuse = {}, api = null, dir = tempDir(t), machin
       },
     },
     shell: {},
-    dialog: {},
+    dialog: {
+      showMessageBox: async (...args) => {
+        boxes.push({ window: args.length > 1 ? args[0] : null, ...args.at(-1) })
+        return { response: 0 } // a question is answered "yes"
+      },
+    },
+    ipcMain,
     nativeTheme: { shouldUseDarkColors: false },
   }
+  // The page's side of the bridge: what it sends reaches main as coming from `page.sender`.
+  const page = { globals: {}, sender: null }
+  electron.contextBridge = { exposeInMainWorld: (name, api) => (page.globals[name] = api) }
+  electron.ipcRenderer = { send: (channel, ...args) => ipcMain.emit(channel, page.sender, ...args) }
 
+  const stands = { electron }
+  if (updates) {
+    stands['electron-updater'] = { autoUpdater: updates }
+    stands['./updateGate'] = {
+      configureAutoUpdater: () => {},
+      createUpdateGate: () => ({ prepare: async () => true, reset: () => {}, consumeInstallerRefusal: () => null }),
+      resolvePublicKeys: () => ['key'],
+      signatureUrlFor: (url) => url,
+    }
+  }
   const load = Module._load
   t.mock.method(Module, '_load', function (request, ...rest) {
-    return request === 'electron' ? electron : load.call(this, request, ...rest)
+    return Object.hasOwn(stands, request) ? stands[request] : load.call(this, request, ...rest)
   })
   t.mock.method(net, 'createServer', () => {
     const server = new EventEmitter()
@@ -258,8 +306,9 @@ async function startShell(t, { refuse = {}, api = null, dir = tempDir(t), machin
   const onProcess = t.mock.method(process, 'on', () => process)
   const source = path.resolve(__dirname, '..', 'src') + path.sep
   for (const key of Object.keys(require.cache)) if (key.startsWith(source)) delete require.cache[key]
-  require('../src/main')
+  const main = require('../src/main')
   onProcess.mock.restore()
+  if (flows) Object.assign(main.flows, flows) // before ready, as the change that brings them does
   // The retries of a read that fails move this clock instead of waiting.
   const clock = { waited: 0 }
   Object.assign(require('../src/state').blockingClock, {
@@ -278,7 +327,20 @@ async function startShell(t, { refuse = {}, api = null, dir = tempDir(t), machin
   await done
   await new Promise((resolve) => setImmediate(resolve))
   const apiExits = () => child.emit('exit', 1, null)
-  return { events, probed, requested, loaded, spawned, machine, close, apiExits, clock }
+  const mainWindow = opened.find((window) => window.url === APP_URL)
+  /** What the app window's page finds in window.finoraDesktop: Electron runs the preload it was given. */
+  const loadPage = () => {
+    const preload = mainWindow.options.webPreferences.preload
+    if (!preload) return undefined
+    page.sender = { sender: mainWindow.webContents, senderFrame: { url: `${APP_URL}/configuracoes`, parent: null } }
+    delete require.cache[preload]
+    require(preload)
+    return page.globals.finoraDesktop
+  }
+  return {
+    ...{ events, probed, requested, loaded, spawned, machine, close, apiExits, clock },
+    ...{ opened, menus, boxes, userData, ipcMain, mainWindow, loadPage, dir, main },
+  }
 }
 
 /** Fails the first `times` reads of the files of this name with `code`. */
@@ -650,4 +712,493 @@ test('any other failed start keeps the general message', async (t) => {
 
     assertStartFailed(await startShell(t, { dir, api: { output: LOCK_LINE, beforeExit } }))
   })
+})
+
+/* ---------- the copy and the restore: the ways in, one operation at a time ---------- */
+
+const SECURE = { nodeIntegration: false, contextIsolation: true, sandbox: true }
+const PRELOAD = path.resolve(__dirname, '..', 'src', 'preload.js')
+const BACKUP_ITEM = 'Fazer cópia de segurança…'
+const RESTORE_ITEM = 'Restaurar cópia de segurança…'
+const BEFORE_ITEM = 'Restaurar os dados de antes…'
+const CHECK_UPDATES = 'Verificar atualizações…'
+const HELP_MENU = [CHECK_UPDATES, 'Abrir pasta de registros', 'separator', 'Finora 1.0.0']
+const T18 = 'Já há uma cópia, uma restauração ou uma atualização em andamento. Espere terminar.'
+
+const settle = () => new Promise((resolve) => setImmediate(resolve))
+
+const submenu = (shell, at) => shell.menus.at(-1)[at].submenu
+const labels = (shell, at = 0) => submenu(shell, at).map((item) => item.label ?? item.type)
+const click = (shell, label) => {
+  const item = shell.menus.at(-1).flatMap((menu) => menu.submenu).find((entry) => entry.label === label)
+  assert.ok(item, `no menu entry "${label}"`)
+  item.click()
+}
+const shellLog = (shell) => fs.readFileSync(path.join(shell.dir, 'logs', 'shell.log'), 'utf8').trim().split('\n')
+const safetyDirOf = (dir) => path.join(dir, 'restore-safety')
+
+function writeSafetyCopy(dir, name = 'Finora-antes-de-restaurar-2026-12-27-140500.finora') {
+  fs.mkdirSync(safetyDirOf(dir), { recursive: true })
+  fs.writeFileSync(path.join(safetyDirOf(dir), name), 'copy')
+}
+
+/** Two flows that record how they were started and stay running until the test ends them. */
+function fakeFlows() {
+  const calls = []
+  const running = []
+  const flow =
+    (name) =>
+    (...args) => {
+      calls.push([name, ...args])
+      return new Promise((resolve, reject) => running.push({ resolve, reject }))
+    }
+  return { calls, running, flows: { backup: flow('backup'), restore: flow('restore') } }
+}
+
+const WAYS_IN = {
+  'page backup': (shell, page) => page.requestBackup(),
+  'page restore': (shell, page) => page.requestRestore(),
+  'menu backup': (shell) => click(shell, BACKUP_ITEM),
+  'menu restore': (shell) => click(shell, RESTORE_ITEM),
+  'menu data of before': (shell) => click(shell, BEFORE_ITEM),
+}
+
+test('main.js gives the place for the flows and openMain from the same require', async (t) => {
+  const { main } = await startShell(t)
+
+  assert.deepEqual(Object.keys(main), ['flows', 'openMain'])
+  assert.deepEqual(main.flows, { backup: null, restore: null })
+  assert.equal(typeof main.openMain, 'function')
+})
+
+test('without both flows the menu, the windows and the page are as today', async (t) => {
+  const { flows } = fakeFlows()
+  for (const [name, given] of [
+    ['no flow', null],
+    ['only the copy', { backup: flows.backup }],
+    ['only the restore', { restore: flows.restore }],
+  ]) {
+    await t.test(name, async (t) => {
+      const dir = tempDir(t)
+      writeSafetyCopy(dir)
+      const shell = await startShell(t, { dir, flows: given })
+
+      assert.deepEqual(labels(shell, 0), ['Sair'])
+      assert.deepEqual(labels(shell, 1), HELP_MENU)
+      assert.deepEqual(
+        shell.opened.map((window) => window.options.webPreferences),
+        [SECURE, SECURE],
+      )
+      assert.equal(shell.loadPage(), undefined)
+      assert.deepEqual(shell.ipcMain.eventNames(), [])
+      click(shell, CHECK_UPDATES)
+      await settle()
+      assert.deepEqual(
+        shell.boxes.map((box) => box.message),
+        ['As atualizações só funcionam no Finora instalado.'],
+      )
+    })
+  }
+})
+
+test('with both flows the menu offers them, and only the app window gets the preload', async (t) => {
+  const shell = await startShell(t, { flows: fakeFlows().flows })
+
+  assert.deepEqual(labels(shell, 0), [BACKUP_ITEM, RESTORE_ITEM, 'separator', 'Sair'])
+  assert.deepEqual(labels(shell, 1), HELP_MENU)
+  const [loading, main] = shell.opened.map((window) => window.options.webPreferences)
+  assert.deepEqual(loading, SECURE)
+  assert.deepEqual(main, { ...SECURE, preload: PRELOAD })
+  assert.deepEqual(Object.keys(shell.loadPage()), ['requestBackup', 'requestRestore'])
+})
+
+test('the error window never gets the preload', async (t) => {
+  const shell = await startShell(t, { flows: fakeFlows().flows, refuse: { 27431: 'EADDRINUSE' } })
+
+  assert.deepEqual(
+    shell.opened.map((window) => window.options.webPreferences),
+    [SECURE, SECURE],
+  )
+})
+
+test('the window profile follows an overridden data folder', async (t) => {
+  const shell = await startShell(t)
+
+  assert.deepEqual(shell.userData, [['userData', path.join(shell.dir, 'profile')]])
+})
+
+test('"the data of before" is offered only while the safety folder holds a safety copy', async (t) => {
+  const inSafety = (dir, name) => path.join(safetyDirOf(dir), name)
+  for (const [name, fill, offered] of [
+    ['no safety folder', () => {}, false],
+    ['a safety copy', (dir) => writeSafetyCopy(dir), true],
+    ['a copy being written', (dir) => writeSafetyCopy(dir, 'a.finora.partial'), false],
+    ['a kept folder', (dir) => fs.mkdirSync(inSafety(dir, 'pgdata-2026-12-27-140500'), { recursive: true }), false],
+    ['a folder named as a copy', (dir) => fs.mkdirSync(inSafety(dir, 'a.finora'), { recursive: true }), false],
+    ['a safety folder that cannot be read', (dir) => fs.writeFileSync(safetyDirOf(dir), ''), false],
+  ]) {
+    await t.test(name, async (t) => {
+      const dir = tempDir(t)
+      fill(dir)
+      const shell = await startShell(t, { dir, flows: fakeFlows().flows })
+
+      assert.equal(shell.loaded.at(-1), APP_URL)
+      assert.deepEqual(
+        labels(shell),
+        [BACKUP_ITEM, RESTORE_ITEM, ...(offered ? [BEFORE_ITEM] : []), 'separator', 'Sair'],
+      )
+    })
+  }
+})
+
+test('each way in starts its flow once', async (t) => {
+  for (const [way, call] of [
+    ['page backup', () => ['backup']],
+    ['page restore', () => ['restore', { startDir: undefined }]],
+    ['menu backup', () => ['backup']],
+    ['menu restore', () => ['restore', { startDir: undefined }]],
+    ['menu data of before', (dir) => ['restore', { startDir: safetyDirOf(dir) }]],
+  ]) {
+    await t.test(way, async (t) => {
+      const dir = tempDir(t)
+      writeSafetyCopy(dir)
+      const { calls, flows } = fakeFlows()
+      const shell = await startShell(t, { dir, flows })
+
+      WAYS_IN[way](shell, shell.loadPage())
+      await settle()
+
+      assert.deepEqual(calls, [call(dir)])
+      assert.deepEqual(shell.boxes, [])
+    })
+  }
+})
+
+test('a request that is not the app page asking for one of the two does nothing and logs one line', async (t) => {
+  const own = `${APP_URL}/configuracoes`
+  const top = { url: own, parent: null }
+  for (const [name, request] of [
+    ['another window', { sender: {} }],
+    ['a frame inside the page', { frame: { url: own, parent: top } }],
+    ['no frame any more', { frame: null }],
+    ['another address', { frame: { url: 'https://example.com/', parent: null } }],
+    ['the shell own page', { frame: { url: 'data:text/html,x', parent: null } }],
+    ['another name', { args: ['restoreBefore'] }],
+    ['a name of every object', { args: ['toString'] }],
+    ['no name', { args: [] }],
+    ['extra content', { args: ['restore', { startDir: 'C:\\' }] }],
+    ['an extra undefined', { args: ['backup', undefined] }],
+  ]) {
+    await t.test(name, async (t) => {
+      const { calls, flows } = fakeFlows()
+      const shell = await startShell(t, { flows })
+      shell.loadPage()
+      const [channel] = shell.ipcMain.eventNames()
+      const { sender = shell.mainWindow.webContents, frame = top, args = ['backup'] } = request
+      const before = shellLog(shell).length
+
+      shell.ipcMain.emit(channel, { sender, senderFrame: frame }, ...args)
+      await settle()
+
+      assert.deepEqual(calls, [])
+      assert.deepEqual(shell.boxes, [])
+      const added = shellLog(shell).slice(before)
+      assert.equal(added.length, 1, added.join('\n'))
+      assert.match(added[0], /PAGE REQUEST REFUSED$/)
+    })
+  }
+})
+
+test('one operation at a time: copy and restore, in both directions, until the first is over', async (t) => {
+  for (const first of ['page backup', 'menu restore']) {
+    for (const second of ['menu backup', 'page restore', 'menu data of before']) {
+      for (const end of ['resolve', 'reject']) {
+        await t.test(`${first}, then ${second}; the first ends with ${end}`, async (t) => {
+          const dir = tempDir(t)
+          writeSafetyCopy(dir)
+          const { calls, running, flows } = fakeFlows()
+          const shell = await startShell(t, { dir, flows })
+          const page = shell.loadPage()
+
+          WAYS_IN[first](shell, page)
+          WAYS_IN[second](shell, page)
+          await settle()
+
+          assert.equal(calls.length, 1)
+          assert.deepEqual(shell.boxes, [{ window: shell.mainWindow, type: 'info', title: 'Finora', message: T18 }])
+
+          running[0][end](new Error('cancelled'))
+          await settle()
+          WAYS_IN[second](shell, page)
+          await settle()
+
+          assert.equal(calls.length, 2)
+          assert.equal(shell.boxes.length, 1)
+        })
+      }
+    }
+  }
+})
+
+test('a flow that fails frees the operation and logs one line', async (t) => {
+  for (const [name, fail] of [
+    ['rejects', () => Promise.reject(new Error('disk gone'))],
+    [
+      'throws at once',
+      () => {
+        throw new Error('disk gone')
+      },
+    ],
+  ]) {
+    await t.test(name, async (t) => {
+      let started = 0
+      const flows = { backup: () => ((started += 1), fail()), restore: fail }
+      const shell = await startShell(t, { flows })
+      const before = shellLog(shell).length
+
+      click(shell, BACKUP_ITEM)
+      await settle()
+      click(shell, BACKUP_ITEM)
+      await settle()
+
+      assert.equal(started, 2)
+      assert.deepEqual(shell.boxes, [])
+      const added = shellLog(shell).slice(before)
+      assert.equal(added.length, 2, added.join('\n'))
+      for (const line of added) assert.match(line, /BACKUP FLOW FAILED disk gone$/)
+    })
+  }
+})
+
+// On Windows, Menu.setApplicationMenu puts the menu on every open window, also on one that removed
+// its own: after the start it may only be set while the app window is the one up.
+
+const WITH_BEFORE = [BACKUP_ITEM, RESTORE_ITEM, BEFORE_ITEM, 'separator', 'Sair']
+const WITHOUT_BEFORE = [BACKUP_ITEM, RESTORE_ITEM, 'separator', 'Sair']
+const failLoad = (shell) =>
+  shell.mainWindow.webContents.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', APP_URL, true)
+const errorUp = (shell) => assert.match(errorText(shell.loaded), /<h1>/)
+
+test('a flow that ends after the error window replaced the others does not set the menu', async (t) => {
+  for (const [name, replace] of [
+    ['the API ends, the app window still closing', (shell) => shell.apiExits()],
+    [
+      'the API ends, the app window closed',
+      (shell) => {
+        shell.apiExits()
+        shell.mainWindow.emit('closed')
+      },
+    ],
+    ['the app window fails to load', failLoad],
+  ]) {
+    await t.test(name, async (t) => {
+      const { running, flows } = fakeFlows()
+      const shell = await startShell(t, { flows })
+      shell.mainWindow.emit('ready-to-show')
+      click(shell, BACKUP_ITEM)
+
+      replace(shell)
+      errorUp(shell)
+      const set = shell.menus.length
+      running[0].resolve()
+      await settle()
+
+      assert.equal(shell.menus.length, set)
+    })
+  }
+
+  await t.test('a start refused before there is an app window', async (t) => {
+    const { running, flows } = fakeFlows()
+    const shell = await startShell(t, { flows, refuse: { 27431: 'EADDRINUSE' } })
+    errorUp(shell)
+
+    click(shell, BACKUP_ITEM)
+    running[0].resolve()
+    await settle()
+
+    assert.equal(shell.menus.length, 1)
+  })
+
+  await t.test('the failed window reports ready afterwards, for the page Chromium puts there', async (t) => {
+    const { running, flows } = fakeFlows()
+    const shell = await startShell(t, { flows })
+    click(shell, BACKUP_ITEM)
+
+    failLoad(shell)
+    shell.mainWindow.emit('ready-to-show')
+    running[0].resolve()
+    await settle()
+
+    errorUp(shell)
+    assert.equal(shell.menus.length, 1)
+  })
+})
+
+test('a flow that ends with the app window up sets the menu, "the data of before" as the folder has it', async (t) => {
+  const dir = tempDir(t)
+  const { running, flows } = fakeFlows()
+  const shell = await startShell(t, { dir, flows })
+  shell.mainWindow.emit('ready-to-show')
+  const set = shell.menus.length
+
+  click(shell, RESTORE_ITEM)
+  writeSafetyCopy(dir) // what a restore leaves
+  running[0].resolve()
+  await settle()
+
+  assert.equal(shell.menus.length, set + 1)
+  assert.deepEqual(labels(shell), WITH_BEFORE)
+
+  click(shell, BEFORE_ITEM)
+  fs.rmSync(safetyDirOf(dir), { recursive: true })
+  running[1].resolve()
+  await settle()
+
+  assert.equal(shell.menus.length, set + 2)
+  assert.deepEqual(labels(shell), WITHOUT_BEFORE)
+})
+
+test('a flow that ends before the app window is shown leaves the menu to its showing', async (t) => {
+  const dir = tempDir(t)
+  const { running, flows } = fakeFlows()
+  const shell = await startShell(t, { dir, flows }) // the loading window is still the one up
+
+  click(shell, RESTORE_ITEM)
+  writeSafetyCopy(dir)
+  running[0].resolve()
+  await settle()
+
+  assert.equal(shell.menus.length, 1)
+  shell.mainWindow.emit('ready-to-show')
+  assert.equal(shell.menus.length, 2)
+  assert.deepEqual(labels(shell), WITH_BEFORE)
+})
+
+test('a flow that opens the app window again under its progress window sets the menu only when it ends', async (t) => {
+  const dir = tempDir(t)
+  const { running, flows } = fakeFlows()
+  const shell = await startShell(t, { dir, flows })
+  shell.mainWindow.emit('ready-to-show')
+  click(shell, RESTORE_ITEM)
+  const windows = require('../src/windows')
+  windows.showProgress('Restaurando…')
+  windows.closeMain()
+  const set = shell.menus.length
+
+  shell.main.openMain()
+  const reopened = shell.opened.at(-1)
+  reopened.emit('ready-to-show')
+
+  assert.equal(shell.menus.length, set, 'Windows would put the menu on the progress window too')
+  assert.deepEqual(reopened.options.webPreferences, { ...SECURE, preload: PRELOAD })
+
+  writeSafetyCopy(dir)
+  windows.closeProgress()
+  running[0].resolve()
+  await settle()
+
+  assert.equal(shell.menus.length, set + 1)
+  assert.deepEqual(labels(shell), WITH_BEFORE)
+})
+
+test('without both flows the menu is set exactly once', async (t) => {
+  const { flows } = fakeFlows()
+  for (const [name, given] of [
+    ['no flow', null],
+    ['only the copy', { backup: flows.backup }],
+    ['only the restore', { restore: flows.restore }],
+  ]) {
+    await t.test(name, async (t) => {
+      const shell = await startShell(t, { flows: given })
+
+      shell.mainWindow.emit('ready-to-show')
+      click(shell, CHECK_UPDATES)
+      await settle()
+      failLoad(shell)
+
+      assert.equal(shell.menus.length, 1)
+    })
+  }
+})
+
+test('a manual check for updates while a flow runs says one is in progress', async (t) => {
+  const shell = await startShell(t, { flows: fakeFlows().flows })
+
+  click(shell, BACKUP_ITEM)
+  click(shell, CHECK_UPDATES)
+  await settle()
+
+  assert.deepEqual(
+    shell.boxes.map((box) => box.message),
+    [T18],
+  )
+})
+
+/** An electron-updater that finds 2.0.0; its download stays running until `download.reject`. */
+function fakeUpdates() {
+  const download = {}
+  const updates = Object.assign(new EventEmitter(), {
+    updateInfoAndProvider: {
+      provider: { resolveFiles: () => [{ url: new URL('http://127.0.0.1/Finora-Setup-2.0.0.exe') }] },
+    },
+    checkForUpdates() {
+      this.emit('update-available', { version: '2.0.0' })
+      return Promise.resolve({ isUpdateAvailable: true })
+    },
+    downloadUpdate: () => new Promise((resolve, reject) => Object.assign(download, { reject })),
+  })
+  return { updates, download }
+}
+
+test('without both flows a check during an update says what it says today', async (t) => {
+  const { flows } = fakeFlows()
+  for (const [name, given] of [
+    ['no flow', null],
+    ['only the copy', { backup: flows.backup }],
+    ['only the restore', { restore: flows.restore }],
+  ]) {
+    await t.test(name, async (t) => {
+      const shell = await startShell(t, { flows: given, updates: fakeUpdates().updates })
+      shell.mainWindow.emit('ready-to-show')
+
+      click(shell, CHECK_UPDATES)
+      await settle()
+      click(shell, CHECK_UPDATES)
+      await settle()
+
+      assert.deepEqual(
+        shell.boxes.map((box) => box.message),
+        [
+          'Há uma nova versão (2.0.0). Baixar e instalar agora?',
+          'Já existe uma verificação ou um download de atualização em andamento.',
+        ],
+      )
+    })
+  }
+})
+
+test('while an update downloads no flow starts, and after it fails they do', async (t) => {
+  const { updates, download } = fakeUpdates()
+  const { calls, flows } = fakeFlows()
+  const shell = await startShell(t, { flows, updates })
+  shell.mainWindow.emit('ready-to-show')
+
+  click(shell, CHECK_UPDATES)
+  await settle()
+  click(shell, BACKUP_ITEM)
+  shell.loadPage().requestRestore()
+  await settle()
+
+  assert.deepEqual(calls, [])
+  assert.deepEqual(
+    shell.boxes.map((box) => box.message),
+    ['Há uma nova versão (2.0.0). Baixar e instalar agora?', T18, T18],
+  )
+
+  download.reject(new Error('net::ERR_CONNECTION_RESET'))
+  await settle()
+  click(shell, BACKUP_ITEM)
+  await settle()
+
+  assert.deepEqual(calls, [['backup']])
 })
