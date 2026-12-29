@@ -285,8 +285,8 @@ public class DuplicateDetectionService {
 
     /**
      * An answer is outdated when something equal to its row was saved or
-     * changed after the row was last written. What equals a row is what equals
-     * any open row of its bank line with the same values: a transaction, an
+     * changed after the row was last written. What counts is what equals any
+     * open row of its bank line, whatever that row's values: a transaction, an
      * invoice payment or, without a strong id, what another import saved from
      * the same original values.
      */
@@ -308,7 +308,7 @@ public class DuplicateDetectionService {
         }
         addSavedFromSameOriginals(userId, accountId, open, ownItemIds, savedAt);
         for (StatementImportItem item : open) {
-            Instant saved = savedAt.get(lineValues(item));
+            Instant saved = savedAt.get(line(item));
             if (saved != null && saved.isAfter(item.getUpdatedAt())) {
                 item.setDuplicateOverride(false);
             }
@@ -353,7 +353,7 @@ public class DuplicateDetectionService {
 
     private static void keepLatest(Map<String, Instant> savedAt, StatementImportItem item,
                                    Instant saved) {
-        savedAt.merge(lineValues(item), saved, BinaryOperator.maxBy(Comparator.naturalOrder()));
+        savedAt.merge(line(item), saved, BinaryOperator.maxBy(Comparator.naturalOrder()));
     }
 
     /**
@@ -399,7 +399,9 @@ public class DuplicateDetectionService {
      * <p>A payment answers for one row, or for the rows of one bank line, and
      * rows nothing else asks about choose first. Refusing it ("import anyway")
      * keeps it there without using it up, so the next equal row is asked about
-     * it. The answer of a skipped row refuses nothing.
+     * it. A bank line already answered for spends none. The answer of a skipped
+     * row refuses nothing. A row that asks about a payment goes on asking while
+     * it can be that payment and the person neither answers nor skips it.
      */
     private static void markInvoicePayments(List<StatementImportItem> candidates,
                                             List<StatementImportItem> open,
@@ -438,10 +440,15 @@ public class DuplicateDetectionService {
                         answered.add(lineValues(item));
                     });
         }
+        // A bank line with such a row spends none, whatever its other rows say.
+        Set<String> covered = open.stream()
+                .filter(item -> answered.contains(lineValues(item)))
+                .map(DuplicateDetectionService::line)
+                .collect(Collectors.toSet());
         List<StatementImportItem> unasked = new ArrayList<>();
         List<StatementImportItem> asked = new ArrayList<>();
         for (StatementImportItem item : payable) {
-            if (!answered.contains(lineValues(item))) {
+            if (!covered.contains(line(item))) {
                 (classification.get(item.getId()) == DuplicateStatus.POSSIBLE_DUPLICATE
                         ? asked : unasked).add(item);
             }
@@ -451,12 +458,14 @@ public class DuplicateDetectionService {
         Map<Long, String> lineByPayment = new HashMap<>();
         givePayments(unasked, paid, reachable, lineByPayment);
         givePayments(asked, paid, reachable, lineByPayment);
-        // Each row of a line that took a payment asks: about that one where it
-        // can be it, otherwise about one it can be, which stays unspent.
+        // Each row of a line that took a payment, or is covered, asks: about the
+        // one taken where it can be it, otherwise about one it can be, which
+        // stays unspent.
         Set<String> holding = new HashSet<>(lineByPayment.values());
+        holding.addAll(covered);
         for (StatementImportItem item : payable) {
             String line = line(item);
-            if (!holding.contains(line)) {
+            if (!holding.contains(line) || answered.contains(lineValues(item))) {
                 continue;
             }
             paid.stream()
@@ -466,6 +475,16 @@ public class DuplicateDetectionService {
                                     !line.equals(lineByPayment.get(payment.getId())))
                             .thenComparing(InvoicePayment::getId))
                     .ifPresent(payment -> paymentByItem.putIfAbsent(item.getId(), payment.getId()));
+        }
+
+        // What happens to another row never takes a question away.
+        for (StatementImportItem item : payable) {
+            if (item.isIncluded() && !item.isDuplicateOverride()) {
+                paid.stream()
+                        .filter(payment -> payment.getId().equals(item.getMatchedPaymentId())
+                                && canBe(item, payment))
+                        .forEach(payment -> paymentByItem.put(item.getId(), payment.getId()));
+            }
         }
 
         paymentByItem.forEach((itemId, paymentId) -> {

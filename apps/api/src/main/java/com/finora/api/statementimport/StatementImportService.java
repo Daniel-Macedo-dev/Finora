@@ -335,6 +335,8 @@ public class StatementImportService {
         // answer, or take that record out of its reach, so answers are settled
         // first. A skip drops the answer of its own row anyway.
         boolean skipping = Boolean.FALSE.equals(request.included());
+        // The payment this skip stops refusing, read before the answer is touched.
+        Long refused = skipping && item.isDuplicateOverride() ? item.getMatchedPaymentId() : null;
         List<StatementImportItem> batchItems =
                 items.findAllByBatchIdAndUserIdOrderBySourceIndexAsc(batch.getId(), userId);
         if (batchItems.stream()
@@ -421,11 +423,19 @@ public class StatementImportService {
             item.setStatus(StatementImportItemStatus.READY);
             item.setValidation(null, null);
         }
-        if (identityChanged) {
+        // The one question another row takes away: what was asked only because
+        // of this answer ends when its row is skipped.
+        if (refused != null) {
+            batchItems.stream()
+                    .filter(row -> row != item && !row.isDuplicateOverride()
+                            && refused.equals(row.getMatchedPaymentId()))
+                    .forEach(row -> row.setMatchedPaymentId(null));
+        }
+        if (identityChanged || refused != null) {
             duplicates.classify(userId, batch.getAccountId(), batchItems);
-            if (item.getSuggestedCategoryId() == null) {
-                applySuggestions(userId, List.of(item));
-            }
+        }
+        if (identityChanged && item.getSuggestedCategoryId() == null) {
+            applySuggestions(userId, List.of(item));
         }
         return assembler.toItemResponses(userId, List.of(item), currency).getFirst();
     }

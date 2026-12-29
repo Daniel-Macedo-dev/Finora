@@ -709,6 +709,66 @@ class StatementImportInvoicePaymentTest extends AbstractIntegrationTest {
         assertThat(transactionCount()).isEqualTo(1);
     }
 
+    // ── What happens to one row never silences another ──────────────────────
+
+    @Test
+    void takingBackAnAnswerDoesNotRemoveTheQuestionOfAnotherRow() throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        long batch = uploadCsv(row(paidOn, "Pagamento de fatura", "-400,00")
+                + row(paidOn.minusDays(1), "Pagamento de fatura", "-400,00")
+                + row(paidOn.plusDays(3), "Pagamento de fatura", "-400,00"));
+        override(batch, 1);
+        // Editing after the answer classifies again: the second row now asks.
+        selectCategories(batch);
+        assertMatchedPayment(item(batch, 2), paidOn, "400.00", "BRL");
+        pay(invoice, accountId, "400.00", paidOn.plusDays(3));
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isZero();
+        assertThat(item(batch, 1).get("duplicateOverride").asBoolean()).isFalse();
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isZero();
+        assertThat(item(batch, 2).get("duplicateStatus").asString())
+                .isEqualTo("POSSIBLE_DUPLICATE");
+        assertMatchedPayment(item(batch, 2), paidOn, "400.00", "BRL");
+
+        override(batch, 1);
+        confirm(batch);
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertThat(item(batch, 1).get("status").asString()).isEqualTo("IMPORTED");
+    }
+
+    @Test
+    void aCoveredBankIdSpendsNoPaymentAnotherLineNeeds() throws Exception {
+        saveExpense("Padaria", "400.00", paidOn);
+        String line = idRow(paidOn, "Padaria", "-400,00", "F1");
+        long batch = uploadCsvWithIds(line + line
+                + idRow(paidOn.plusDays(1), "Fatura", "-250,00", "F2"));
+        selectCategories(batch);
+        override(batch, 1);
+        patchItem(batch, 2, "{\"amount\": 250.00}");
+        pay(invoice, accountId, "250.00", paidOn);
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertClasses(batch,
+                "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+        assertThat(item(batch, 1).get("duplicateOverride").asBoolean()).isFalse();
+
+        override(batch, 1);
+        override(batch, 3);
+        confirm(batch);
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(3);
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────
 
     /** Nothing is saved, the answer is gone, and one new answer saves the row once. */
