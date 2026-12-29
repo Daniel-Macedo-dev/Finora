@@ -29,13 +29,18 @@ export default function SettingsSection({
       aria-labelledby={titleId}
       className={tone === 'danger' ? 'settings-section settings-section-danger' : 'settings-section'}
     >
-      <header className="settings-section-head">
-        <h2 id={titleId} className="settings-section-title">
+      {/* The kit's heading and lead, as in components/Section. */}
+      <header className="min-w-0 wrap-break-word">
+        <h2 id={titleId} data-kit="self">
           {title}
         </h2>
-        {lead && <p className="settings-lead">{lead}</p>}
+        {lead && (
+          <p className="max-w-[60ch] text-sm text-muted-foreground" data-kit="self">
+            {lead}
+          </p>
+        )}
       </header>
-      <div className="settings-section-body">{children}</div>
+      <div className="grid min-w-0 gap-4">{children}</div>
     </section>
   )
 }

@@ -1,9 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, ArchiveRestore } from 'lucide-react'
+import { WRAPS } from '../../components/buttonClasses'
 import PageHeader from '../../components/PageHeader'
 import FormField from '../../components/FormField'
+import Segmented, { type SegmentedOption } from '../../components/Segmented'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { Button } from '../../components/ui/button'
 import { api, NetworkError } from '../../lib/api'
 import { desktopBridge } from '../../lib/desktop'
 import { invalidateFinancialData } from '../../lib/financialData'
@@ -18,6 +21,7 @@ import CategoryManager from './CategoryManager'
 import DataExportSettings from './DataExportSettings'
 import OfflineSettings from './OfflineSettings'
 import SettingsDisclosure from './SettingsDisclosure'
+import SettingsFeedback from './SettingsFeedback'
 import SettingsSection from './SettingsSection'
 import { hasLocalCopy } from './hasLocalCopy'
 import { useActiveSection } from './useActiveSection'
@@ -30,10 +34,10 @@ interface FormState {
   warning: string
 }
 
-const THEME_OPTIONS: Array<[ThemePreference, string]> = [
-  ['light', 'Claro'],
-  ['dark', 'Escuro'],
-  ['system', 'Sistema'],
+const THEME_OPTIONS: ReadonlyArray<SegmentedOption<ThemePreference>> = [
+  { value: 'light', label: 'Claro' },
+  { value: 'dark', label: 'Escuro' },
+  { value: 'system', label: 'Sistema' },
 ]
 
 /** The sections, in page order. The index is built from this, so it cannot drift. */
@@ -220,19 +224,13 @@ export default function SettingsPage() {
                 title="Aparência"
                 lead="Como o Finora aparece neste computador. “Sistema” acompanha o tema do Windows."
               >
-                <div role="group" aria-label="Tema" className="segmented">
-                  {THEME_OPTIONS.map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      aria-pressed={theme === value}
-                      className="segmented-option"
-                      onClick={() => handleThemeChange(value)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+                <Segmented
+                  label="Tema"
+                  options={THEME_OPTIONS}
+                  value={theme}
+                  onChange={handleThemeChange}
+                  className="max-w-104"
+                />
               </SettingsSection>
 
               <SettingsSection
@@ -284,7 +282,7 @@ export default function SettingsPage() {
                   <LoadingCards count={2} height={56} />
                 )
               ) : (
-                <form onSubmit={handleSubmit} noValidate className="settings-form">
+                <form onSubmit={handleSubmit} noValidate className="grid gap-4">
                   <div className="settings-grid">
                     <FormField
                       label={`Reserva mínima de caixa (${settings.data.baseCurrency})`}
@@ -343,23 +341,17 @@ export default function SettingsPage() {
                       />
                     </FormField>
                   </div>
-                  <div className="settings-actions">
-                    <button
-                      type="submit"
-                      className="btn btn-primary"
-                      disabled={updateMutation.isPending}
-                    >
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <Button type="submit" className={WRAPS} disabled={updateMutation.isPending}>
                       {updateMutation.isPending ? 'Salvando…' : 'Salvar premissas'}
-                    </button>
+                    </Button>
                     {(formError || updateMutation.error) && (
-                      <div role="alert" className="field-error settings-feedback">
+                      <SettingsFeedback kind="error">
                         {formError ?? errorMessage(updateMutation.error)}
-                      </div>
+                      </SettingsFeedback>
                     )}
                     {saved && !formError && !updateMutation.error && (
-                      <p role="status" className="settings-saved settings-feedback">
-                        Configurações salvas.
-                      </p>
+                      <SettingsFeedback kind="saved">Configurações salvas.</SettingsFeedback>
                     )}
                   </div>
                   <p className="settings-fineprint">

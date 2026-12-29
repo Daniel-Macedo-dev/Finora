@@ -122,6 +122,36 @@ describe('BaseCurrencySetting: when the change is allowed', () => {
     expect(screen.queryByRole('group', { name: 'Confirmar troca da moeda base' })).toBeNull()
   })
 
+  it('keeps the hint and asks with the whole sentence', async () => {
+    renderSetting()
+    expect(selector()).toHaveAccessibleDescription('Trocar não converte valores.')
+
+    await userEvent.selectOptions(selector(), 'USD')
+
+    const panel = screen.getByRole('group', { name: 'Confirmar troca da moeda base' })
+    expect(panel.querySelector('p')?.textContent).toBe(
+      'Trocar de BRL para USD? Nenhum valor é convertido. Os valores já registrados e os futuros mantêm os mesmos números; muda apenas a moeda em que a base é lida.',
+    )
+  })
+
+  it('locks the panel while sending, and keeps it under the refusal of the server', async () => {
+    let refuse: (error: unknown) => void = () => {}
+    apiPut.mockReturnValue(new Promise((_, reject) => (refuse = reject)))
+    renderSetting()
+
+    await userEvent.selectOptions(selector(), 'USD')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar troca' }))
+
+    expect(await screen.findByRole('button', { name: 'Trocando…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled()
+    expect(selector()).toHaveAttribute('aria-disabled', 'true')
+
+    refuse(new ApiError(500, 'Erro', 'Erro inventado.'))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Erro inventado.')
+    expect(screen.getByRole('group', { name: 'Confirmar troca da moeda base' })).toBeInTheDocument()
+  })
+
   it('sends the base with the current values of the other fields only on confirmation', async () => {
     apiPut.mockResolvedValue({ ...SETTINGS, baseCurrency: 'USD' })
     const client = renderSetting()
@@ -249,6 +279,26 @@ describe('BaseCurrencySetting: when the change is refused', () => {
     renderSetting()
 
     await expectRefused(/só funciona quando o Finora está respondendo/i)
+  })
+
+  const LINK = ' Abrir central de sincronização'
+
+  it.each<[string, DestructiveRisk, { total?: number; state?: VaultState; changeable?: boolean }, string]>([
+    ['data', 'KNOWN_SAFE', { changeable: false }, 'A moeda base não pode mais ser trocada: já existem dados registrados nela. Nada é convertido, então trocar a moeda mudaria o significado desses valores.'],
+    ['offline', 'KNOWN_SAFE', { state: 'UNLOCKED_OFFLINE' }, 'Trocar a moeda base só funciona quando o Finora está respondendo. Com a cópia offline aberta, esta tela é somente leitura.'],
+    ['one unsent', 'KNOWN_PENDING', { total: 1 }, `Há 1 alteração offline não sincronizada. Sincronize antes de trocar a moeda base.${LINK}`],
+    ['several unsent', 'KNOWN_PENDING', { total: 3 }, `Há 3 alterações offline não sincronizadas. Sincronize antes de trocar a moeda base.${LINK}`],
+    ['locked', 'UNKNOWN_LOCKED', {}, `Este computador tem uma cópia offline bloqueada, que pode guardar alterações não sincronizadas. Para trocar a moeda base, desbloqueie para verificar.${LINK}`],
+    ['unreadable', 'UNKNOWN_CORRUPTED', {}, `A cópia offline deste computador não pôde ser lida e pode guardar alterações não sincronizadas. Para trocar a moeda base, desbloqueie para verificar.${LINK}`],
+    ['being checked', 'BUSY', { state: 'UNLOCKING' }, 'A cópia offline deste computador ainda está sendo verificada. Aguarde um instante para trocar a moeda base.'],
+  ])('words the reason exactly and gives it no role (%s)', (_, risk, options, text) => {
+    setVault(risk, options)
+    renderSetting({ baseCurrencyChangeable: options.changeable ?? true })
+
+    const reason = document.getElementById(selector().getAttribute('aria-describedby')!.split(' ')[0])!
+    expect(reason.textContent).toBe(text)
+    expect(reason).not.toHaveAttribute('role')
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('keeps the control keyboard-focusable and ties the reason to it', async () => {
