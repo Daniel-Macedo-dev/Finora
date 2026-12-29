@@ -314,6 +314,14 @@
   text-underline-offset: 3px;
 }
 
+/* Held while the request waits: looks as a busy button of the kit does, and
+   stays focusable. */
+.auth-switch a[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.5;
+  text-decoration-color: var(--border-strong);
+}
+
 /* The two ways out of the login form, as one block on the reading edge. */
 .auth-links {
   display: grid;

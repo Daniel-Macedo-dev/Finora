@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { AlertCircle } from 'lucide-react'
 import FormField from '../../components/FormField'
+import { useStayWhileHeld } from '../../components/dialogBusy'
 import { errorMessage } from '../../components/states'
 import { Alert, AlertTitle } from '../../components/ui/alert'
 import { Button } from '../../components/ui/button'
@@ -99,6 +100,10 @@ export default function RegisterPage() {
     setPassword('')
     setConfirmPassword('')
   })
+
+  // The answer brings a code shown only once, and only this page receives it.
+  const wayOut = useRef<HTMLParagraphElement>(null)
+  useStayWhileHeld(register.isPending, wayOut)
 
   // Signing up opens the session, but the person leaves this page only after
   // keeping the code.
@@ -248,8 +253,11 @@ export default function RegisterPage() {
           </Button>
         </form>
 
-        <p className="auth-switch">
-          Já tem conta? <Link to="/login">Entrar</Link>
+        <p ref={wayOut} className="auth-switch">
+          Já tem conta?{' '}
+          <Link to="/login" aria-disabled={register.isPending || undefined}>
+            Entrar
+          </Link>
         </p>
     </AuthShell>
   )
