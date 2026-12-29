@@ -14,7 +14,8 @@ const messages = require('./messages')
 const { isOwnOrigin } = require('./navigation')
 const { createOperationLock } = require('./operation')
 const { checkListenPort } = require('./port')
-const { stopPostgresFromPidFile } = require('./processes')
+const { stopPostgresFromPidFile, waitForDataLock } = require('./processes')
+const { createRestoreRun } = require('./restoreRun')
 const { removeElectronShortcut } = require('./startMenu')
 const { readState, writeState } = require('./state')
 const { ApiSupervisor } = require('./supervisor')
@@ -27,7 +28,8 @@ const windows = require('./windows')
 // a dev run and the installed app share the same profile.
 app.setName('Finora')
 app.setAppUserModelId('br.com.finora.desktop') // the appId of electron-builder.yml, as on the Start menu shortcut
-app.setPath('userData', config.profileDir(app.getPath('appData')))
+const profileDir = config.profileDir(app.getPath('appData'))
+app.setPath('userData', profileDir)
 // The window keeps the fixed origin, but connects to the port the API listens on. Must be set before ready.
 app.commandLine.appendSwitch('host-resolver-rules', config.HOST_RESOLVER_RULES)
 
@@ -38,6 +40,8 @@ let supervisor = null
 let shuttingDown = false
 let shutdownDone = false
 let updater = null
+let restoreRun = null // the restore (restoreRun.js), there from the start on
+let stopsAsked = 0 // a stop asked before the API is spawned cancels that start
 
 // The one place that receives the backup copy and the restore, before `start` runs. Each is a
 // function whose promise settles when its operation is over (its result closed, or cancelled);
@@ -50,11 +54,7 @@ const PAGE_CHANNEL = 'finora:operation' // also in preload.js
 /** Runs one of the flows, unless a copy, a restore or an update is under way. */
 async function runFlow(name, options) {
   const release = operation.begin()
-  if (!release) {
-    const box = { type: 'info', title: 'Finora', message: messages.operationBusy }
-    const win = windows.getMain()
-    return win ? dialog.showMessageBox(win, box) : dialog.showMessageBox(box)
-  }
+  if (!release) return showBox(messages.operationBusy)
   try {
     await flows[name](...(options ? [options] : []))
   } catch (error) {
@@ -63,6 +63,13 @@ async function runFlow(name, options) {
     release()
     rebuildMenu() // a restore may have left a safety copy
   }
+}
+
+/** A message over the app window, or by itself when there is none. */
+function showBox(message) {
+  const box = { type: 'info', title: 'Finora', message }
+  const win = windows.getMain()
+  return win ? dialog.showMessageBox(win, box) : dialog.showMessageBox(box)
 }
 
 let shownMain = null // the app window that was last shown
@@ -116,11 +123,65 @@ function hasSafetyCopy() {
 }
 
 function stopApi() {
+  stopsAsked += 1
   return supervisor ? supervisor.stop() : Promise.resolve()
 }
 
-function killLeftovers() {
-  if (supervisor) supervisor.killLeftoversSync()
+function killLeftovers(options) {
+  if (supervisor) supervisor.killLeftoversSync(options)
+}
+
+const killLeftoversAtExit = () => killLeftovers({ atExit: true })
+
+/** The one place that creates the API's supervisor and waits until it is healthy. */
+async function spawnApi({ restored = false } = {}) {
+  const api = new ApiSupervisor({
+    imageDir: apiImageDir(),
+    paths,
+    token: crypto.randomBytes(32).toString('hex'),
+    log,
+    restored,
+  })
+  supervisor = api
+  try {
+    api.start()
+    await api.waitHealthy()
+  } catch (error) {
+    if (api.refusedByDataLock()) error.code = 'DATA_IN_USE'
+    throw error
+  }
+}
+
+/** The copy of the data folder made before an update migrates it. */
+function copyBeforeUpdate(oldVersion) {
+  return coldBackup({
+    pgdata: paths.pgdata,
+    backupsDir: paths.backupsDir,
+    oldVersion,
+    keep: config.BACKUPS_KEPT,
+    log,
+  })
+}
+
+/** The start of the API for the restore: of the restored data, or of the data of before. */
+async function startApi({ restored }) {
+  const asked = stopsAsked
+  const version = app.getVersion()
+  if (!restored) {
+    const { lastRunVersion } = readState(paths.stateFile)
+    if (decideStartup(lastRunVersion, version) === 'upgrade' && fs.existsSync(paths.pgdata)) {
+      await copyBeforeUpdate(lastRunVersion)
+    }
+  }
+  if (shuttingDown || asked !== stopsAsked) throw new Error('the API was stopped before it was spawned')
+  await spawnApi({ restored })
+  if (!restored) writeState(paths.stateFile, { lastRunVersion: version }) // only after a healthy start
+}
+
+/** The stop of the API for the restore: nothing else happens until the data lock is free. */
+async function stopApiAndRelease() {
+  await stopApi()
+  waitForDataLock(paths.pgdata)
 }
 
 /** The API stops (gracefully) before any quit goes through. */
@@ -220,23 +281,34 @@ async function start() {
   if (hasFlows()) ipcMain.on(PAGE_CHANNEL, onPageRequest)
   Menu.setApplicationMenu(buildMenu())
   windows.showLoading()
+  restoreRun = createRestoreRun({
+    paths,
+    appVersion: version,
+    profileDir,
+    log,
+    api: { start: startApi, stop: stopApiAndRelease },
+    session: session.defaultSession,
+    ui: { closeMain: windows.closeMain, openMain, showBox, showError },
+  })
 
   // 1. Downgrade guard: an older build must not open data a newer one has migrated.
-  let state
+  const found = guardVersion(version)
+  if (!found) return
+
+  // A restore that was interrupted is ended before anything else looks at the data.
+  const release = operation.begin()
+  let recovered
   try {
-    state = readState(paths.stateFile)
-  } catch (error) {
-    // Which version ran last is not known: nothing of the data folder is touched.
-    return refuse(`STATE NOT READ ${error.message}`, messages.startFailed(paths.logsDir))
+    recovered = await restoreRun.recover()
+  } finally {
+    release?.()
   }
-  const verdict = decideStartup(state.lastRunVersion, version)
-  log(`STARTUP verdict=${verdict} lastRunVersion=${state.lastRunVersion ?? 'none'}`)
-  if (verdict === 'downgrade') {
-    return refuse(
-      `DOWNGRADE REFUSED running=${version} lastRunVersion=${state.lastRunVersion}`,
-      messages.downgrade(version, state.lastRunVersion),
-    )
-  }
+  if (shuttingDown) return
+  if (!recovered.apiMayStart) return refuse(`RESTORE NOT OVER text=${recovered.text}`, recovered.message)
+  // The recovery may have put the version of before back.
+  const current = guardVersion(version, found.verdict)
+  if (!current) return
+  const { verdict, lastRunVersion } = current
 
   // 2. The fixed listen port: not bindable means an error, never another port.
   const portFailure = await checkListenPort(config.LISTEN_PORT)
@@ -255,12 +327,38 @@ async function start() {
       log,
       refuse,
     },
-    () => startData({ version, verdict, lastRunVersion: state.lastRunVersion, started }),
+    () => startData({ version, verdict, lastRunVersion, started, recovered }),
   )
 }
 
+/**
+ * What shell-state.json says of this start, or null when the start was refused. The verdict is
+ * logged unless it is `logged`.
+ */
+function guardVersion(version, logged) {
+  let state
+  try {
+    state = readState(paths.stateFile)
+  } catch (error) {
+    // Which version ran last is not known: nothing of the data folder is touched.
+    refuse(`STATE NOT READ ${error.message}`, messages.startFailed(paths.logsDir))
+    return null
+  }
+  const { lastRunVersion } = state
+  const verdict = decideStartup(lastRunVersion, version)
+  if (verdict !== logged) log(`STARTUP verdict=${verdict} lastRunVersion=${lastRunVersion ?? 'none'}`)
+  if (verdict === 'downgrade') {
+    refuse(
+      `DOWNGRADE REFUSED running=${version} lastRunVersion=${lastRunVersion}`,
+      messages.downgrade(version, lastRunVersion),
+    )
+    return null
+  }
+  return { verdict, lastRunVersion }
+}
+
 /** The rest of the start: everything that touches the data, then the window. */
-async function startData({ version, verdict, lastRunVersion, started }) {
+async function startData({ version, verdict, lastRunVersion, started, recovered }) {
   // Nobody else's data: stop here while another Finora holds the folder. A PostgreSQL left
   // behind by a force-closed Finora is stopped now, or the API could not start over it.
   const postgres = stopPostgresFromPidFile(paths.pgdata, log)
@@ -272,13 +370,7 @@ async function startData({ version, verdict, lastRunVersion, started }) {
   // 4. An update over existing data: cold copy first (the API is not running yet).
   if (verdict === 'upgrade' && fs.existsSync(paths.pgdata)) {
     try {
-      await coldBackup({
-        pgdata: paths.pgdata,
-        backupsDir: paths.backupsDir,
-        oldVersion: lastRunVersion,
-        keep: config.BACKUPS_KEPT,
-        log,
-      })
+      await copyBeforeUpdate(lastRunVersion)
     } catch (error) {
       const text = error.code === 'DATA_IN_USE' ? messages.dataInUse : messages.backupFailed(paths.logsDir)
       return refuse(`BACKUP FAILED ${error.message}`, text)
@@ -287,19 +379,12 @@ async function startData({ version, verdict, lastRunVersion, started }) {
 
   // 5. The API (and, inside it, PostgreSQL). Not if the user already closed the app.
   if (shuttingDown) return
-  supervisor = new ApiSupervisor({
-    imageDir: apiImageDir(),
-    paths,
-    token: crypto.randomBytes(32).toString('hex'),
-    log,
-  })
   try {
-    supervisor.start()
-    await supervisor.waitHealthy()
+    await spawnApi()
   } catch (error) {
     if (shuttingDown) return
     log(`API START FAILED ${error.message}`)
-    showError(supervisor.refusedByDataLock() ? messages.dataInUse : messages.startFailed(paths.logsDir))
+    showError(startFailureText(error, recovered))
     return stopApi()
   }
   if (shuttingDown) return
@@ -307,31 +392,61 @@ async function startData({ version, verdict, lastRunVersion, started }) {
   writeState(paths.stateFile, { lastRunVersion: version }) // only after a healthy start
   log(`API HEALTHY version=${version} ms=${Date.now() - started}`)
 
-  supervisor.onUnexpectedExit = () => {
-    killLeftovers()
-    refuse('API CRASHED while the app was open', messages.crashed(paths.logsDir))
-  }
-  if (supervisor.exited) return supervisor.onUnexpectedExit()
-
-  openMain(started)
+  if ((await openMain(started)) && recovered.message) await tellRecovery(recovered.message)
 }
 
-/** The app window: at the end of the start, and again for a flow that closed it (windows.closeMain). */
+function startFailureText(error, recovered) {
+  if (error.code === 'DATA_IN_USE') return messages.dataInUse
+  // The data of before, just put back by the recovery, do not open.
+  return recovered.text === 'T11' ? restoreRun.cannotOpen() : messages.startFailed(paths.logsDir)
+}
+
+/** The result of the recovery, over the app window. It counts as seen once the box is closed. */
+async function tellRecovery(message) {
+  const release = operation.begin()
+  try {
+    await showBox(message)
+    await restoreRun.acknowledge()
+  } finally {
+    release?.()
+  }
+}
+
+/**
+ * The app window: at the end of the start, and again for a flow that closed it (windows.closeMain).
+ * From here on the end of the API is a crash. Resolves true when the window is shown, false when it
+ * could not open.
+ */
 function openMain(started = Date.now()) {
+  if (supervisor) {
+    supervisor.onUnexpectedExit = () => {
+      killLeftovers()
+      refuse('API CRASHED while the app was open', messages.crashed(paths.logsDir))
+    }
+    if (supervisor.exited) {
+      supervisor.onUnexpectedExit()
+      return Promise.resolve(false)
+    }
+  }
   const version = app.getVersion()
-  windows.showMain({
-    preload: hasFlows() ? path.join(__dirname, 'preload.js') : undefined,
-    onShown: () => {
-      log(`MAIN WINDOW OPEN version=${version} ms=${Date.now() - started}`)
-      shownMain = windows.getMain()
-      if (hasFlows()) rebuildMenu() // a flow may have ended before there was a window for it
-      updater.init()
-      updater.scheduleAutoCheck()
-    },
-    onLoadFailed: (error) => {
-      log(`MAIN WINDOW LOAD FAILED ${error.message}`)
-      showError(messages.loadFailed(paths.logsDir))
-    },
+  return new Promise((resolve) => {
+    windows.showMain({
+      preload: hasFlows() ? path.join(__dirname, 'preload.js') : undefined,
+      onShown: () => {
+        log(`MAIN WINDOW OPEN version=${version} ms=${Date.now() - started}`)
+        shownMain = windows.getMain()
+        if (hasFlows()) rebuildMenu() // a flow may have ended before there was a window for it
+        updater.init()
+        updater.scheduleAutoCheck()
+        resolve(true)
+      },
+      onLoadFailed: (error) => {
+        log(`MAIN WINDOW LOAD FAILED ${error.message}`)
+        showError(messages.loadFailed(paths.logsDir))
+        resolve(false)
+      },
+    })
+    windows.getMain().once('closed', () => resolve(false)) // closed before it was ever shown
   })
 }
 
@@ -345,8 +460,8 @@ function run() {
   app.on('second-instance', () => windows.focusAny())
   app.on('window-all-closed', () => app.quit())
   app.on('before-quit', onBeforeQuit)
-  app.on('will-quit', killLeftovers)
-  process.on('exit', killLeftovers)
+  app.on('will-quit', killLeftoversAtExit)
+  process.on('exit', killLeftoversAtExit)
   process.on('uncaughtException', fatal)
   process.on('unhandledRejection', (reason) => log(`UNHANDLED REJECTION ${reason && reason.stack ? reason.stack : reason}`))
   app.whenReady().then(start).catch(fatal)
@@ -358,4 +473,4 @@ if (app.requestSingleInstanceLock()) {
   app.exit(0) // a second launch ends at once; the first window is focused by 'second-instance'
 }
 
-module.exports = { flows, openMain }
+module.exports = { flows, openMain, restoreRun: () => restoreRun }

@@ -14,6 +14,8 @@ const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
 
+const { readRecord, writeRecord } = require('../src/restoreRecord')
+
 function tempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'finora-main-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
@@ -109,13 +111,23 @@ function installFakeWindows(t, machine) {
  * Starts main.js. `refuse` maps a port to the error code its bind gets; every
  * other port binds. `api` makes the API fail to start: it writes `api.output` to
  * its api.log handle, then exits (unless `api.exits` is false: it stays up, never
- * healthy). `api.onSpawn` gets the way to close the app. `dir` reuses a data
- * folder, as a later launch does. Resolves once the shell reached its last step:
- * the app window, the error window or the quit.
+ * healthy). `api.onSpawn` gets the way to close the app. `api` may also be a
+ * function of each launch's environment that gives one of these, or null. `dir`
+ * reuses a data folder, as a later launch does. With `eraseFails` the window's
+ * profile cannot be erased. Resolves once the shell reached its last step: the
+ * app window, the error window or the quit.
  */
 async function startShell(
   t,
-  { refuse = {}, api = null, dir = tempDir(t), machine = fakeWindows(), flows = null, updates = null } = {},
+  {
+    refuse = {},
+    api = null,
+    dir = tempDir(t),
+    machine = fakeWindows(),
+    flows = null,
+    updates = null,
+    eraseFails = false,
+  } = {},
 ) {
   installFakeWindows(t, machine)
   fs.writeFileSync(path.join(dir, 'FinoraApi.exe'), '')
@@ -154,6 +166,12 @@ async function startShell(
   const menus = []
   const boxes = []
   const userData = []
+  const timeline = [] // 'erased <what>', 'app page'
+  const erase = (name) => async () => {
+    await new Promise((resolve) => setImmediate(resolve))
+    if (eraseFails) throw new Error('the profile is busy')
+    timeline.push(`erased ${name}`)
+  }
   const ipcMain = new EventEmitter()
   class BrowserWindow extends EventEmitter {
     constructor(options) {
@@ -179,6 +197,7 @@ async function startShell(
     loadURL(url) {
       this.url = url
       loaded.push(url)
+      if (url === APP_URL) timeline.push('app page')
       const text = url.startsWith('data:') ? decodeURIComponent(url) : ''
       if (!url.startsWith('data:') || text.includes('<h1>')) finished()
       return Promise.resolve()
@@ -222,7 +241,13 @@ async function startShell(
       defaultSession: {
         setPermissionRequestHandler: () => {},
         setPermissionCheckHandler: () => {},
-        clearStorageData: () => Promise.resolve(),
+        // With options it is the web cache of an update; without, the restore erasing everything.
+        clearStorageData: (options) => (options ? Promise.resolve() : erase('storage')()),
+        clearCache: erase('cache'),
+        clearAuthCache: erase('auth'),
+        clearCodeCaches: erase('code'),
+        flushStorageData: () => {},
+        cookies: { flushStore: () => Promise.resolve() },
       },
     },
     shell: {},
@@ -267,26 +292,28 @@ async function startShell(
     return server
   })
   let child
+  let launched = null // how the last launch of the API behaves
   t.mock.method(childProcess, 'spawn', (file, args, options) => {
     spawned.push(options.env)
     machine.actions.push('api spawn')
-    child = Object.assign(new EventEmitter(), { pid: 4242 })
-    if (api) {
-      fs.writeSync(options.stdio[1], api.output)
-      const own = child
-      api.onSpawn?.({ close, exit: () => own.emit('exit', 1, null) })
-      if (api.exits !== false) {
+    const own = (child = Object.assign(new EventEmitter(), { pid: 4242 }))
+    launched = typeof api === 'function' ? api(options.env) : api
+    if (launched) {
+      const { output, onSpawn, exits, beforeExit } = launched
+      fs.writeSync(options.stdio[1], output)
+      onSpawn?.({ close, exit: () => own.emit('exit', 1, null) })
+      if (exits !== false) {
         process.nextTick(() => {
-          api.beforeExit?.()
-          child.emit('exit', 1, null)
+          beforeExit?.()
+          own.emit('exit', 1, null)
         })
       }
     }
-    return child
+    return own
   })
   t.mock.method(http, 'get', (url, options, onResponse) => {
     requested.push(String(url))
-    process.nextTick(() => onResponse({ statusCode: api ? 503 : 204, resume: () => {} }))
+    process.nextTick(() => onResponse({ statusCode: launched ? 503 : 204, resume: () => {} }))
     return new EventEmitter()
   })
   // The shutdown request to an API that stayed up: it answers and exits, so it is never tree-killed.
@@ -294,7 +321,7 @@ async function startShell(
   t.mock.method(http, 'request', (url, options, onResponse) => {
     const request = new EventEmitter()
     request.end = () => {
-      if (api?.deaf) return request.emit('error', new Error('connect ECONNREFUSED'))
+      if (launched?.deaf) return request.emit('error', new Error('connect ECONNREFUSED'))
       machine.lock = 'free' // the API is gone, so is its lock
       child.emit('exit', 0, null)
       onResponse({ statusCode: 202, resume: () => {} })
@@ -307,6 +334,7 @@ async function startShell(
   const source = path.resolve(__dirname, '..', 'src') + path.sep
   for (const key of Object.keys(require.cache)) if (key.startsWith(source)) delete require.cache[key]
   const main = require('../src/main')
+  const onExit = onProcess.mock.calls.find((call) => call.arguments[0] === 'exit').arguments[1]
   onProcess.mock.restore()
   if (flows) Object.assign(main.flows, flows) // before ready, as the change that brings them does
   // The retries of a read that fails move this clock instead of waiting.
@@ -337,9 +365,14 @@ async function startShell(
     require(preload)
     return page.globals.finoraDesktop
   }
+  /** What runs once the quit was let through. */
+  const quit = () => {
+    handlers['will-quit']()
+    onExit()
+  }
   return {
-    ...{ events, probed, requested, loaded, spawned, machine, close, apiExits, clock },
-    ...{ opened, menus, boxes, userData, ipcMain, mainWindow, loadPage, dir, main },
+    ...{ events, probed, requested, loaded, spawned, machine, close, apiExits, clock, quit },
+    ...{ opened, menus, boxes, userData, ipcMain, mainWindow, loadPage, dir, main, timeline },
   }
 }
 
@@ -766,9 +799,10 @@ const WAYS_IN = {
 test('main.js gives the place for the flows and openMain from the same require', async (t) => {
   const { main } = await startShell(t)
 
-  assert.deepEqual(Object.keys(main), ['flows', 'openMain'])
+  assert.deepEqual(Object.keys(main), ['flows', 'openMain', 'restoreRun'])
   assert.deepEqual(main.flows, { backup: null, restore: null })
   assert.equal(typeof main.openMain, 'function')
+  assert.equal(typeof main.restoreRun().run, 'function')
 })
 
 test('without both flows the menu, the windows and the page are as today', async (t) => {
@@ -1201,4 +1235,282 @@ test('while an update downloads no flow starts, and after it fails they do', asy
   await settle()
 
   assert.deepEqual(calls, [['backup']])
+})
+
+/* ---------- the restore: the run, and what the next start does with an interrupted one ---------- */
+
+const CREATED_AT = '2026-12-27T17:05:00Z'
+const NOT_FINISHED = 'A restauração não terminou. Seus dados estão como antes.'
+const RESTORED_ENV = 'FINORA_DESKTOP_RESTORED'
+
+function putData(folder, content) {
+  fs.mkdirSync(path.join(folder, 'global'), { recursive: true })
+  fs.writeFileSync(path.join(folder, 'PG_VERSION'), '16\n')
+  fs.writeFileSync(path.join(folder, 'global', 'pg_control'), content)
+}
+const control = (folder) => fs.readFileSync(path.join(folder, 'global', 'pg_control'), 'utf8')
+const dataOf = (dir) => control(path.join(dir, 'pgdata'))
+const recordOf = (dir) => readRecord(path.join(dir, 'restore-record.json'))
+const appWindows = (shell) => shell.opened.filter((window) => window.url === APP_URL)
+const messagesIn = (shell) => shell.boxes.map((box) => box.message)
+
+async function until(condition, what) {
+  for (let round = 0; round < 1000; round += 1) {
+    if (condition()) return
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  assert.fail(`it did not happen: ${what}`)
+}
+
+/** A data folder that this version used, as a restore left it at some point. */
+function interrupted(t, state, { pgdata = 'data', before, version = '1.0.0', ...extra } = {}) {
+  const dir = tempDir(t)
+  if (pgdata) putData(path.join(dir, 'pgdata'), pgdata)
+  if (before) putData(path.join(dir, 'pgdata-before-restore'), before)
+  fs.writeFileSync(path.join(dir, 'shell-state.json'), JSON.stringify({ lastRunVersion: version }))
+  if (state) {
+    writeRecord(path.join(dir, 'restore-record.json'), {
+      state,
+      hadData: true,
+      keep: false,
+      previousState: { lastRunVersion: '1.0.0' },
+      createdAt: CREATED_AT,
+      safetyCopy: null,
+      ...extra,
+    })
+  }
+  return dir
+}
+
+/** The app window painted; then the box of the recovery, closed, and the record it was about. */
+async function seen(shell) {
+  shell.mainWindow.emit('ready-to-show')
+  await until(() => shell.boxes.length === 1 && recordOf(shell.dir).status === 'missing', 'the box and the record gone')
+}
+
+/** A running app with data, and the restore asked in it, as far as the app window opening again. */
+async function restoring(t, options) {
+  const dir = interrupted(t, null, { pgdata: 'before' })
+  const shell = await startShell(t, { dir, ...options })
+  shell.mainWindow.emit('ready-to-show')
+  putData(path.join(dir, 'restore-work', 'pgdata'), 'restored')
+  require('../src/windows').showProgress('Restaurando…')
+  const run = shell.main.restoreRun().run({ createdAt: CREATED_AT })
+  await until(() => appWindows(shell).length === 2, 'the app window opened again')
+  return { shell, dir, run }
+}
+
+test('a restore in the running app: the restored API is told, nothing is backed up, T12 over the new window', async (t) => {
+  const { shell, dir, run } = await restoring(t)
+  appWindows(shell)[1].emit('ready-to-show')
+  const result = await run
+
+  assert.equal(result.text, 'T12')
+  assert.deepEqual(shell.spawned.map((env) => env[RESTORED_ENV]), [undefined, '1'])
+  assert.equal(shell.mainWindow.destroyed, true)
+  assert.deepEqual(shell.timeline, [
+    'app page',
+    'erased storage',
+    'erased cache',
+    'erased auth',
+    'erased code',
+    'app page',
+  ])
+  assert.deepEqual(shell.boxes, [{ window: appWindows(shell)[1], type: 'info', title: 'Finora', message: result.message }])
+  assert.match(result.message, /Os dados de 27\/12\/2026 às \d\dh05 foram restaurados/)
+  assert.ok(result.message.includes(result.safetyCopy))
+  assert.equal(dataOf(dir), 'restored')
+  assert.equal(fs.existsSync(path.join(dir, 'backups')), false)
+  assert.equal(recordOf(dir).status, 'missing')
+
+  shell.apiExits() // the restored API is watched as any other
+  assert.match(errorText(shell.loaded), /O Finora parou inesperadamente/)
+})
+
+const restoredFails = (env) => (env[RESTORED_ENV] ? { output: OTHER_FAILURE } : null)
+
+test('a restored API that ends: the data of before open again and the offline data stays', async (t) => {
+  const { shell, dir, run } = await restoring(t, { api: restoredFails })
+  appWindows(shell)[1].emit('ready-to-show')
+
+  assert.equal((await run).text, 'T11')
+  assert.deepEqual(shell.spawned.map((env) => env[RESTORED_ENV]), [undefined, '1', undefined])
+  assert.deepEqual(shell.timeline, ['app page', 'app page'])
+  assert.equal(dataOf(dir), 'before')
+  assert.match(messagesIn(shell)[0], /A cópia não pôde ser restaurada\. Seus dados estão como antes\./)
+})
+
+test('data of before from an older version are copied before the restore opens them', async (t) => {
+  const dir = interrupted(t, null, { pgdata: 'before' })
+  const shell = await startShell(t, { dir, api: restoredFails })
+  shell.mainWindow.emit('ready-to-show')
+  // As in the error window after an update that failed: the version recorded is the older one.
+  fs.writeFileSync(path.join(dir, 'shell-state.json'), JSON.stringify({ lastRunVersion: '0.9.0' }))
+  putData(path.join(dir, 'restore-work', 'pgdata'), 'restored')
+  require('../src/windows').showProgress('Restaurando…')
+
+  const run = shell.main.restoreRun().run({ createdAt: CREATED_AT, fromErrorWindow: true })
+  await until(() => appWindows(shell).length === 2, 'the app window opened again')
+  appWindows(shell)[1].emit('ready-to-show')
+
+  assert.equal((await run).text, 'T11')
+  assert.match(backupNames(dir).join(), /^pgdata-0\.9\.0-/)
+  assert.equal(control(path.join(dir, 'backups', backupNames(dir)[0])), 'before')
+  assert.equal(recordedVersion(dir), '1.0.0')
+})
+
+test('a stop asked during that copy cancels the start: no API is spawned', async (t) => {
+  const dir = interrupted(t, null, { pgdata: 'before' })
+  const shell = await startShell(t, { dir, api: restoredFails })
+  shell.mainWindow.emit('ready-to-show')
+  fs.writeFileSync(path.join(dir, 'shell-state.json'), JSON.stringify({ lastRunVersion: '0.9.0' }))
+  putData(path.join(dir, 'restore-work', 'pgdata'), 'restored')
+  const fsp = require('node:fs/promises')
+  const { cp } = fsp
+  t.mock.method(fsp, 'cp', async (...args) => {
+    await shell.close()
+    return cp(...args)
+  })
+
+  const result = await shell.main.restoreRun().run({ createdAt: CREATED_AT, fromErrorWindow: true })
+
+  assert.equal(result.apiMayStart, false)
+  assert.deepEqual(shell.spawned.map((env) => env[RESTORED_ENV]), [undefined, '1'])
+})
+
+test('the start ends an interrupted restore first, from every state of the record', async (t) => {
+  for (const [name, state, disk, data, message] of [
+    ['started, data of before moved', 'started', { pgdata: 'half', before: 'before' }, 'before', NOT_FINISHED],
+    ['started, nothing moved', 'started', { pgdata: 'before' }, 'before', NOT_FINISHED],
+    ['undone', 'undone', { pgdata: 'before' }, 'before', /Seus dados estão como antes/],
+    ['confirmed', 'confirmed', { pgdata: 'restored', before: 'before' }, 'restored', /foram restaurados/],
+    ['erased', 'erased', { pgdata: 'restored', before: 'before' }, 'restored', /foram restaurados/],
+  ]) {
+    await t.test(name, async (t) => {
+      const dir = interrupted(t, state, disk)
+      const shell = await startShell(t, { dir })
+
+      assert.equal(dataOf(dir), data)
+      assert.equal(fs.existsSync(path.join(dir, 'pgdata-before-restore')), false)
+      assert.deepEqual(shell.spawned.map((env) => env[RESTORED_ENV]), [undefined])
+      assert.equal(shell.timeline.at(-1), 'app page', 'erasing, when due, ended before the page')
+      assert.equal(shell.timeline.includes('erased storage'), state === 'confirmed')
+      assert.deepEqual(shell.boxes, [], 'no box before the window is shown')
+
+      await seen(shell)
+      if (typeof message === 'string') assert.equal(messagesIn(shell)[0], message)
+      else assert.match(messagesIn(shell)[0], message)
+      assert.equal(shell.boxes[0].window, shell.mainWindow)
+    })
+  }
+
+  await t.test('started without a data folder', async (t) => {
+    const dir = interrupted(t, 'started', { pgdata: 'half', hadData: false })
+    const shell = await startShell(t, { dir })
+
+    assert.equal(fs.existsSync(path.join(dir, 'pgdata')), false)
+    await seen(shell)
+    assert.match(messagesIn(shell)[0], /continua sem dados do Finora/)
+  })
+})
+
+test('with a new version too, the recovery comes first and then the update as today', async (t) => {
+  for (const [name, state, disk, copied] of [
+    // The restore had written the running version; the recovery puts the older one back.
+    ['put back', 'started', { pgdata: 'half', before: 'before', previousState: { lastRunVersion: '0.9.0' } }, 'before'],
+    ['finished, updated since', 'erased', { pgdata: 'restored', before: 'before', version: '0.9.0' }, 'restored'],
+  ]) {
+    await t.test(name, async (t) => {
+      const dir = interrupted(t, state, disk)
+      const shell = await startShell(t, { dir })
+
+      assert.equal(shell.loaded.at(-1), APP_URL)
+      assert.match(backupNames(dir).join(), /^pgdata-0\.9\.0-/)
+      assert.equal(control(path.join(dir, 'backups', backupNames(dir)[0])), copied)
+      assert.equal(recordedVersion(dir), '1.0.0')
+      await seen(shell)
+    })
+  }
+})
+
+test('the recovery comes before the port check', async (t) => {
+  const dir = interrupted(t, 'started', { pgdata: 'half', before: 'before' })
+  const shell = await startShell(t, { dir, refuse: { 27431: 'EADDRINUSE' } })
+
+  assert.match(errorText(shell.loaded), /porta 27431 já está em uso/)
+  assert.equal(dataOf(dir), 'before')
+  assert.equal(recordOf(dir).record.state, 'undone', 'not seen yet')
+})
+
+test('an older version is refused as before, with the interrupted restore left as it is', async (t) => {
+  const dir = interrupted(t, 'started', { pgdata: 'half', before: 'before', version: '2.0.0' })
+  const before = dataFiles(dir)
+  const shell = await startShell(t, { dir })
+
+  assert.match(errorText(shell.loaded), /é mais antiga/)
+  assert.deepEqual(dataFiles(dir), before)
+})
+
+test('offline data that cannot be erased at the start: T16 in the error window, every time', async (t) => {
+  const dir = interrupted(t, 'confirmed', { pgdata: 'restored', before: 'before' })
+
+  for (const launch of ['first', 'second']) {
+    await t.test(launch, async (t) => {
+      const shell = await startShell(t, { dir, eraseFails: true })
+
+      assert.match(errorText(shell.loaded), /não conseguiu apagar os dados offline antigos/)
+      assert.ok(errorText(shell.loaded).includes(path.join(dir, 'profile')))
+      assert.match(errorText(shell.loaded), /<\/p><p>Veja os registros em /)
+      assert.ok(shell.opened.at(-1).options.height > 300, 'room for whole paths')
+      assert.equal(shell.spawned.length, 0)
+      assert.equal(recordOf(dir).record.state, 'confirmed')
+    })
+  }
+})
+
+test('data of before that were put back and then do not start', async (t) => {
+  const putBack = () => {
+    const dir = interrupted(t, 'started', { pgdata: 'half', before: 'before' })
+    const safetyCopy = path.join(dir, 'safety.finora')
+    fs.writeFileSync(safetyCopy, 'copy')
+    const file = path.join(dir, 'restore-record.json')
+    writeRecord(file, { ...readRecord(file).record, safetyCopy })
+    return { dir, safetyCopy }
+  }
+
+  await t.test('T14, with the safety copy', async (t) => {
+    const { dir, safetyCopy } = putBack()
+    const shell = await startShell(t, { dir, api: { output: OTHER_FAILURE } })
+
+    assert.match(errorText(shell.loaded), /não conseguiu abrir os dados de antes/)
+    assert.ok(errorText(shell.loaded).includes(safetyCopy))
+    assert.deepEqual(shell.boxes, [])
+    assert.equal(recordOf(dir).record.state, 'undone')
+  })
+
+  await t.test('refused by the data lock', async (t) => {
+    const { dir } = putBack()
+    const shell = await startShell(t, { dir, api: { output: LOCK_LINE } })
+
+    assert.ok(errorText(shell.loaded).includes(DATA_IN_USE), errorText(shell.loaded))
+  })
+})
+
+test('one quit with a postmaster.pid that stays unreadable waits 10 s in all', async (t) => {
+  const dir = tempDir(t)
+  const shell = await startShell(t, { dir })
+  startOwnPostgres(dir, shell.machine)
+  const reads = failReads(t, 'postmaster.pid', 'EPERM')
+
+  await shell.close()
+  shell.quit()
+
+  assert.equal(shell.clock.waited, 10_000)
+  assert.deepEqual(shell.machine.actions, ['api spawn'])
+
+  reads.mock.restore() // readable by the time of an exit handler: what was left is still ended
+  shell.quit()
+
+  assert.deepEqual(shell.machine.actions, ['api spawn', 'pg_ctl stop'])
+  assert.equal(shell.clock.waited, 10_000)
 })
