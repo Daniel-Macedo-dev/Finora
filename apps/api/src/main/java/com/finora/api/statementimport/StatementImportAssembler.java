@@ -4,12 +4,16 @@ import com.finora.api.account.Account;
 import com.finora.api.category.Category;
 import com.finora.api.category.CategoryRepository;
 import com.finora.api.common.money.CurrencyCode;
+import com.finora.api.creditcard.CreditCard;
+import com.finora.api.creditcard.payment.InvoicePayment;
+import com.finora.api.creditcard.payment.InvoicePaymentRepository;
 import com.finora.api.statementimport.CategoryRuleEngine.RuleConfidence;
 import com.finora.api.statementimport.StatementImportDtos.BatchDetailResponse;
 import com.finora.api.statementimport.StatementImportDtos.BatchTotals;
 import com.finora.api.statementimport.StatementImportDtos.CsvMappingRequest;
 import com.finora.api.statementimport.StatementImportDtos.CsvMappingSuggestion;
 import com.finora.api.statementimport.StatementImportDtos.ItemResponse;
+import com.finora.api.statementimport.StatementImportDtos.MatchedInvoicePaymentSummary;
 import com.finora.api.statementimport.StatementImportDtos.MatchedTransactionSummary;
 import com.finora.api.statementimport.StatementImportDtos.StatementCurrencyContext;
 import com.finora.api.transaction.Transaction;
@@ -24,9 +28,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * Builds import responses with bulk lookups only: one query for the user's
- * categories, one for the matched transactions, one for the generated
- * transactions and one for the rules referenced by the page — never one
- * lookup per item.
+ * categories, one for the matched transactions, one for the matched invoice
+ * payments, one for the generated transactions and one for the rules
+ * referenced by the page — never one lookup per item.
  */
 @Component
 public class StatementImportAssembler {
@@ -34,13 +38,16 @@ public class StatementImportAssembler {
     private final CategoryRepository categories;
     private final TransactionRepository transactions;
     private final CategoryMappingRuleRepository rules;
+    private final InvoicePaymentRepository payments;
 
     public StatementImportAssembler(CategoryRepository categories,
                                     TransactionRepository transactions,
-                                    CategoryMappingRuleRepository rules) {
+                                    CategoryMappingRuleRepository rules,
+                                    InvoicePaymentRepository payments) {
         this.categories = categories;
         this.transactions = transactions;
         this.rules = rules;
+        this.payments = payments;
     }
 
     public BatchDetailResponse detail(StatementImportBatch batch, Account account,
@@ -117,6 +124,17 @@ public class StatementImportAssembler {
                 matched.put(transaction.getId(), transaction);
             }
         }
+        List<Long> paymentIds = items.stream()
+                .map(StatementImportItem::getMatchedPaymentId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, InvoicePayment> matchedPayments = new HashMap<>();
+        if (!paymentIds.isEmpty()) {
+            for (InvoicePayment payment : payments.findAllByUserIdAndIdIn(userId, paymentIds)) {
+                matchedPayments.put(payment.getId(), payment);
+            }
+        }
         List<Long> itemIds = items.stream().map(StatementImportItem::getId).toList();
         Map<Long, Transaction> generated = new HashMap<>();
         if (!itemIds.isEmpty()) {
@@ -128,6 +146,7 @@ public class StatementImportAssembler {
         return items.stream()
                 .map(item -> toResponse(item, currency, categoryNames, ruleById,
                         matched.get(item.getMatchedTransactionId()),
+                        matchedPayments.get(item.getMatchedPaymentId()),
                         generated.get(item.getId())))
                 .toList();
     }
@@ -135,7 +154,8 @@ public class StatementImportAssembler {
     private ItemResponse toResponse(StatementImportItem item, CurrencyCode currency,
                                     Map<Long, String> categoryNames,
                                     Map<Long, CategoryMappingRule> ruleById,
-                                    Transaction matchedTransaction, Transaction generated) {
+                                    Transaction matchedTransaction,
+                                    InvoicePayment matchedPayment, Transaction generated) {
         CategoryMappingRule matchedRule = item.getMatchedRuleId() == null ? null
                 : ruleById.get(item.getMatchedRuleId());
         return new ItemResponse(
@@ -175,6 +195,7 @@ public class StatementImportAssembler {
                         matchedTransaction.getCurrency(),
                         matchedTransaction.getType(),
                         matchedTransaction.getCategory().getName()),
+                matchedPayment == null ? null : paymentSummary(matchedPayment),
                 item.getStatus(),
                 item.getValidationCode(),
                 item.getValidationMessage(),
@@ -184,6 +205,12 @@ public class StatementImportAssembler {
                 item.getImportedAt(),
                 item.getUndoneAt(),
                 importable(item));
+    }
+
+    private static MatchedInvoicePaymentSummary paymentSummary(InvoicePayment payment) {
+        CreditCard card = payment.getInvoice().getCard();
+        return new MatchedInvoicePaymentSummary(
+                card.getName(), payment.getPaidOn(), payment.getAmount(), card.getCurrency());
     }
 
     /** Whether confirming now would try to materialize this item. */

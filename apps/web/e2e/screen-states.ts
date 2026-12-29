@@ -1276,6 +1276,23 @@ const CLICKED: ScreenState[] = [
   },
   {
     page: 'statement-import',
+    state: 'possible-duplicate-invoice-payment',
+    ...review(
+      {
+        ...possibleFare,
+        matchedInvoicePayment: {
+          cardName: 'Cartão Internacional Platinum de Viagens e Compras da Família Exemplo',
+          date: '2026-08-11',
+          amount: 5,
+          currency: 'BRL',
+        },
+      },
+      /^Possível duplicata/,
+    ),
+    requires: 'Pagamento de fatura já registrado',
+  },
+  {
+    page: 'statement-import',
     state: 'possible-duplicate-unmatched',
     ...review(possibleFare, /^Possível duplicata/),
     requires: /Um lançamento igual já foi importado nesta conta/,

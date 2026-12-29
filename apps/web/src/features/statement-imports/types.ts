@@ -142,6 +142,15 @@ export interface MatchedTransactionSummary {
   categoryName: string | null
 }
 
+/** Recorded invoice payment shown in duplicate review: cash that already left. */
+export interface MatchedInvoicePaymentSummary {
+  cardName: string
+  date: string
+  amount: number
+  /** Denomination of `amount`, from the paid card. */
+  currency: CurrencyCode
+}
+
 export interface StatementItem {
   id: number
   sourceIndex: number
@@ -169,6 +178,7 @@ export interface StatementItem {
   duplicateStatus: DuplicateStatus
   duplicateOverride: boolean
   matchedTransaction: MatchedTransactionSummary | null
+  matchedInvoicePayment?: MatchedInvoicePaymentSummary | null
   status: StatementImportItemStatus
   validationCode: string | null
   validationMessage: string | null
