@@ -8,6 +8,7 @@ import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { ErrorState, errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
+import { formatMoney } from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useConnection } from '../../offline/connection'
 import type { LateBill } from './billState'
@@ -261,13 +262,28 @@ export default function Occurrences({ commitment, late = null }: OccurrencesProp
     )
   }
 
+  // What running a date posts: the bill's amount today, whatever the date.
+  function materializeQuestion({ effectiveDate }: Occurrence) {
+    const question = `Executar "${commitment.description}" de ${formatDate(effectiveDate)}?`
+    // Planning only posts nothing (the API refuses it): there is no amount or place to name.
+    if (commitment.targetKind === 'PROJECTION_ONLY') {
+      return `${question} Um registro financeiro real será criado.`
+    }
+    const place =
+      commitment.targetKind === 'CREDIT_CARD_PURCHASE'
+        ? `no cartão ${commitment.creditCardName}`
+        : `em ${commitment.accountName}`
+    const posted = `${question} Serão lançados ${formatMoney(commitment.amount, commitment.currency)} ${place}.`
+    return effectiveDate < todayIso()
+      ? `${posted} É o valor atual do recorrente. Se o daquela data era outro, registre o lançamento e ligue-o a esta ocorrência.`
+      : posted
+  }
+
   const confirmCopy = confirming
     ? {
         materialize: {
           title: 'Executar ocorrência',
-          message: `Executar "${commitment.description}" de ${formatDate(
-            confirming.occurrence.effectiveDate,
-          )}? Um registro financeiro real será criado.`,
+          message: materializeQuestion(confirming.occurrence),
           label: 'Executar',
           danger: false,
         },
