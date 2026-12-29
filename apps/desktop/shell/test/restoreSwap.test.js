@@ -934,6 +934,80 @@ test('data in use in a put-back, a recovery or a left-over: nothing is touched',
   }
 })
 
+/** The data lock is not free for `ms` from the first look at it for which `from()` is true. */
+function lockHeld(w, ms, from = () => true) {
+  let since
+  w.inUse = () => from() && w.now - (since ??= w.now) < ms
+}
+
+test('a data lock still held after the restored API stopped is waited for: T11 in the same run', async () => {
+  const w = world()
+  w.healthy = false
+  lockHeld(w, 3_000, () => w.stops > 0)
+  assert.deepEqual(await restore(w), { text: 'T11', interrupted: false, apiMayStart: true, menu: false })
+  assert.deepEqual(w.starts, ['restored', 'before'])
+  assert.ok(same(paths.pgdata, 'before'))
+  assert.ok(w.now - NOW >= 3_000)
+  assert.deepEqual(w.violations, [])
+})
+
+test('a data lock that stays held after the restored API stopped: dataInUse after 10 s', async () => {
+  const w = world()
+  w.healthy = false
+  lockHeld(w, Infinity, () => w.stops > 0)
+  assert.deepEqual(await restore(w), IN_USE)
+  assert.equal(w.now - NOW, 10_000)
+  assert.ok(same(paths.pgdata, 'restored'))
+  assert.ok(same(paths.beforeRestore, 'before'))
+  assert.equal(stateOnDisk(), 'started')
+  assert.deepEqual(w.starts, ['restored'])
+})
+
+test('a data lock held for a moment before a write is waited for', async () => {
+  for (const [options, act, text] of [
+    [{}, restore, 'T12'],
+    [{ before: 'older' }, (w) => w.swap.clearLeftover(), null],
+    [{ before: 'older', record: record('erased', { safetyCopy: EARLIER }) }, (w) => w.swap.clearLeftover(), null],
+    [{ data: 'restored', before: 'before', record: record('started') }, nextStart, 'T11'],
+    [{ data: 'restored', before: 'before', record: record('erased', { safetyCopy: EARLIER }) }, nextStart, 'T12'],
+  ]) {
+    const w = world(options)
+    lockHeld(w, 3_000)
+    const result = await act(w)
+    assert.equal(result?.text ?? null, text)
+    assert.ok(w.now - NOW >= 3_000, String(text))
+    assert.deepEqual(w.violations, [])
+  }
+})
+
+test('a data lock that stays held is looked at for 10 seconds and said once', async () => {
+  for (const [options, act] of [
+    [{}, restore],
+    [{ before: 'older' }, (w) => w.swap.clearLeftover()],
+    [{ data: 'restored', before: 'before', record: record('started') }, nextStart],
+    [{ data: 'restored', before: 'before', record: record('erased', { safetyCopy: EARLIER }) }, nextStart],
+  ]) {
+    let looks = 0
+    const w = world({
+      ...options,
+      requireStopped(folder, log) {
+        looks += 1
+        log('POSTGRES LEFT RUNNING')
+        throw Object.assign(new Error('the data lock is not free'), { code: 'DATA_IN_USE' })
+      },
+    })
+    const data = () => print({ pgdata: print(tree(paths.pgdata)), before: print(tree(paths.beforeRestore)) })
+    const untouched = data()
+    assert.deepEqual(await act(w), IN_USE)
+    assert.equal(w.now - NOW, 10_000)
+    assert.ok(looks > 1)
+    assert.equal(data(), untouched)
+    assert.equal(w.copies, 0)
+    assert.equal(w.logs.filter((line) => line === 'POSTGRES LEFT RUNNING').length, 1)
+    assert.equal(w.logs.filter((line) => line.startsWith('RESTORE DATA IN USE')).length, 1)
+  }
+})
+
 test('the PostgreSQL check is the strict one of the cold backup by default', () => {
   assert.equal(defaultRequireStopped, requirePostgresStopped)
 })
@@ -1129,11 +1203,10 @@ test('an "erased" record that cannot be flushed: the folder of before is neither
 
 test('when the move cannot be written, the answer is what the record on disk says', async () => {
   const w = world({ data: 'restored', before: 'before', record: record('erased', { safetyCopy: EARLIER }) })
-  // The copy cannot be checked once, so the folder is to be kept; then only the new record fails.
+  // The copy cannot be checked, so the folder is to be kept; then only the new record fails.
   const { statSync, renameSync } = w.options.disk
-  let checks = 0
   w.options.disk.statSync = (target) => {
-    if (target === EARLIER && (checks += 1) === 1) throw diskError('EBUSY')
+    if (target === EARLIER) throw diskError('EBUSY')
     return statSync(target)
   }
   let repair = () => {}
@@ -1195,9 +1268,11 @@ test('without a safety copy that is there, the folder of before is moved, never 
         const w = world({ data: 'restored', before: 'before', record: record(state, { safetyCopy }) })
         if (name === 'cannot be checked') uncheckable(w, EARLIER)
         const result = await w.swap[entry]()
-        const moved = { text: 'T12b', createdAt: CREATED_AT, keptDir: KEPT, apiMayStart: true, menu: false }
+        // A copy that cannot be checked is tried for 10 seconds, and the folder is named after that.
+        const kept = name === 'cannot be checked' ? path.join(paths.safetyDir, 'pgdata-2026-01-02-030415') : KEPT
+        const moved = { text: 'T12b', createdAt: CREATED_AT, keptDir: kept, apiMayStart: true, menu: false }
         assert.deepEqual(result, entry === 'recover' ? moved : null, `${name} ${state} ${entry}`)
-        assert.ok(same(KEPT, 'before'), name)
+        assert.ok(same(kept, 'before'), name)
         assert.equal(fs.existsSync(paths.beforeRestore), false, name)
         assert.equal(readRecord(paths.recordFile).record.keep, true, name)
         assert.deepEqual(w.violations, [], name)
@@ -1219,6 +1294,25 @@ test('a folder of before without a copy that cannot be moved stays, and is never
   w.fault = () => {}
   assert.equal(await w.swap.clearLeftover(), null)
   assert.ok(same(KEPT, 'before'))
+})
+
+test('a safety copy that cannot be looked at for a moment counts: the folder of before is removed', async () => {
+  const w = world()
+  const { statSync } = w.options.disk
+  let failed = 0
+  w.options.disk.statSync = (target, ...rest) => {
+    if (target.endsWith('.finora') && failed === 0) {
+      failed += 1
+      throw diskError('EPERM')
+    }
+    return statSync(target, ...rest)
+  }
+  const result = await restore(w)
+  const safetyCopy = path.join(paths.safetyDir, `${SAFETY_NAME}.finora`)
+  assert.deepEqual(result, { text: 'T12', createdAt: CREATED_AT, safetyCopy, apiMayStart: true, menu: false })
+  assert.equal(failed, 1)
+  assert.equal(fs.existsSync(paths.beforeRestore), false)
+  assert.deepEqual(keptFolders(), [])
 })
 
 test('a safety copy that goes while the restore runs: the folder of before is kept', async () => {

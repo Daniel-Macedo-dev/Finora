@@ -14,11 +14,10 @@ const path = require('node:path')
 
 const { requirePostgresStopped } = require('./processes')
 const { flushFile, readRecord, removeRecord, writeRecord } = require('./restoreRecord')
+const { retry: retryFor } = require('./state')
 
 const defaultRequireStopped = requirePostgresStopped
 
-const DISK_WAIT_MS = 10_000
-const DISK_RETRY_MS = 250
 const PARTIAL_COPY = '.finora.partial'
 
 const defaultClock = {
@@ -102,10 +101,11 @@ function createRestoreSwap({
   }
 
   /** True only when the safety copy of the record is seen to be there. */
-  function hasCopy(record) {
+  async function hasCopy(record) {
     if (typeof record?.safetyCopy !== 'string') return false
     try {
-      return disk.statSync(record.safetyCopy).isFile()
+      const look = () => disk.statSync(record.safetyCopy).isFile()
+      return await retry(look, (error) => error.code === 'ENOENT')
     } catch (error) {
       log(`RESTORE SAFETY COPY NOT FOUND ${error.message}`)
       return false
@@ -113,32 +113,45 @@ function createRestoreSwap({
   }
 
   /** The data of before cannot be opened, or what is on disk cannot be resolved. */
-  function stuck(record, menu = false) {
-    const safetyCopy = hasCopy(record) ? record.safetyCopy : null
+  async function stuck(record, menu = false) {
+    const safetyCopy = (await hasCopy(record)) ? record.safetyCopy : null
     return answer(safetyCopy ? 'T14' : 'T14b', { safetyCopy }, false, menu)
   }
 
-  /** PostgreSQL stopped and the data lock free for this folder, or nothing may be done to it. */
+  /** What the PostgreSQL check said last, so that trying again does not repeat it. */
+  let checkLine = null
+  const logCheck = (line) => {
+    if (line !== checkLine) log(line)
+    checkLine = line
+  }
+
+  /**
+   * PostgreSQL stopped and the data lock free for this folder, or nothing may be done to it. Only
+   * called through retry.
+   */
   function hold(folder) {
     try {
-      requireStopped(folder, log)
+      requireStopped(folder, logCheck)
     } catch (error) {
-      log(`RESTORE DATA IN USE ${folder}: ${error.message}`)
-      throw Object.assign(error, { inUse: true })
+      throw Object.assign(error, { inUse: true, folder })
     }
   }
 
-  async function retry(action) {
-    const deadline = clock.now() + DISK_WAIT_MS
-    for (;;) {
-      try {
-        return action()
-      } catch (error) {
-        if (error.inUse || clock.now() >= deadline) throw error
-        await clock.sleep(DISK_RETRY_MS)
-      }
+  /** A data lock that is not free is waited for; any other refusal of hold is not. */
+  async function retry(action, final = () => false) {
+    checkLine = null
+    try {
+      return await retryFor(action, {
+        clock,
+        final: (error) => final(error) || (error.inUse && error.code !== 'DATA_IN_USE'),
+      })
+    } catch (error) {
+      if (error.inUse) log(`RESTORE DATA IN USE ${error.folder}: ${error.message}`)
+      throw error
     }
   }
+
+  const waitForHold = (folder) => retry(() => hold(folder))
 
   const rename = (from, to) =>
     retry(() => {
@@ -273,9 +286,9 @@ function createRestoreSwap({
    * removed only when its safety copy is there; else it is kept, from then on.
    */
   async function dispose(record) {
-    hold(paths.beforeRestore) // before anything is written
+    await waitForHold(paths.beforeRestore) // before anything is written
     await flushRecord()
-    if (!record.keep && hasCopy(record)) {
+    if (!record.keep && (await hasCopy(record))) {
       await removeFolder(paths.beforeRestore)
       return record
     }
@@ -291,7 +304,7 @@ function createRestoreSwap({
     }
     restoredResult = true
     const { createdAt } = record
-    const safetyCopy = hasCopy(record) ? record.safetyCopy : null
+    const safetyCopy = (await hasCopy(record)) ? record.safetyCopy : null
     // A folder that is still there without its copy is the data of before: say where it is.
     if (!record.keep && (!left || safetyCopy)) return answer('T12', { createdAt, safetyCopy }, true)
     return answer('T12b', { createdAt, keptDir: left ? paths.beforeRestore : record.keptDir }, true)
@@ -332,7 +345,7 @@ function createRestoreSwap({
   /** Puts the data of before back in place. Repeating it after an interruption is safe. */
   async function putBack(record, interrupted) {
     const hasBefore = exists(paths.beforeRestore)
-    if (hasBefore) hold(paths.beforeRestore) // before anything is removed
+    if (hasBefore) await waitForHold(paths.beforeRestore) // before anything is removed
     await flushRecord()
 
     // pgdata is restored data only when the data of before is elsewhere, or there was none.
@@ -396,7 +409,7 @@ function createRestoreSwap({
       // With no data folder, this may be the only data there is.
       if (exists(paths.pgdata)) {
         if (found.status === 'missing') {
-          hold(paths.beforeRestore)
+          await waitForHold(paths.beforeRestore)
           await moveToSafety(freeName('pgdata-', ''))
           return null
         }
@@ -472,7 +485,7 @@ function createRestoreSwap({
       // A folder of before here is an interrupted run: only the recovery may act on it.
       if (exists(paths.beforeRestore)) return stuck(record)
       if (record.hadData) {
-        hold(paths.pgdata)
+        await waitForHold(paths.pgdata)
         let safetyCopy
         let failure = null
         try {
@@ -522,7 +535,7 @@ function createRestoreSwap({
       result = await finish(record)
     } catch (error) {
       log(`RESTORE NOT FINISHED ${error.message}`)
-      result = stuck(record)
+      result = await stuck(record)
     }
     if (!result.apiMayStart) await stop()
     return result
