@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react'
 import { MissingRateNotice } from '../../components/CurrencyStat'
 import Money from '../../components/Money'
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { formatMonth } from '../../lib/format'
 import type { ConvertedTotal, CurrencyCode, CurrencyTotals } from '../../lib/money'
 import { baseFigure, collectRates } from './figures'
@@ -12,6 +13,13 @@ const SIDES: ReadonlyArray<{ type: FlowType; title: string; total: string }> = [
   { type: 'INCOME', title: 'Receitas', total: 'Total de receitas' },
   { type: 'EXPENSE', title: 'Despesas', total: 'Total de despesas' },
 ]
+
+// A row header and its amounts start at the top and wrap (each amount stays
+// whole). Below 640px the sheet lays the row out, so the cells take no padding.
+const ROW_HEAD = 'h-auto align-top font-semibold whitespace-normal max-sm:p-0'
+const ROW_VALUES = 'report-values align-top whitespace-normal max-sm:p-0'
+// Below 640px the sheet tints the total's row itself; the pointer leaves it so.
+const TOTAL_ROW = 'max-sm:hover:bg-muted'
 
 /**
  * The converted figure of one currency line, or the honest reason there is none.
@@ -60,18 +68,18 @@ function CurrencyLine({ cell, baseCurrency }: { cell: CurrencyCell; baseCurrency
 
 function CategoryRow({ category, baseCurrency }: { category: CategoryReport; baseCurrency: CurrencyCode }) {
   return (
-    <tr>
-      <th scope="row" className="report-category">
+    <TableRow>
+      <TableHead scope="row" className={`report-category ${ROW_HEAD}`}>
         {category.categoryName}
-      </th>
-      <td colSpan={2} className="report-values">
+      </TableHead>
+      <TableCell colSpan={2} className={ROW_VALUES}>
         <ul className="report-lines">
           {category.nativeByCurrency.map((cell) => (
             <CurrencyLine key={cell.currency} cell={cell} baseCurrency={baseCurrency} />
           ))}
         </ul>
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   )
 }
 
@@ -192,60 +200,61 @@ export default function MonthSection({ year, baseCurrency, report, open, onToggl
           return (
             <div key={type} className="report-side">
               <h3 className="report-side-title">{sideTitle}</h3>
-              <div className="table-wrap">
-                <table className="data report-table">
-                  <caption className="visually-hidden">
-                    {sideTitle} de {title}, por categoria e moeda
-                  </caption>
-                  <Columns />
-                  <thead>
-                    <tr>
-                      <th scope="col">Categoria</th>
-                      <th scope="col" className="num">
-                        Valor original
-                      </th>
-                      <th scope="col" className="num">
-                        Convertido para {baseCurrency}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((category) => (
-                      <CategoryRow
-                        key={`${category.type}-${category.categoryId ?? 'none'}`}
-                        category={category}
-                        baseCurrency={baseCurrency}
-                      />
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr>
-                      <th scope="row">{total}</th>
-                      <td colSpan={2} className="report-values">
-                        <TotalLines totals={totals} />
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
+              <Table className="data report-table caption-top">
+                <caption className="visually-hidden">
+                  {sideTitle} de {title}, por categoria e moeda
+                </caption>
+                <Columns />
+                <TableHeader className="[&_tr]:border-b-0">
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead scope="col">Categoria</TableHead>
+                    <TableHead scope="col" className="num text-right">
+                      Valor original
+                    </TableHead>
+                    <TableHead scope="col" className="num text-right">
+                      Convertido para {baseCurrency}
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((category) => (
+                    <CategoryRow
+                      key={`${category.type}-${category.categoryId ?? 'none'}`}
+                      category={category}
+                      baseCurrency={baseCurrency}
+                    />
+                  ))}
+                </TableBody>
+                {/* The cells draw the total's rule and ground, not the group. */}
+                <TableFooter className="border-t-0 bg-transparent">
+                  <TableRow className={TOTAL_ROW}>
+                    <TableHead scope="row" className={ROW_HEAD}>
+                      {total}
+                    </TableHead>
+                    <TableCell colSpan={2} className={ROW_VALUES}>
+                      <TotalLines totals={totals} />
+                    </TableCell>
+                  </TableRow>
+                </TableFooter>
+              </Table>
             </div>
           )
         })}
 
-        <div className="table-wrap report-result">
-          <table className="data report-table">
-            <caption className="visually-hidden">Resultado de {title}</caption>
-            <Columns />
-            <tbody>
-              <tr>
-                <th scope="row">Resultado do mês</th>
-                <td colSpan={2} className="report-values">
-                  <TotalLines totals={report.totals.monthResult} signed />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <Table className="data report-table caption-top" containerClassName="report-result">
+          <caption className="visually-hidden">Resultado de {title}</caption>
+          <Columns />
+          <TableBody>
+            <TableRow className={TOTAL_ROW}>
+              <TableHead scope="row" className={ROW_HEAD}>
+                Resultado do mês
+              </TableHead>
+              <TableCell colSpan={2} className={ROW_VALUES}>
+                <TotalLines totals={report.totals.monthResult} signed />
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
 
         <RatesUsed rates={rates} label={`Taxas usadas em ${monthName(year, report.month)}`} />
       </div>

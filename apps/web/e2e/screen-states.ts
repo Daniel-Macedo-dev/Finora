@@ -163,6 +163,23 @@ const staleMonth = abroad(
 )
 const unratedMonth = abroad([{ currency: 'USD', amount: 100, converted: unknownWorth }], unknownWorth, unknownWorth)
 
+/** A month of six-figure amounts, in reais and in dollars worth reais. */
+const largeMonth = (() => {
+  const spent = [
+    { currency: 'BRL', amount: 234567.89 },
+    { currency: 'USD', amount: 123456.78, converted: worth(666666.61, [rates[0]]) },
+  ]
+  const left = [{ currency: 'BRL', amount: 753086.43 }, { currency: 'USD', amount: -123456.78 }]
+  const expense = worth(901234.5, [rates[0]])
+  return {
+    byCategory: [
+      category(2, 'Salário', 'INCOME', [{ currency: 'BRL', amount: 987654.32 }]),
+      category(1, 'Reforma e manutenção da casa de praia da família no litoral', 'EXPENSE', spent, expense),
+    ],
+    totals: { income: totals(987654.32), expense: mixed(spent, expense), monthResult: mixed(left, worth(86419.82, [rates[0]])) },
+  }
+})()
+
 /** The 2026 report with movement only in the months given. */
 const annual = (moved: Record<number, { byCategory: object[]; totals: object }>, yearTotals: object) => ({
   'GET /reports/annual': {
@@ -846,6 +863,15 @@ const CLICKED: ScreenState[] = [
     path: '/reports',
     replies: annual({ 8: unratedMonth }, unratedMonth.totals),
     requires: /falta cotação de USD para BRL/,
+  },
+  // Six figures in reais and in foreign money, under a long category name.
+  {
+    page: 'reports',
+    state: 'large-amounts',
+    path: '/reports',
+    replies: annual({ 8: largeMonth }, largeMonth.totals),
+    whole: true,
+    requires: 'Reforma e manutenção da casa de praia da família no litoral',
   },
   {
     page: 'reports',
