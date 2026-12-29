@@ -580,7 +580,8 @@ public class CommitmentService {
      * occurrence, also when that week or month is still to come (a year only up
      * to yesterday). With a new cadence, every past one of a bill that has
      * history and, when it becomes monthly, those of a month already paid, owed
-     * or moved.
+     * or moved. An untouched row counts as no row from today on; before today
+     * it is late and stays with the person.
      */
     private void skipDatesNotOwed(Commitment commitment, CommitmentCadence previous,
                                        Map<LocalDate, CommitmentOccurrence> rows,
@@ -613,9 +614,13 @@ public class CommitmentService {
                 commitment.getDueDay(), commitment.getStartDate());
         for (LocalDate date : RecurrenceCalculator.occurrencesBetween(
                 schedule, today.minusDays(30), to)) {
-            if (!rows.containsKey(date) && notOwed.test(date)) {
-                CommitmentOccurrence row =
-                        new CommitmentOccurrence(commitment.getUserId(), commitment, date);
+            CommitmentOccurrence row = rows.get(date);
+            // An untouched row still ahead, as a skip taken back leaves it, is no more owed.
+            boolean open = row == null || !date.isBefore(today) && untouched(row);
+            if (open && notOwed.test(date)) {
+                if (row == null) {
+                    row = new CommitmentOccurrence(commitment.getUserId(), commitment, date);
+                }
                 row.markSkipped();
                 occurrences.save(row);
             }

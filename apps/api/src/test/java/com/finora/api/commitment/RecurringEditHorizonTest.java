@@ -655,6 +655,98 @@ class RecurringEditHorizonTest extends AbstractIntegrationTest {
         assertThat(processDue()).isEqualTo(1);
     }
 
+    // ── a skip taken back before the change ──────────────────────────────────
+
+    @Test
+    void aWeekSkippedAndBroughtBackIsNotPostedInAMonthAlreadyPaid() throws Exception {
+        Bill bill = weeklyMadeMonthlyAfterBringingBackTheEleventh();
+        List<String> before = entryDates();
+
+        setToday("2027-01-11");
+        assertThat(processDue()).isZero();
+        assertThat(statusOf(bill, "2027-01-11")).isEqualTo("SKIPPED");
+        setToday("2027-02-11");
+        assertThat(processDue()).isEqualTo(1);
+        assertThat(processDue()).isZero();
+        assertThat(entryDates()).hasSize(before.size() + 1).contains("2027-02-11");
+    }
+
+    @Test
+    void aDateBroughtBackIsSkippedAgainByANewStartInTheSameCadence() throws Exception {
+        Bill bill = postedUpToDecember();
+        setToday("2027-01-08");
+        assertThat(processDue()).isEqualTo(1);
+        bill.dueDay = 20;
+        bill.save();
+        assertThat(statusOf(bill, "2027-01-20")).isEqualTo("SKIPPED");
+        send(post(bill.url("/occurrences/2027-01-20/unskip")), null, 200);
+        List<String> before = entryDates();
+
+        bill.start = date("2026-01-06");
+        bill.save();
+
+        setToday("2027-01-20");
+        assertThat(processDue()).isZero();
+        assertThat(statusOf(bill, "2027-01-20")).isEqualTo("SKIPPED");
+        setToday("2027-02-20");
+        assertThat(processDue()).isEqualTo(1);
+        assertThat(processDue()).isZero();
+        assertThat(entryDates()).hasSize(before.size() + 1).contains("2027-02-20");
+    }
+
+    @Test
+    void aDateBroughtBackAfterTheChangeIsPostedOnceOnItsDay() throws Exception {
+        Bill bill = weeklyMadeMonthlyAfterBringingBackTheEleventh();
+        List<String> before = entryDates();
+
+        send(post(bill.url("/occurrences/2027-01-11/unskip")), null, 200);
+
+        setToday("2027-01-11");
+        assertThat(processDue()).isEqualTo(1);
+        assertThat(processDue()).isZero();
+        assertThat(entryDates()).hasSize(before.size() + 1).contains("2027-01-11");
+    }
+
+    @Test
+    void aLateDateBroughtBackStaysLateAfterTheChange() throws Exception {
+        setToday("2027-01-08");
+        Bill bill = new Bill();
+        bill.mode = "MANUAL";
+        bill.cadence = "WEEKLY";
+        bill.dueDay = null;
+        bill.start = date("2026-11-02");
+        bill.create();
+        skipAndBringBack(bill, "2027-01-11");
+        setToday("2027-01-15");
+
+        bill.cadence = "MONTHLY";
+        bill.dueDay = 11;
+        bill.save();
+
+        assertThat(statusOf(bill, "2027-01-11")).isEqualTo("SCHEDULED");
+        assertThat(overdue(bill)).contains("2027-01-11");
+    }
+
+    @Test
+    void aYearAlreadyPaidIsPostedAgainOnANewDateStillAhead() throws Exception {
+        Bill bill = new Bill();
+        bill.cadence = "YEARLY";
+        bill.dueDay = null;
+        bill.start = date("2026-01-10");
+        bill.create();
+        assertThat(processDue()).isEqualTo(2);
+        List<String> before = entryDates();
+        assertThat(before).contains("2027-01-10");
+
+        bill.start = date("2026-03-10");
+        bill.save();
+
+        setToday("2027-03-10");
+        assertThat(processDue()).isEqualTo(1);
+        assertThat(processDue()).isZero();
+        assertThat(entryDates()).hasSize(before.size() + 1).contains("2027-03-10");
+    }
+
     // ── a bill that stops running by itself ──────────────────────────────────
 
     private enum Stop { PAUSE_ACTION, PAUSE_EDIT, MANUAL }
@@ -845,6 +937,25 @@ class RecurringEditHorizonTest extends AbstractIntegrationTest {
             case MOVED -> send(post(url + "/reschedule"),
                     "{\"newDate\": \"%s\"}".formatted(movedTo), 200);
         }
+    }
+
+    private void skipAndBringBack(Bill bill, String scheduled) throws Exception {
+        send(post(bill.url("/occurrences/" + scheduled + "/skip")), null, 200);
+        send(post(bill.url("/occurrences/" + scheduled + "/unskip")), null, 200);
+    }
+
+    /** Mondays, paid up to 4 January; on the 8th it becomes monthly on day 11. */
+    private Bill weeklyMadeMonthlyAfterBringingBackTheEleventh() throws Exception {
+        setToday("2027-01-08");
+        Bill bill = weekly("2026-11-02");
+        processDue();
+        assertThat(entryDates()).contains("2027-01-04");
+        skipAndBringBack(bill, "2027-01-11");
+
+        bill.cadence = "MONTHLY";
+        bill.dueDay = 11;
+        bill.save();
+        return bill;
     }
 
     private void weeklyAndBackToDayTen(Bill bill) throws Exception {
