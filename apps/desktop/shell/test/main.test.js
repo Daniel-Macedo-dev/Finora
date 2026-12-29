@@ -185,6 +185,8 @@ async function startShell(
   const answers = [] // of the message boxes, in order (0 by default); a function is asked for its answer
   const choices = [] // of the save windows, in order (cancelled by default)
   const saves = [] // every save window
+  const picks = [] // of the open windows, in order: a file, or a function that answers (cancelled by default)
+  const opens = [] // every open window
   const cookies = [] // every cookie removed, as [url, name]
   const cleared = [] // every storage cleared
   const shutdowns = [] // every request to stop the API
@@ -193,7 +195,7 @@ async function startShell(
     if (!url.startsWith('data:')) return 'app window'
     const text = decodeURIComponent(url)
     if (text.includes('<h1>')) return 'error window'
-    return text.includes('cópia') ? 'progress' : 'loading'
+    return /cópia|Conferindo/.test(text) ? 'progress' : 'loading'
   }
   class BrowserWindow extends EventEmitter {
     constructor(options) {
@@ -304,6 +306,13 @@ async function startShell(
         const choice = choices.shift() ?? { canceled: true, filePath: '' }
         if (typeof choice === 'function') return choice()
         return typeof choice === 'string' ? { canceled: false, filePath: choice } : choice
+      },
+      showOpenDialog: async (window, options) => {
+        opens.push({ window, ...options })
+        order.push('open window')
+        const pick = picks.shift() ?? { canceled: true, filePaths: [] }
+        if (typeof pick === 'function') return pick()
+        return typeof pick === 'string' ? { canceled: false, filePaths: [pick] } : pick
       },
     },
     ipcMain,
@@ -436,7 +445,7 @@ async function startShell(
   return {
     ...{ events, probed, requested, loaded, spawned, machine, close, apiExits, clock, quit },
     ...{ opened, menus, boxes, userData, ipcMain, mainWindow, loadPage, dir, main, timeline },
-    ...{ order, hooks, places, answers, choices, saves, cookies, cleared, shutdowns, given },
+    ...{ order, hooks, places, answers, choices, saves, picks, opens, cookies, cleared, shutdowns, given },
     setApi: (next) => (behaviour = next),
   }
 }
@@ -867,7 +876,7 @@ test('main.js gives the place for the flows and openMain from the same require',
   assert.deepEqual(Object.keys(main), ['flows', 'openMain', 'restoreRun'])
   assert.deepEqual(Object.keys(main.flows), ['backup', 'restore'])
   assert.equal(typeof main.flows.backup, 'function')
-  assert.equal(main.flows.restore, null)
+  assert.equal(typeof main.flows.restore, 'function')
   assert.equal(typeof main.openMain, 'function')
   assert.equal(typeof main.restoreRun().run, 'function')
 })
@@ -875,8 +884,8 @@ test('main.js gives the place for the flows and openMain from the same require',
 test('without both flows the menu, the windows and the page are as today', async (t) => {
   const { flows } = fakeFlows()
   for (const [name, given] of [
-    ['no flow', null],
-    ['only the copy', { backup: flows.backup }],
+    ['no flow', { backup: null, restore: null }],
+    ['only the copy', { backup: flows.backup, restore: null }],
     ['only the restore', { backup: null, restore: flows.restore }],
   ]) {
     await t.test(name, async (t) => {
@@ -1205,8 +1214,8 @@ test('a flow that opens the app window again under its progress window sets the 
 test('without both flows the menu is set exactly once', async (t) => {
   const { flows } = fakeFlows()
   for (const [name, given] of [
-    ['no flow', null],
-    ['only the copy', { backup: flows.backup }],
+    ['no flow', { backup: null, restore: null }],
+    ['only the copy', { backup: flows.backup, restore: null }],
     ['only the restore', { backup: null, restore: flows.restore }],
   ]) {
     await t.test(name, async (t) => {
@@ -1254,8 +1263,8 @@ function fakeUpdates() {
 test('without both flows a check during an update says what it says today', async (t) => {
   const { flows } = fakeFlows()
   for (const [name, given] of [
-    ['no flow', null],
-    ['only the copy', { backup: flows.backup }],
+    ['no flow', { backup: null, restore: null }],
+    ['only the copy', { backup: flows.backup, restore: null }],
     ['only the restore', { backup: null, restore: flows.restore }],
   ]) {
     await t.test(name, async (t) => {
@@ -2414,5 +2423,426 @@ test('a quit or a crash while a box is open ends the flow there', async (t) => {
         assert.deepEqual(fs.readdirSync(s.out), [])
       })
     }
+  }
+})
+
+/* ---------- the restore the person asks for (restoreFlow.js), by the real main.js ---------- */
+
+const RESTORE = 1 // "Restaurar"
+const COPY_DATE = new Date(2026, 11, 27, 14, 5) // CREATED_AT
+const SHOWN_DATE = '27/12/2026 às 14h05'
+const RESTORE_TITLE = 'Restaurar cópia de segurança'
+const questionLine = (version = '1.0.0') => `box Cópia de ${SHOWN_DATE}, feita no Finora ${version}.`
+
+/** A real copy, made by backupMake.js, of a data folder whose control file holds `content`. */
+async function realCopy(t, { content = 'restored', appVersion = '1.0.0' } = {}) {
+  const source = tempDir(t)
+  putData(source, content)
+  const target = path.join(tempDir(t), 'copia.finora')
+  const { makeBackup } = require('../src/backupMake')
+  const quiet = { log: () => {}, requireStopped: () => {} }
+  await makeBackup({ pgdata: source, target, appVersion, clock: () => COPY_DATE, ...quiet })
+  return target
+}
+
+/** A copy written by hand: the manifest of a real one with `changes`, and this control file. */
+async function forgedCopy(t, { changes = {}, content = 'restored' } = {}) {
+  const yazl = require('yazl')
+  const { openBackup } = require('../src/backupOpen')
+  const { manifest } = await openBackup({ file: await realCopy(t), appVersion: '1.0.0' })
+  const zip = new yazl.ZipFile()
+  zip.addBuffer(Buffer.from(JSON.stringify({ ...manifest, ...changes })), 'manifest.json')
+  zip.addBuffer(Buffer.from('16\n'), 'pgdata/PG_VERSION')
+  zip.addBuffer(Buffer.from(content), 'pgdata/global/pg_control')
+  zip.end()
+  const target = path.join(tempDir(t), 'forged.finora')
+  await require('node:stream/promises').pipeline(zip.outputStream, fs.createWriteStream(target))
+  return target
+}
+
+/** `instead` stands for the first call of fsp[name] that `applies` to its arguments. */
+function onFirst(t, name, applies, instead) {
+  const real = fsp[name]
+  let done = false
+  t.mock.method(fsp, name, async (...args) => {
+    if (done || !applies(...args)) return real(...args)
+    done = true
+    return instead(() => real(...args))
+  })
+}
+
+/** The app open over a data folder, with the flows of main.js. A window opened from here on is shown. */
+async function startRestore(t) {
+  const dir = copyableData(t)
+  const shell = await startShell(t, { dir })
+  shell.mainWindow.emit('ready-to-show')
+  shell.hooks.appWindow = (window) =>
+    setImmediate(() => {
+      shell.order.push('shown')
+      window.emit('ready-to-show')
+    })
+  shell.order.length = 0
+  const work = path.join(dir, 'restore-work')
+  const restore = (request = {}) => shell.main.flows.restore(request)
+  return { ...shell, work, restore, before: database(dir) }
+}
+
+/** The app went on as it was: never stopped, the database as before, nothing unpacked left. */
+function assertUntouched(s) {
+  const harmless = (step) => step.startsWith('box ') || ['open window', 'progress', 'closed progress'].includes(step)
+  assert.deepEqual(
+    s.order.filter((step) => !harmless(step)),
+    [],
+  )
+  assert.equal(s.spawned.length, 1)
+  assert.equal(s.shutdowns.length, 0)
+  assert.deepEqual(s.cookies, [])
+  assert.deepEqual(s.cleared, [])
+  assert.deepEqual(database(s.dir), s.before)
+  assert.equal(fs.existsSync(s.work), false)
+}
+
+test('restore: cancel at the open window changes nothing', async (t) => {
+  const s = await startRestore(t)
+
+  await s.restore()
+
+  assert.deepEqual(s.order, ['open window'])
+  assertUntouched(s)
+  const [open] = s.opens
+  assert.equal(open.window, s.mainWindow)
+  assert.equal(open.title, RESTORE_TITLE)
+  assert.deepEqual(open.filters, [{ name: 'Cópia de segurança do Finora (*.finora)', extensions: ['finora'] }])
+  assert.deepEqual(open.properties, ['openFile'])
+})
+
+test('restore: a file that is refused gets its text and the open window again, and a right one works', async (t) => {
+  const notPrepared = (s) => messages.restore.notPrepared(path.join(s.dir, 'logs'))
+  for (const [name, choose, text] of [
+    ['T7a, it cannot be read', (t, s) => path.join(s.dir, 'gone.finora'), () => messages.restore.unreadable],
+    [
+      'T7b, not a copy',
+      (t) => {
+        const file = path.join(tempDir(t), 'notes.finora')
+        fs.writeFileSync(file, 'some notes')
+        return file
+      },
+      () => messages.restore.notACopy,
+    ],
+    [
+      'T7c, cut short',
+      async (t) => {
+        const file = await realCopy(t)
+        fs.truncateSync(file, fs.statSync(file).size - 40)
+        return file
+      },
+      () => messages.restore.damaged,
+    ],
+    ['T7c, found while unpacking', (t) => forgedCopy(t, { content: 'Restored' }), () => messages.restore.damaged],
+    ['T7d, a newer Finora', (t) => realCopy(t, { appVersion: '9.0.0' }), () => messages.restore.newer],
+    ['T7e, another PostgreSQL', (t) => forgedCopy(t, { changes: { postgresMajor: 17 } }), () => messages.restore.otherPostgres],
+    [
+      'T7f, it cannot be unpacked',
+      (t, s) => {
+        const into = path.join(s.work, 'pgdata')
+        onFirst(t, 'mkdir', (folder) => folder === into, failWith('EPERM'))
+        return realCopy(t)
+      },
+      notPrepared,
+    ],
+    [
+      'T13, no space',
+      (t) => {
+        onFirst(t, 'statfs', () => true, async () => ({ bavail: 10, bsize: MB }))
+        return realCopy(t)
+      },
+      (s) => `Falta espaço em ${path.parse(s.dir).root}: são necessários 51 MB e há 10 MB livres. Nada foi alterado.`,
+    ],
+  ]) {
+    await t.test(name, async (t) => {
+      const s = await startRestore(t)
+      const refused = await choose(t, s)
+      const good = await realCopy(t)
+      const startDir = path.dirname(good)
+      s.picks.push(refused, good)
+      let atBox
+      s.answers.push(() => {
+        atBox = { work: fs.existsSync(s.work), progress: require('../src/windows').hasProgress() }
+        return 0
+      }, RESTORE)
+
+      await s.restore({ startDir })
+
+      assert.deepEqual(atBox, { work: false, progress: false })
+      assert.deepEqual(boxTexts(s).slice(0, 2), [text(s), messages.restore.question(SHOWN_DATE, '1.0.0')])
+      assert.equal(s.boxes[0].window, s.mainWindow)
+      assert.equal(s.boxes[0].title, RESTORE_TITLE)
+      assert.deepEqual(s.order.slice(0, 5), [
+        'open window',
+        'progress',
+        'closed progress',
+        `box ${text(s).split('\n')[0]}`,
+        'open window',
+      ])
+      assert.deepEqual(
+        s.opens.map((open) => open.defaultPath),
+        [startDir, startDir],
+      )
+      assert.equal(s.shutdowns.length, 1)
+      assert.equal(dataOf(s.dir), 'restored')
+    })
+  }
+})
+
+test('restore: cancel at the question removes what was unpacked, and a second restore works', async (t) => {
+  const s = await startRestore(t)
+  const good = await realCopy(t)
+  s.picks.push(good)
+  let unpacked
+  s.answers.push(() => {
+    unpacked = control(path.join(s.work, 'pgdata'))
+    return 0
+  })
+
+  await s.restore()
+
+  assert.equal(unpacked, 'restored')
+  assert.deepEqual(s.order, ['open window', 'progress', 'closed progress', questionLine()])
+  assertUntouched(s)
+
+  s.picks.push(good)
+  s.answers.push(RESTORE)
+  await s.restore()
+
+  assert.equal(dataOf(s.dir), 'restored')
+})
+
+test('restore: what an earlier choice left in restore-work does not refuse the next one', async (t) => {
+  const s = await startRestore(t)
+  putData(path.join(s.work, 'pgdata'), 'left behind')
+  s.picks.push(await realCopy(t))
+  s.answers.push(RESTORE)
+
+  await s.restore()
+
+  assert.deepEqual(boxTexts(s)[0], messages.restore.question(SHOWN_DATE, '1.0.0'))
+  assert.equal(dataOf(s.dir), 'restored')
+})
+
+test('restore: refused before the app stops, it says so, and the next one works', async (t) => {
+  const s = await startRestore(t)
+  const good = await realCopy(t)
+  const record = path.join(s.dir, 'restore-record.json')
+  writeRecord(record, {
+    state: 'started',
+    hadData: true,
+    keep: false,
+    previousState: { lastRunVersion: '1.0.0' },
+    createdAt: CREATED_AT,
+    safetyCopy: null,
+  })
+  s.picks.push(good)
+  s.answers.push(RESTORE)
+
+  await s.restore()
+
+  assert.deepEqual(s.order, [
+    'open window',
+    'progress',
+    'closed progress',
+    questionLine(),
+    'progress',
+    'closed progress',
+    'box A cópia não pôde ser restaurada. Seus dados estão como antes.',
+  ])
+  assertUntouched(s)
+
+  fs.rmSync(record)
+  s.picks.push(good)
+  s.answers.push(RESTORE)
+  await s.restore()
+
+  assert.equal(dataOf(s.dir), 'restored')
+})
+
+test('restore: the app ending before the sequence starts ends it there, with nothing unpacked left', async (t) => {
+  const chosen = (file) => ({ canceled: false, filePaths: [file] })
+  const inWork = (s) => (file) => String(file).startsWith(path.join(s.work, 'pgdata'))
+  const thenEnd = (s) => (real) => (s.apiExits(), real())
+  for (const [name, arrange, boxes] of [
+    ['the API ends at the open window', (t, s, file) => s.picks.push(() => (s.apiExits(), chosen(file))), 0],
+    [
+      'the API ends while the space is measured',
+      (t, s, file) => {
+        onFirst(t, 'statfs', () => true, thenEnd(s))
+        s.picks.push(file)
+      },
+      0,
+    ],
+    [
+      'the API ends while the copy is unpacked',
+      (t, s, file) => {
+        onFirst(t, 'open', inWork(s), thenEnd(s))
+        s.picks.push(file)
+      },
+      0,
+    ],
+    [
+      'the API ends while an unpacking fails',
+      (t, s, file) => {
+        onFirst(t, 'open', inWork(s), () => (s.apiExits(), failWith('EPERM')()))
+        s.picks.push(file)
+      },
+      0,
+    ],
+    [
+      'the API ends at the question',
+      (t, s, file) => {
+        s.picks.push(file)
+        s.answers.push(() => (s.apiExits(), RESTORE))
+      },
+      1,
+    ],
+    [
+      'the app quits at the question',
+      (t, s, file) => {
+        s.picks.push(file)
+        s.answers.push(async () => (await s.close(), RESTORE))
+      },
+      1,
+    ],
+  ]) {
+    await t.test(name, async (t) => {
+      const s = await startRestore(t)
+      arrange(t, s, await realCopy(t))
+
+      await s.restore()
+
+      assert.equal(s.boxes.length, boxes)
+      assert.equal(s.opens.length, 1)
+      assert.ok(s.order.filter((step) => step === 'progress').length <= 1, s.order.join(', '))
+      assert.equal(s.spawned.length, 1)
+      assert.deepEqual(database(s.dir), s.before)
+      assert.equal(fs.existsSync(s.work), false)
+    })
+  }
+})
+
+test('restore: nothing happens without an app window or while the app is ending', async (t) => {
+  for (const [name, end] of [
+    ['no app window', () => require('../src/windows').closeMain()],
+    ['the error window is up', (s) => s.apiExits()],
+  ]) {
+    await t.test(name, async (t) => {
+      const s = await startRestore(t)
+      end(s)
+
+      await s.restore()
+
+      assert.deepEqual(s.opens, [])
+      assert.deepEqual(s.boxes, [])
+    })
+  }
+})
+
+test('restore: a removal that fails is logged and does not hide why the file was refused', async (t) => {
+  const s = await startRestore(t)
+  const file = path.join(tempDir(t), 'notes.finora')
+  fs.writeFileSync(file, 'some notes')
+  const { rm } = fsp
+  t.mock.method(fsp, 'rm', (target, options) => (target === s.work ? failWith('EPERM')() : rm(target, options)))
+  s.picks.push(file)
+
+  await s.restore()
+
+  assert.deepEqual(boxTexts(s), [messages.restore.notACopy])
+  assert.ok(shellLog(s).some((line) => line.includes('RESTORE NOT PREPARED T7b')))
+  assert.ok(shellLog(s).some((line) => line.includes('RESTORE WORK NOT REMOVED EPERM')))
+})
+
+test('restore: a good one from the menu and from the page runs the sequence once, then tells it', async (t) => {
+  for (const way of ['menu restore', 'page restore']) {
+    await t.test(way, async (t) => {
+      const s = await startRestore(t)
+      const good = await realCopy(t, { appVersion: '0.9.0' })
+      const runs = t.mock.method(s.main.restoreRun(), 'run')
+      s.picks.push(good)
+      s.answers.push(RESTORE)
+      const set = s.menus.length
+
+      WAYS_IN[way](s, s.loadPage())
+      await until(() => s.menus.length > set, 'the flow is over')
+
+      assert.deepEqual(s.order, [
+        'open window',
+        'progress',
+        'closed progress',
+        questionLine('0.9.0'),
+        'progress',
+        'closed app window',
+        'shutdown request',
+        'api exit',
+        'api spawn',
+        'app window',
+        'shown',
+        'closed progress',
+        `box Os dados de ${SHOWN_DATE} foram restaurados. Entre com o usuário e a senha daquele dia.`,
+      ])
+      const progressTexts = s.loaded
+        .flatMap((url) => [...decodeURIComponent(url).matchAll(/<p>((?:Conferindo|Restaurando)[^<]*)<\/p>/g)])
+        .map((found) => found[1])
+      assert.deepEqual(progressTexts, ['Conferindo o arquivo…', 'Restaurando a cópia de segurança…'])
+      assert.deepEqual(s.boxes[0], {
+        window: s.mainWindow,
+        type: 'question',
+        title: RESTORE_TITLE,
+        message: messages.restore.question(SHOWN_DATE, '0.9.0'),
+        buttons: ['Cancelar', 'Restaurar'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      })
+      assert.equal(s.opens[0].defaultPath, undefined)
+      assert.deepEqual(
+        runs.mock.calls.map((call) => call.arguments),
+        [[{ createdAt: CREATED_AT, copyPath: good, fromErrorWindow: false }]],
+      )
+      assert.equal(s.boxes[1].window, appWindow(s))
+      assert.notEqual(appWindow(s), s.mainWindow)
+      assert.deepEqual(
+        s.spawned.map((env) => env[RESTORED_ENV]),
+        [undefined, '1'],
+      )
+      assert.equal(dataOf(s.dir), 'restored')
+      assert.equal(fs.existsSync(s.work), false)
+      assert.equal(require('../src/windows').hasProgress(), false)
+      assert.deepEqual(labels(s), WITH_BEFORE) // the safety copy it made
+    })
+  }
+})
+
+test('restore: main.js gives both flows, and "the data of before" starts in its folder', async (t) => {
+  for (const [name, kept] of [
+    ['without a safety copy', false],
+    ['with a safety copy', true],
+  ]) {
+    await t.test(name, async (t) => {
+      const dir = tempDir(t)
+      if (kept) writeSafetyCopy(dir)
+      const shell = await startShell(t, { dir })
+      shell.mainWindow.emit('ready-to-show')
+
+      assert.deepEqual(labels(shell), kept ? WITH_BEFORE : WITHOUT_BEFORE)
+      const page = shell.loadPage()
+      assert.deepEqual(Object.keys(page), ['requestBackup', 'requestRestore'])
+      if (kept) click(shell, BEFORE_ITEM)
+      else page.requestRestore()
+      await settle()
+
+      assert.deepEqual(
+        shell.opens.map((open) => open.defaultPath),
+        [kept ? safetyDirOf(dir) : undefined],
+      )
+    })
   }
 })

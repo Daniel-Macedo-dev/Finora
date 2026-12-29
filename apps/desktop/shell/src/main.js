@@ -16,6 +16,7 @@ const { isOwnOrigin } = require('./navigation')
 const { createOperationLock } = require('./operation')
 const { checkListenPort } = require('./port')
 const { stopPostgresFromPidFile, waitForDataLock } = require('./processes')
+const { createRestoreFlow } = require('./restoreFlow')
 const { createRestoreRun } = require('./restoreRun')
 const { removeElectronShortcut } = require('./startMenu')
 const { readState, writeState } = require('./state')
@@ -48,15 +49,17 @@ let stopsAsked = 0 // a stop asked before the API is spawned cancels that start
 // function whose promise settles when its operation is over (its result closed, or cancelled);
 // `restore` gets { startDir }. Nothing of them is offered until both are here.
 const flows = { backup: null, restore: null }
+const appEnding = () => shuttingDown || errorShown
 flows.backup = createBackupFlow({
   paths,
   log,
   openMain,
   stop: stopApi,
   restart: restartApi,
-  over: () => shuttingDown || errorShown,
+  over: appEnding,
   dataInUse: () => showError(messages.dataInUse),
 })
+flows.restore = createRestoreFlow({ paths, log, restoreRun: () => restoreRun, over: appEnding })
 const hasFlows = () => typeof flows.backup === 'function' && typeof flows.restore === 'function'
 const operation = createOperationLock()
 const PAGE_CHANNEL = 'finora:operation' // also in preload.js
