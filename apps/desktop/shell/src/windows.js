@@ -160,11 +160,15 @@ function closeProgress() {
   if (alive(progress)) progress.destroy() // no 'close' event: this one is not refused
 }
 
-/** The error window replaces every other window; closing it ends the app. */
+/**
+ * The error window replaces every other window; closing it ends the app. A blank line in the text
+ * starts a new paragraph; such a text, which may name whole paths, gets a taller window.
+ */
 function showError(text) {
+  const paragraphs = String(text).split('\n\n')
   const win = new BrowserWindow({
     width: 540,
-    height: 300,
+    height: paragraphs.length > 1 ? 440 : 300,
     resizable: false,
     minimizable: false,
     maximizable: false,
@@ -179,11 +183,8 @@ function showError(text) {
   win.on('closed', () => {
     errorWindow = null
   })
-  win.loadURL(
-    dataUrl(
-      `<main><h1>Finora</h1><p>${escapeHtml(text)}</p><p class="hint">${escapeHtml(messages.closeToExit)}</p></main>`,
-    ),
-  )
+  const body = paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join('')
+  win.loadURL(dataUrl(`<main><h1>Finora</h1>${body}<p class="hint">${escapeHtml(messages.closeToExit)}</p></main>`))
   // Created first, so the window count never drops to zero in between.
   closeProgress() // before the app window: while open, it refuses that closing
   for (const other of [loading, main]) if (alive(other)) other.close()

@@ -940,15 +940,46 @@ function lockHeld(w, ms, from = () => true) {
   w.inUse = () => from() && w.now - (since ??= w.now) < ms
 }
 
+/** As lockHeld, for the data folder alone: a look at another folder finds the lock free. */
+function lockHeldOnData(w, ms, from) {
+  let since
+  w.inUse = (folder) => folder === paths.pgdata && from() && w.now - (since ??= w.now) < ms
+}
+
 test('a data lock still held after the restored API stopped is waited for: T11 in the same run', async () => {
   const w = world()
   w.healthy = false
-  lockHeld(w, 3_000, () => w.stops > 0)
+  // Only the removal of the restored data meets the lock: it must wait by itself.
+  lockHeldOnData(w, 3_000, () => w.stops > 0)
   assert.deepEqual(await restore(w), { text: 'T11', interrupted: false, apiMayStart: true, menu: false })
   assert.deepEqual(w.starts, ['restored', 'before'])
   assert.ok(same(paths.pgdata, 'before'))
   assert.ok(w.now - NOW >= 3_000)
   assert.deepEqual(w.violations, [])
+})
+
+test('a data lock taken after the safety copy is waited for by the rename', async () => {
+  const w = world()
+  lockHeldOnData(w, 3_000, () => w.copies > 0)
+  assert.equal((await restore(w)).text, 'T12')
+  assert.ok(same(paths.pgdata, 'restored'))
+  assert.ok(w.now - NOW >= 3_000)
+  assert.deepEqual(w.violations, [])
+})
+
+test('a PostgreSQL check that refuses for another reason is not waited for', async () => {
+  let looks = 0
+  const w = world({
+    requireStopped() {
+      looks += 1
+      throw new Error('PostgreSQL is still running and could not be stopped')
+    },
+  })
+  assert.deepEqual(await restore(w), IN_USE)
+  assert.equal(looks, 1)
+  assert.equal(w.now - NOW, 0)
+  assert.ok(same(paths.pgdata, 'before'))
+  assert.equal(w.copies, 0)
 })
 
 test('a data lock that stays held after the restored API stopped: dataInUse after 10 s', async () => {
