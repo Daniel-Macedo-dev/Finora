@@ -342,7 +342,7 @@ class StatementImportRepeatedRowTest extends AbstractIntegrationTest {
         confirmWithCategories(first);
         assertThat(transactionCount()).isEqualTo(2);
 
-        long second = uploadCsv(different);
+        long second = uploadCsv(different.replace("metro", "trem"));
         assertClasses(second, "POSSIBLE_DUPLICATE", "UNIQUE");
         patchItem(second, 2, "{\"description\": \"Passagem de onibus\"}");
         assertClasses(second, "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
@@ -475,7 +475,158 @@ class StatementImportRepeatedRowTest extends AbstractIntegrationTest {
         assertThat(transactionCount()).isEqualTo(2);
     }
 
+    // ── A row edited before it was imported ─────────────────────────────────
+
+    private static final String ONE_FARE = "05/06/2026;Passagem de onibus;-5,00\n";
+
+    @Test
+    void aRowImportedWithAnEditedDescriptionAsksWhenTheFileComesAgain() throws Exception {
+        assertEditedRowAsksWhenTheFileComesAgain("{\"description\": \"Ida ao trabalho\"}");
+    }
+
+    @Test
+    void aRowImportedWithAnEditedAmountAsksWhenTheFileComesAgain() throws Exception {
+        assertEditedRowAsksWhenTheFileComesAgain("{\"amount\": 6.50}");
+    }
+
+    @Test
+    void aRowImportedWithAnEditedDateAsksWhenTheFileComesAgain() throws Exception {
+        assertEditedRowAsksWhenTheFileComesAgain("{\"postedDate\": \"2026-06-15\"}");
+    }
+
+    @Test
+    void importAnywaySavesAnEditedRowExactlyOnceMore() throws Exception {
+        importEdited("{\"description\": \"Ida ao trabalho\"}");
+
+        long second = uploadCsv(ONE_FARE);
+        assertClasses(second, "POSSIBLE_DUPLICATE");
+        selectCategories(second);
+        override(second, 1);
+        confirm(second);
+        confirm(second);
+
+        assertThat(transactionCount()).isEqualTo(2);
+    }
+
+    @Test
+    void editingTheNewRowDoesNotMakeItUniqueAndADecisionAfterTheEditCounts()
+            throws Exception {
+        importEdited("{\"description\": \"Ida ao trabalho\"}");
+        long second = uploadCsv(ONE_FARE);
+        selectCategories(second);
+        override(second, 1);
+
+        patchItem(second, 1, "{\"description\": \"Volta para casa\", \"amount\": 8.00}");
+
+        assertAsksAgainAndSavesNothing(second, 1);
+        override(second, 1);
+        confirm(second);
+        assertThat(transactionCount()).isEqualTo(2);
+    }
+
+    @Test
+    void anEditedRowImportedSinceTheUploadIsNotSavedByTheConfirmation() throws Exception {
+        long first = uploadCsv(ONE_FARE);
+        long second = uploadCsv(ONE_FARE);
+        patchItem(first, 1, "{\"description\": \"Ida ao trabalho\"}");
+        confirmWithCategories(first);
+
+        confirmWithCategories(second);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertClasses(second, "POSSIBLE_DUPLICATE");
+    }
+
+    @Test
+    void theOriginalsOfAnotherAccountOrAnotherUserRaiseNoQuestion() throws Exception {
+        importEdited("{\"description\": \"Ida ao trabalho\"}");
+
+        long otherAccount = createAccount("Conta Reserva");
+        long moved = uploadCsv(ONE_FARE);
+        changeAccount(moved, otherAccount);
+        assertClasses(moved, "UNIQUE");
+
+        user = registerUser("Outra Importadora");
+        accountId = createAccount("Conta Corrente");
+        assertClasses(uploadCsv(ONE_FARE), "UNIQUE");
+    }
+
+    @Test
+    void anUndoneEditedRowRaisesNoQuestion() throws Exception {
+        long first = importEdited("{\"description\": \"Ida ao trabalho\"}");
+        undo("/api/statement-imports/%d/undo".formatted(first));
+
+        assertClasses(uploadCsv(ONE_FARE), "UNIQUE");
+    }
+
+    @Test
+    void aRowWithAnotherAmountThanTheOriginalRaisesNoQuestion() throws Exception {
+        importEdited("{\"description\": \"Ida ao trabalho\"}");
+
+        assertClasses(uploadCsv("05/06/2026;Passagem de onibus;-7,00\n"), "UNIQUE");
+    }
+
+    @Test
+    void aRowEditedIntoAnotherSavedPurchaseStillAsks() throws Exception {
+        importEdited("{\"description\": \"Ida ao trabalho\"}");
+        saveExpense("7.00", accountId);
+        long batch = uploadCsv("05/06/2026;Padaria;-7,00\n");
+        assertClasses(batch, "UNIQUE");
+
+        patchItem(batch, 1, "{\"description\": \"Passagem de onibus\"}");
+
+        assertClasses(batch, "POSSIBLE_DUPLICATE");
+    }
+
+    @Test
+    void twoEqualRowsWithOneEditedBothAskWhenTheFileComesAgain() throws Exception {
+        long first = uploadCsv(TWO_FARES);
+        patchItem(first, 2, "{\"description\": \"Ida ao trabalho\"}");
+        confirmWithCategories(first);
+        assertThat(transactionCount()).isEqualTo(2);
+
+        long second = uploadCsv(TWO_FARES);
+        confirmWithCategories(second);
+
+        assertThat(transactionCount()).isEqualTo(2);
+        assertClasses(second, "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+    }
+
+    @Test
+    void twoEqualRowsBothEditedBothAskWhenTheFileComesAgain() throws Exception {
+        long first = uploadCsv(TWO_FARES);
+        patchItem(first, 1, "{\"description\": \"Volta para casa\"}");
+        patchItem(first, 2, "{\"description\": \"Ida ao trabalho\"}");
+        confirmWithCategories(first);
+        assertThat(transactionCount()).isEqualTo(2);
+
+        long second = uploadCsv(TWO_FARES);
+        confirmWithCategories(second);
+
+        assertThat(transactionCount()).isEqualTo(2);
+        assertClasses(second, "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────
+
+    /** Imports the one fare of a file after changing it in the preview. */
+    private long importEdited(String edit) throws Exception {
+        long batch = uploadCsv(ONE_FARE);
+        patchItem(batch, 1, edit);
+        confirmWithCategories(batch);
+        assertThat(transactionCount()).isEqualTo(1);
+        return batch;
+    }
+
+    private void assertEditedRowAsksWhenTheFileComesAgain(String edit) throws Exception {
+        importEdited(edit);
+
+        long second = uploadCsv(ONE_FARE);
+        confirmWithCategories(second);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertClasses(second, "POSSIBLE_DUPLICATE");
+    }
 
     private String typedFare(String description, String date) throws Exception {
         return typedExpense(description, date, "5.00", accountId);
