@@ -21,11 +21,28 @@ function signedAmount(amount: number | null, type: string | null): number | null
   return type === 'EXPENSE' ? -amount : amount
 }
 
+/** Why a possible duplicate asks, from what it was matched with. */
+function possibleReason({ matchedInvoicePayment, matchedTransaction, postedDate }: StatementItem) {
+  if (matchedInvoicePayment) {
+    return 'Este valor já saiu desta conta como pagamento da fatura. Se for o mesmo, pule este lançamento; importar contaria a saída duas vezes. Se for outro gasto, confira antes se ele já não foi importado.'
+  }
+  if (!matchedTransaction) {
+    return 'Um lançamento igual já foi importado nesta conta. Decida se este é outro.'
+  }
+  const shared =
+    matchedTransaction.date === postedDate
+      ? 'com a mesma data, valor e descrição equivalente'
+      : 'com data próxima, mesmo valor e descrição equivalente'
+  return `Encontramos uma transação existente ${shared}. Compare os dois lados e decida.`
+}
+
 /**
  * Side-by-side review of a possible duplicate: the statement row against
- * the existing Finora transaction that matched it. The user decides
+ * the Finora transaction or invoice payment that matched it. The user decides
  * explicitly — skip, or import anyway — and the decision is stored.
- * Exact duplicates only explain why they cannot be imported again.
+ * A row without a bank id that repeats inside the file imports as it is, so
+ * the only decision left is to skip it. Exact duplicates, and repeats of a
+ * bank id, only explain themselves.
  */
 export default function DuplicateReview({
   batchId,
@@ -34,9 +51,15 @@ export default function DuplicateReview({
   onClose,
 }: DuplicateReviewProps) {
   const patchItem = usePatchItem()
-  const exact =
-    item.duplicateStatus === 'EXACT_DUPLICATE' || item.duplicateStatus === 'DUPLICATE_WITHIN_FILE'
+  const possible = item.duplicateStatus === 'POSSIBLE_DUPLICATE'
+  const withinFile = item.duplicateStatus === 'DUPLICATE_WITHIN_FILE'
+  const repeatedRow = withinFile && !item.externalId
+  // A repeated row already left out, imported or undone has nothing to skip.
+  const canSkip =
+    possible ||
+    (repeatedRow && item.included && item.status !== 'IMPORTED' && item.status !== 'UNDONE')
   const match = item.matchedTransaction
+  const payment = item.matchedInvoicePayment
   const { held, unconfirmed } = useSaveHold(patchItem.isPending)
 
   function decide(patch: { included?: boolean; duplicateOverride?: boolean }) {
@@ -46,11 +69,13 @@ export default function DuplicateReview({
   return (
     <Dialog open busy={patchItem.isPending} title="Revisar duplicidade" onClose={onClose} wide>
       <p className="si-intro">
-        {item.duplicateStatus === 'POSSIBLE_DUPLICATE' &&
-          'Encontramos uma transação existente com a mesma data, valor e descrição equivalente. Compare os dois lados e decida.'}
+        {possible && possibleReason(item)}
         {item.duplicateStatus === 'EXACT_DUPLICATE' &&
           'Este lançamento tem a mesma identidade de um lançamento já importado nesta conta e não pode ser importado de novo.'}
-        {item.duplicateStatus === 'DUPLICATE_WITHIN_FILE' &&
+        {repeatedRow &&
+          'Este lançamento aparece mais de uma vez no arquivo. Se foram dois lançamentos de verdade, pode importar todos. Se for repetição, pule este.'}
+        {withinFile &&
+          !repeatedRow &&
           'Este lançamento se repete dentro do próprio arquivo. Apenas a primeira ocorrência pode ser importada.'}
       </p>
 
@@ -128,6 +153,28 @@ export default function DuplicateReview({
             </dl>
           </section>
         )}
+
+        {payment && (
+          <section className="si-duplicate-side" aria-label="Pagamento de fatura já registrado">
+            <h3 className="si-subtitle">Pagamento de fatura já registrado</h3>
+            <dl className="si-duplicate-facts">
+              <div>
+                <dt>Data</dt>
+                <dd>{formatDate(payment.date)}</dd>
+              </div>
+              <div>
+                <dt>Cartão</dt>
+                <dd>{payment.cardName}</dd>
+              </div>
+              <div>
+                <dt>Valor</dt>
+                <dd>
+                  <Money value={-payment.amount} currency={payment.currency} />
+                </dd>
+              </div>
+            </dl>
+          </section>
+        )}
       </div>
 
       {patchItem.isError && (
@@ -141,25 +188,25 @@ export default function DuplicateReview({
         <button type="button" className="btn btn-secondary" onClick={onClose} disabled={held}>
           Fechar
         </button>
-        {!exact && (
-          <>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => decide({ included: false })}
-              disabled={patchItem.isPending}
-            >
-              Pular este lançamento
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => decide({ duplicateOverride: true, included: true })}
-              disabled={patchItem.isPending}
-            >
-              {patchItem.isPending ? 'Salvando…' : 'Importar mesmo assim'}
-            </button>
-          </>
+        {canSkip && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => decide({ included: false })}
+            disabled={patchItem.isPending}
+          >
+            Pular este lançamento
+          </button>
+        )}
+        {possible && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => decide({ duplicateOverride: true, included: true })}
+            disabled={patchItem.isPending}
+          >
+            {patchItem.isPending ? 'Salvando…' : 'Importar mesmo assim'}
+          </button>
         )}
       </div>
     </Dialog>

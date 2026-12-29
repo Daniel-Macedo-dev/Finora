@@ -74,16 +74,17 @@ export default function LatestRates({
                   key={pair.key}
                   data-freshness={pair.latest.freshness}
                   title={
-                    // A long rate takes a line of its own, still against the right edge.
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-                      <span className="font-medium whitespace-nowrap">
-                        {pairLabel(pair.from, pair.to)}
-                      </span>
-                      <span className="fx-latest-rate ml-auto max-w-full text-base font-semibold wrap-anywhere tabular-nums">
-                        <span className="visually-hidden">Taxa </span>
-                        {formatRateFixed(pair.latest.rate)}
-                      </span>
-                    </div>
+                    <span className="font-medium whitespace-nowrap">
+                      {pairLabel(pair.from, pair.to)}
+                    </span>
+                  }
+                  // A long rate takes a line of its own, still against the right edge.
+                  valueInTitle
+                  value={
+                    <span className="fx-latest-rate ml-auto max-w-full text-base font-semibold wrap-anywhere tabular-nums">
+                      <span className="visually-hidden">Taxa </span>
+                      {formatRateFixed(pair.latest.rate)}
+                    </span>
                   }
                   detail={
                     <p className={AGE_TONES[pair.latest.freshness]}>{ageLine(pair.latest)}</p>

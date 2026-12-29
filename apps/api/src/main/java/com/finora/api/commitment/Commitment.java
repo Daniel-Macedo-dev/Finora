@@ -93,10 +93,11 @@ public class Commitment extends AuditableEntity {
     private int installmentCount = 1;
 
     /**
-     * Earliest date automatic processing may reach when catching up. Set when
-     * a legacy CREDIT definition is mapped to a real card so automation never
-     * backfills historical occurrences; NULL keeps the original behavior
-     * (catch-up from the start date).
+     * Earliest date automatic processing may reach when catching up. Moved
+     * forward when a change would otherwise make automation backfill the past:
+     * a new schedule, a switch to automatic, a resume, a later end of an ended
+     * bill, or a legacy CREDIT definition mapped to a real card. NULL catches
+     * up from the start date.
      */
     @Column(name = "automation_from")
     private LocalDate automationFrom;
@@ -253,8 +254,11 @@ public class Commitment extends AuditableEntity {
         return automationFrom;
     }
 
-    public void setAutomationFrom(LocalDate automationFrom) {
-        this.automationFrom = automationFrom;
+    /** The horizon only moves forward. */
+    public void advanceAutomationFrom(LocalDate from) {
+        if (automationFrom == null || from.isAfter(automationFrom)) {
+            automationFrom = from;
+        }
     }
 
     /**

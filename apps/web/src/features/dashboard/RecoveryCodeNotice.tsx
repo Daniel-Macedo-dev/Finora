@@ -1,10 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { cn } from 'cn'
 import AlertItem from '../../components/AlertItem'
+import { Button, buttonVariants } from '../../components/ui/button'
+import { WRAPS } from '../../components/buttonClasses'
 import { useConnection } from '../../offline/connection'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { useCurrentUser } from '../auth/api'
 import './recovery-notice.css'
+
+/**
+ * A label wraps inside its button when narrow; on Home the sides are tighter.
+ * Home is matched by attribute: written as a class selector, kit-css.test.ts
+ * reads it as a utility that clashes with the class of the home sheet.
+ */
+const ACTION = `${WRAPS} [[class~=home]_&]:px-2`
 
 /** Accounts that dismissed the notice since the page loaded, storage or not. */
 const dismissedSinceLoad = new Set<number>()
@@ -90,13 +100,17 @@ export default function RecoveryCodeNotice() {
             Sua conta ainda não tem um código de recuperação. Se você esquecer a senha, perderá o
             acesso a ela.
           </p>
-          <div className="recovery-notice-actions">
-            <Link className="btn btn-secondary" to="/profile">
+          <div className="recovery-notice-actions" data-kit="">
+            <Link
+              className={cn(buttonVariants({ variant: 'outline' }), ACTION, 'no-underline')}
+              to="/profile"
+            >
               Gerar código no perfil
             </Link>
-            <button
+            <Button
               type="button"
-              className="btn btn-ghost recovery-notice-dismiss"
+              variant="ghost"
+              className={cn(ACTION, 'text-muted-foreground')}
               // Allowed on a read-only screen: it only hides this note.
               data-offline-allowed="true"
               onClick={() => {
@@ -105,7 +119,7 @@ export default function RecoveryCodeNotice() {
               }}
             >
               Dispensar
-            </button>
+            </Button>
           </div>
         </div>
       </AlertItem>

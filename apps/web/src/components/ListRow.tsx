@@ -10,6 +10,8 @@ interface ListRowProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
   /** Further columns, each one its own element. */
   columns?: ReactNode
   value?: ReactNode
+  /** The value ends the title's line, and wraps under it when it does not fit. */
+  valueInTitle?: boolean
   actions?: ReactNode
   /** Said under the row, across the whole of it: a refusal, for one. */
   note?: ReactNode
@@ -26,6 +28,7 @@ export default function ListRow({
   detail,
   columns,
   value,
+  valueInTitle = false,
   actions,
   note,
   className,
@@ -41,7 +44,14 @@ export default function ListRow({
     >
       {lead}
       <div data-slot="list-row-main" className="min-w-0 flex-1 wrap-break-word">
-        {title}
+        {valueInTitle ? (
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+            {title}
+            {value}
+          </div>
+        ) : (
+          title
+        )}
         {detail && (
           <div data-slot="list-row-detail" className="text-muted-foreground">
             {detail}
@@ -49,7 +59,7 @@ export default function ListRow({
         )}
       </div>
       {columns}
-      {value}
+      {!valueInTitle && value}
       {actions}
       {/* An empty list of notes is no note. */}
       {Children.toArray(note).length > 0 && (

@@ -10,6 +10,8 @@ interface SectionProps {
   /** For a focus that lands on the section, after a delete for one. */
   headingRef?: Ref<HTMLHeadingElement>
   headingId?: string
+  /** For the section itself: its place among the page's blocks. */
+  className?: string
   children: ReactNode
 }
 
@@ -22,6 +24,7 @@ export default function Section({
   level = 2,
   headingRef,
   headingId,
+  className,
   children,
 }: SectionProps) {
   const generatedId = useId()
@@ -44,7 +47,7 @@ export default function Section({
   const bare = titleHidden && !description && !actions
 
   return (
-    <section aria-labelledby={id} data-kit="self">
+    <section aria-labelledby={id} className={className} data-kit="self">
       {bare ? (
         heading
       ) : (

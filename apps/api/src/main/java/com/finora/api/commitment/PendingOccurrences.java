@@ -27,11 +27,11 @@ public final class PendingOccurrences {
 
     /**
      * Calculated dates of {@code from..to} without a terminal row, followed by
-     * the pending rows rescheduled from outside the calculated set, except
-     * those scheduled after the definition's end. Materialized, skipped and
-     * reversed rows are settled; scheduled and failed ones are pending. An
-     * effective date may fall outside the range, so callers apply their own
-     * rule to it.
+     * the pending rows outside the calculated set (moved, or left off the
+     * calendar by a change of the bill), except those scheduled before the
+     * definition's start or after its end. Materialized, skipped and reversed
+     * rows are settled; scheduled and failed ones are pending. An effective
+     * date may fall outside the range, so callers apply their own rule to it.
      *
      * @param persisted this definition's rows by scheduled date
      */
@@ -49,7 +49,7 @@ public final class PendingOccurrences {
             }
         }
         for (CommitmentOccurrence row : remaining.values()) {
-            if (isPending(row) && !row.getEffectiveDate().equals(row.getScheduledDate())
+            if (isPending(row) && !row.getScheduledDate().isBefore(commitment.getStartDate())
                     && !commitment.endsBefore(row.getScheduledDate())) {
                 pending.add(new Pending(
                         row.getScheduledDate(), row.getEffectiveDate(), row.getStatus()));

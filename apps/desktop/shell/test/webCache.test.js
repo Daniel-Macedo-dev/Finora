@@ -93,6 +93,19 @@ test('a first run over an existing database (state file missing or damaged) clea
   }
 })
 
+test('a saved state that cannot be read is an error, never a first run', (t) => {
+  const { stateFile } = dataDir(t, { savedState: ranBefore('1.1.0') })
+  let waited = 0
+  const clock = { now: () => waited, sleep: (ms) => (waited += ms) && undefined }
+  const readFileSync = () => {
+    throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+  }
+  assert.throws(() => readState(stateFile, { clock, readFileSync }), { code: 'EBUSY' })
+  assert.equal(waited, 10_000)
+  assert.deepEqual(readState(`${stateFile}.none`, { clock }), {})
+  assert.equal(waited, 10_000, 'a missing file is not waited for')
+})
+
 test('only the service workers and Cache Storage of the app origin are ever named', async (t) => {
   const calls = []
   for (const [savedState, database] of [[ranBefore('1.1.0'), true], [ranBefore('1.1.0'), false], [undefined, true]]) {

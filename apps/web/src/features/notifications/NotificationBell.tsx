@@ -7,6 +7,7 @@ import { Button } from '../../components/ui/button'
 import { deliverBrowserClaims } from './browserNotifications'
 import { useSyncNotifications, useUnreadCount } from './api'
 import NotificationPanel from './NotificationPanel'
+import { unreadText } from './unreadText'
 import './notifications.css'
 
 export default function NotificationBell() {
@@ -41,7 +42,7 @@ export default function NotificationBell() {
   const failed = unread.data === undefined ? unread.isError : unread.errorUpdatedAt > unread.dataUpdatedAt
   const known = unread.data !== undefined && !failed
   const count = known ? unread.data.count : 0
-  const label = count ? `Notificações: ${count} não lidas`
+  const label = count ? `Notificações: ${unreadText(count)}`
     : known ? 'Notificações: nenhuma não lida'
       : failed ? 'Notificações: a contagem não carregou' : 'Notificações'
   return (

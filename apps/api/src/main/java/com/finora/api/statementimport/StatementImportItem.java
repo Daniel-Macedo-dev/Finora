@@ -117,6 +117,10 @@ public class StatementImportItem extends AuditableEntity {
     @Column(name = "matched_transaction_id")
     private Long matchedTransactionId;
 
+    /** Invoice payment a possible duplicate matched — informational, no FK. */
+    @Column(name = "matched_payment_id")
+    private Long matchedPaymentId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private StatementImportItemStatus status;
@@ -338,6 +342,14 @@ public class StatementImportItem extends AuditableEntity {
 
     public void setMatchedTransactionId(Long matchedTransactionId) {
         this.matchedTransactionId = matchedTransactionId;
+    }
+
+    public Long getMatchedPaymentId() {
+        return matchedPaymentId;
+    }
+
+    public void setMatchedPaymentId(Long matchedPaymentId) {
+        this.matchedPaymentId = matchedPaymentId;
     }
 
     public StatementImportItemStatus getStatus() {

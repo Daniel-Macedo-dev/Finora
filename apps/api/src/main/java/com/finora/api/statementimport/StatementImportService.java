@@ -31,6 +31,7 @@ import com.finora.api.statementimport.parser.csv.CsvEncoding;
 import com.finora.api.statementimport.parser.csv.CsvMappingConfig;
 import com.finora.api.statementimport.parser.csv.CsvStatementParser;
 import com.finora.api.statementimport.parser.ofx.OfxStatementParser;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -265,6 +266,20 @@ public class StatementImportService {
             throw new BusinessRuleException("STATEMENT_BATCH_LOCKED",
                     "A conta de destino não pode mudar após a confirmação da importação.");
         }
+        // The status only moves after the last row, while each row is saved on
+        // its own: the rows say whether money already went in. They are locked
+        // before being read, so a row being imported right now is seen as
+        // imported, and none can be imported until this change is committed.
+        List<StatementImportItem> batchItems =
+                items.lockAllByBatchIdAndUserId(batch.getId(), userId).stream()
+                        .sorted(Comparator.comparingInt(StatementImportItem::getSourceIndex))
+                        .toList();
+        if (batchItems.stream()
+                .anyMatch(item -> item.getStatus() == StatementImportItemStatus.IMPORTED)) {
+            throw new BusinessRuleException("STATEMENT_BATCH_LOCKED",
+                    "Parte deste extrato já entrou na conta escolhida. Importe o resto nela "
+                            + "ou desfaça a importação para trocar de conta.");
+        }
         Account account = resolveDestination(userId, request.accountId());
         // Checked before a single field moves: the batch, its items and their
         // account-scoped duplicate state must never briefly hold a destination
@@ -281,8 +296,6 @@ public class StatementImportService {
                                     batch.getDeclaredCurrency().name()));
         }
         batch.setAccountId(account.getId());
-        List<StatementImportItem> batchItems =
-                items.findAllByBatchIdAndUserIdOrderBySourceIndexAsc(batch.getId(), userId);
         for (StatementImportItem item : batchItems) {
             item.setAccountId(account.getId());
         }
@@ -317,6 +330,21 @@ public class StatementImportService {
                     "Um lançamento já importado (ou desfeito) não pode ser editado.");
         }
         CurrencyCode currency = requireAccount(userId, batch.getAccountId()).getCurrency();
+
+        // A write can date an answered row after what was saved since its
+        // answer, or take that record out of its reach, so answers are settled
+        // first. A skip drops the answer of its own row anyway.
+        boolean skipping = Boolean.FALSE.equals(request.included());
+        // The payment this skip stops refusing, read before the answer is touched.
+        Long refused = skipping && item.isDuplicateOverride() ? item.getMatchedPaymentId() : null;
+        List<StatementImportItem> batchItems =
+                items.findAllByBatchIdAndUserIdOrderBySourceIndexAsc(batch.getId(), userId);
+        if (batchItems.stream()
+                .anyMatch(row -> row.isDuplicateOverride() && !(skipping && row == item))) {
+            duplicates.classify(userId, batch.getAccountId(), batchItems);
+            // Written now, so that answering again in this request is a change.
+            items.flush();
+        }
 
         boolean identityChanged = false;
         if (request.description() != null) {
@@ -385,19 +413,29 @@ public class StatementImportService {
             }
             item.setDuplicateOverride(request.duplicateOverride());
         }
+        // Skipping is the later decision: included again, the row asks again.
+        if (skipping) {
+            item.setDuplicateOverride(false);
+        }
 
         if (item.getStatus() == StatementImportItemStatus.INVALID && coreFieldsComplete(item)
                 && MoneyRules.fractionViolation(item.getAmount(), currency) == null) {
             item.setStatus(StatementImportItemStatus.READY);
             item.setValidation(null, null);
         }
-        List<StatementImportItem> batchItems =
-                items.findAllByBatchIdAndUserIdOrderBySourceIndexAsc(batch.getId(), userId);
-        if (identityChanged) {
+        // The one question another row takes away: what was asked only because
+        // of this answer ends when its row is skipped.
+        if (refused != null) {
+            batchItems.stream()
+                    .filter(row -> row != item && !row.isDuplicateOverride()
+                            && refused.equals(row.getMatchedPaymentId()))
+                    .forEach(row -> row.setMatchedPaymentId(null));
+        }
+        if (identityChanged || refused != null) {
             duplicates.classify(userId, batch.getAccountId(), batchItems);
-            if (item.getSuggestedCategoryId() == null) {
-                applySuggestions(userId, List.of(item));
-            }
+        }
+        if (identityChanged && item.getSuggestedCategoryId() == null) {
+            applySuggestions(userId, List.of(item));
         }
         return assembler.toItemResponses(userId, List.of(item), currency).getFirst();
     }

@@ -3,6 +3,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getThemePreference } from '../../lib/theme'
 import type { VaultState } from '../../offline/VaultProvider'
 
 /**
@@ -136,7 +137,18 @@ describe('SettingsPage: section index', () => {
 })
 
 describe('SettingsPage: appearance', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it('shows the three themes as pressed-state buttons and moves the pressed one', async () => {
+    // This environment has no storage of its own.
+    const stored = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key),
+    })
     renderPage()
     const group = screen.getByRole('group', { name: 'Tema' })
 
@@ -149,6 +161,91 @@ describe('SettingsPage: appearance', () => {
 
     expect(within(group).getByRole('button', { name: 'Escuro' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(group).getByRole('button', { name: 'Claro' })).toHaveAttribute('aria-pressed', 'false')
+    expect(within(group).getAllByRole('button', { pressed: true })).toHaveLength(1)
+    // Applied at once and remembered for the next start.
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
+    expect(getThemePreference()).toBe('dark')
+
+    // Pressing the chosen one again leaves it chosen.
+    await userEvent.click(within(group).getByRole('button', { name: 'Escuro' }))
+    expect(within(group).getByRole('button', { name: 'Escuro' })).toHaveAttribute('aria-pressed', 'true')
+  })
+})
+
+describe('SettingsPage: the assumptions form', () => {
+  beforeEach(() => {
+    apiPut.mockReset()
+  })
+
+  it('has the four fields, with their hints, in order', async () => {
+    renderPage()
+    await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+
+    const section = screen.getByRole('region', { name: 'Premissas dos cálculos' })
+    const fields = [...section.querySelectorAll('input')]
+    const expected = [
+      ['Reserva mínima de caixa (BRL)', 'Piso do caixa após uma compra à vista.'],
+      ['Comprometimento máximo da renda (%)', 'Teto de parcelas e recorrentes sobre a renda.'],
+      ['Taxa de oportunidade mensal (%)', 'Rendimento se o dinheiro ficasse aplicado.'],
+      ['Alerta de orçamento (%)', 'Consumo a partir do qual o orçamento entra em atenção.'],
+    ]
+    expect(fields).toHaveLength(expected.length)
+    expected.forEach(([name, hint], index) => {
+      expect(fields[index]).toHaveAccessibleName(name)
+      expect(fields[index]).toHaveAccessibleDescription(hint)
+    })
+  })
+
+  it.each([
+    ['Comprometimento máximo da renda (%)', '101', 'O comprometimento máximo deve estar entre 0% e 100%.'],
+    ['Comprometimento máximo da renda (%)', '-1', 'O comprometimento máximo deve estar entre 0% e 100%.'],
+    ['Taxa de oportunidade mensal (%)', '21', 'A taxa de oportunidade deve estar entre 0% e 20% ao mês.'],
+    ['Alerta de orçamento (%)', '101', 'O alerta de orçamento deve estar entre 0% e 100%.'],
+  ])('refuses %s = %s in place of the saved line', async (label, typed, message) => {
+    apiPut.mockResolvedValue(SETTINGS)
+    renderPage()
+    const field = await screen.findByLabelText(label)
+    const valid = (field as HTMLInputElement).value
+    const save = screen.getByRole('button', { name: 'Salvar premissas' })
+    await userEvent.click(save)
+    expect(await screen.findByText('Configurações salvas.')).toBeInTheDocument()
+
+    await userEvent.clear(field)
+    await userEvent.type(field, typed)
+    await userEvent.click(save)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
+    expect(screen.queryByText('Configurações salvas.')).toBeNull()
+    expect((field as HTMLInputElement).value).toBe(typed)
+    expect(apiPut).toHaveBeenCalledTimes(1)
+
+    await userEvent.clear(field)
+    await userEvent.type(field, valid)
+    await userEvent.click(save)
+
+    expect(await screen.findByText('Configurações salvas.')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  // Without either one the control falls back to the browser's font and black ink.
+  it('leaves no field or select outside the reach of a font and ink rule', async () => {
+    renderPage()
+    await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+
+    const section = screen.getByRole('region', { name: 'Premissas dos cálculos' })
+    for (const input of section.querySelectorAll('input')) expect(input).toHaveClass('input')
+    const select = screen.getByRole('combobox', { name: 'Moeda base' })
+    expect(select.closest('[data-kit]:not([data-kit="self"])')).not.toBeNull()
+  })
+
+  it('says it is saving and takes no second press meanwhile', async () => {
+    apiPut.mockReturnValue(new Promise(() => {}))
+    renderPage()
+    await screen.findByLabelText('Reserva mínima de caixa (BRL)')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar premissas' }))
+
+    expect(await screen.findByRole('button', { name: 'Salvando…' })).toBeDisabled()
   })
 })
 

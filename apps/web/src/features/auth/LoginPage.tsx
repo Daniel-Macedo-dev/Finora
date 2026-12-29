@@ -3,9 +3,13 @@ import { Link, Navigate, useLocation } from 'react-router-dom'
 import { AlertCircle, Info } from 'lucide-react'
 import FormField from '../../components/FormField'
 import { errorMessage } from '../../components/states'
+import { Alert, AlertTitle } from '../../components/ui/alert'
+import { Button } from '../../components/ui/button'
 import { ApiError } from '../../lib/api'
+import { desktopBridge } from '../../lib/desktop'
 import AuthShell from './AuthShell'
 import PasswordInput from './PasswordInput'
+import { BUSY } from '../../components/buttonClasses'
 import { serverFieldErrors } from './fieldErrors'
 import { useCurrentUser, useLogin } from './api'
 
@@ -28,6 +32,7 @@ export default function LoginPage() {
   const state = (location.state ?? {}) as LocationState
   const currentUser = useCurrentUser()
   const login = useLogin()
+  const bridge = desktopBridge()
 
   // Already authenticated (e.g. direct visit to /login): go straight in.
   if (currentUser.data) {
@@ -75,10 +80,10 @@ export default function LoginPage() {
   return (
     <AuthShell title="Entrar no Finora" subtitle="Acesse suas contas, cartões e metas.">
         {state.sessionExpired && (
-          <div className="auth-info" role="status">
-            <Info size={18} aria-hidden="true" />
-            <span>Sua sessão expirou. Entre novamente para continuar.</span>
-          </div>
+          <Alert role="status" className="text-(--info)" data-kit="">
+            <Info aria-hidden="true" />
+            <AlertTitle>Sua sessão expirou. Entre novamente para continuar.</AlertTitle>
+          </Alert>
         )}
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
@@ -115,15 +120,20 @@ export default function LoginPage() {
           </FormField>
 
           {serverError && (
-            <div className="auth-error" role="alert">
-              <AlertCircle size={18} aria-hidden="true" />
-              <span>{serverError}</span>
-            </div>
+            <Alert variant="destructive" className="animate-in fade-in-0" data-kit="">
+              <AlertCircle aria-hidden="true" />
+              <AlertTitle>{serverError}</AlertTitle>
+            </Alert>
           )}
 
-          <button type="submit" className="btn btn-primary" aria-disabled={login.isPending || undefined}>
+          <Button
+            type="submit"
+            className={`mt-1 w-full ${BUSY}`}
+            aria-disabled={login.isPending || undefined}
+            data-kit=""
+          >
             {login.isPending ? 'Entrando…' : 'Entrar'}
-          </button>
+          </Button>
         </form>
 
         <div className="auth-links">
@@ -133,6 +143,14 @@ export default function LoginPage() {
           <p className="auth-switch">
             Ainda não tem conta? <Link to="/register">Criar conta</Link>
           </p>
+          {bridge && (
+            <p className="auth-switch">
+              {/* A button that reads as a link: it opens the app's own dialog and goes nowhere. */}
+              <button type="button" onClick={() => bridge.requestRestore()}>
+                Restaurar cópia de segurança
+              </button>
+            </p>
+          )}
         </div>
     </AuthShell>
   )

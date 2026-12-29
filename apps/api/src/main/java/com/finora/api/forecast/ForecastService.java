@@ -48,6 +48,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -164,6 +165,34 @@ public class ForecastService {
             openings.merge(account.getCurrency(), balance, BigDecimal::add);
         }
 
+        Movements movements = movements(userId, today, end, accountId);
+        // Paired after the account filter: one account alone sees its money leave.
+        return summarize(today, end, accountId,
+                settings.forUser(userId).getBaseCurrency(), openings, movements.events(),
+                ownTransferLegs(movements.events(), movements.methods()));
+    }
+
+    /**
+     * What the next {@code days} days expect to move and the caller does not
+     * count, without the two legs of each transfer between own accounts. Only
+     * what is left is paired, so a counted side never silences the other one.
+     * It only reads and works out no balance.
+     */
+    public ExternalMovements externalMovements(Long userId, int days,
+            Predicate<ForecastDtos.ForecastEvent> counted) {
+        LocalDate today = LocalDate.now(clock);
+        LocalDate end = today.plusDays(days);
+        Movements movements = movements(userId, today, end, null);
+        List<ForecastDtos.ForecastEvent> left = movements.events().stream()
+                .filter(counted.negate())
+                .toList();
+        Set<ForecastDtos.ForecastEvent> legs = ownTransferLegs(left, movements.methods());
+        return new ExternalMovements(end, settings.forUser(userId).getBaseCurrency(),
+                left.stream().filter(event -> !legs.contains(event)).toList());
+    }
+
+    /** The window's events in order, and how those that may be transfer legs are paid. */
+    private Movements movements(Long userId, LocalDate today, LocalDate end, Long accountId) {
         // One bulk load feeds both recurring collectors: the active definitions
         // and every occurrence row that can matter, grouped by definition. It
         // has no upper bound because an occurrence scheduled beyond the horizon
@@ -224,10 +253,7 @@ public class ForecastService {
                                 Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
 
-        // Paired after the account filter: one account alone sees its money leave.
-        return summarize(today, end, accountId,
-                settings.forUser(userId).getBaseCurrency(), openings, events,
-                ownTransferLegs(events, methods));
+        return new Movements(events, methods);
     }
 
     /** The events that only move money between the person's own accounts. */
@@ -732,6 +758,16 @@ public class ForecastService {
                 List.copyOf(summaries),
                 sealed,
                 only == null ? List.of() : only.months());
+    }
+
+    /** Events without balances, and the last day of the window they cover. */
+    public record ExternalMovements(LocalDate through, CurrencyCode baseCurrency,
+            List<ForecastDtos.ForecastEvent> events) {
+    }
+
+    /** {@code methods} is keyed by instances of {@code events}, compared by identity. */
+    private record Movements(List<ForecastDtos.ForecastEvent> events,
+            Map<ForecastDtos.ForecastEvent, PaymentMethod> methods) {
     }
 
     /** What identifies an invoice: one per card and reference month. */

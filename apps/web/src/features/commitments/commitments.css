@@ -154,11 +154,6 @@
   max-width: 100%;
 }
 
-.commitment-title .badge {
-  min-height: var(--space-20);
-  padding-block: 0;
-}
-
 .commitment-description {
   min-width: 0;
   max-width: 100%;

@@ -31,7 +31,10 @@ está em dólares.
   Um mês só com cartão é um mês com movimento;
 - `averageSurplus` — renda menos despesa, só onde as duas são comparáveis;
 - `monthlyCommitments` — recorrentes ativos do próximo mês, pela moeda do
-  compromisso;
+  compromisso, sem as datas puladas ou estornadas nem as de cartão que já são
+  uma compra (as parcelas estão no cartão), e com cada data reagendada no mês
+  para onde foi. Um recorrente de cartão parcelado conta, em cada data, uma
+  parcela (a primeira), e fica de fora se o valor não dá para dividir;
 - `cardOutstanding` — obrigações de cartão, com cobranças e pagamentos
   compensados **dentro** de cada moeda;
 - `nextMonthCardInstallments` — parcelas da fatura do próximo mês, pela moeda do
@@ -111,6 +114,30 @@ para amanhã recebia "compre à vista" para uma opção de 800.
   a cotação que o caixa usa, e nas mesmas regras: sem cotação,
   `EXCHANGE_RATE_REQUIRED` com o motivo `UPCOMING_CASH_INCOMPLETE`; cotação com
   mais de 30 dias, `RATE_STALE`.
+
+### O que fica de fora é dito
+
+A regra acima não muda; os textos passam a dizer o que ela não conta. É o
+dinheiro que sai, segundo a [previsão](forecast.md), de hoje até 30 dias à
+frente (contas atrasadas incluídas): contas previstas, faturas em aberto,
+compras recorrentes no cartão e lançamentos sem conta. Ficam fora dessa soma os
+pagamentos de fatura e os lançamentos com conta, que a análise já conta, e toda
+receita. Também não entra a transferência entre contas próprias enquanto os dois
+lados ainda são só previstos (a mesma regra de par da [previsão](forecast.md)): o
+dinheiro continua com a pessoa. Se a entrada já foi lançada na outra conta, a
+análise conta esse dinheiro, e a saída ainda prevista é dita.
+
+- **Análise de compra** (`BUY_CASH`, `BUY_INSTALLMENT` e `WAIT`): último aviso de
+  `recommendation.warnings`: "O caixa desta análise não conta R$ 1.470,88 em
+  contas previstas e faturas com vencimento até 26/01/2027."
+- **Insight "Compra viável"**: última frase da mensagem: "Não conta R$ 1.470,88
+  em contas previstas e faturas com vencimento até 26/01/2027."
+
+A data é o último dia do período. Cada moeda tem o seu total, sem conversão nem
+soma entre moedas, a base primeiro e depois a ordem do catálogo ("R$ 1.470,88 e
+US$ 20,00"). Sem nada de fora, os textos não mudam. Veredito e valores também
+não mudam. O cálculo é um só (`UncountedOutflows`, em
+`com.finora.api.forecast`).
 
 ## Cálculo por opção
 

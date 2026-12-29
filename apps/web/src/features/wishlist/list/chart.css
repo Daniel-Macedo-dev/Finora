@@ -330,10 +330,6 @@
 }
 
 .wl-meta .badge {
-  gap: var(--space-xs);
-  min-height: 1.25rem;
-  padding-block: 1px;
-  padding-inline: var(--space-sm);
   white-space: normal;
 }
 

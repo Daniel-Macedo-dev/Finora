@@ -1,13 +1,21 @@
+import { cn } from 'cn'
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import Money from '../../components/Money'
 import { writeFailure } from '../../components/states'
+import { Badge } from '../../components/ui/badge'
+import { Button, buttonVariants } from '../../components/ui/button'
 import { formatDate } from '../../lib/format'
+import { WRAPS } from '../../components/buttonClasses'
 import { useDismissNotification, useReadNotification, useRestoreNotification, useSnoozeNotification, useUnreadNotification } from './api'
 import type { FinoraNotification } from './types'
 
 const severityLabel = { INFO: 'Informativa', WARNING: 'Atenção', CRITICAL: 'Crítica' }
-const severityBadge = { INFO: 'badge-info', WARNING: 'badge-warning', CRITICAL: 'badge-negative' }
+const severityTone = {
+  INFO: 'bg-(--info-soft) text-(--info)',
+  WARNING: 'bg-warning-soft text-warning',
+  CRITICAL: 'bg-destructive-soft text-destructive',
+}
 
 /** The bell panel scrolls: a refusal under the last row is brought into view. */
 function reveal(node: HTMLElement | null) {
@@ -47,7 +55,7 @@ export default function NotificationItem({ notification }: { notification: Finor
     <article className={`notification-item severity-${notification.severity.toLowerCase()} ${notification.unread ? 'is-unread' : ''}`}>
       <div className="notification-copy">
         <span className="notification-flags">
-          <span className={`badge ${severityBadge[notification.severity]}`}>{severityLabel[notification.severity]}</span>
+          <Badge className={severityTone[notification.severity]}>{severityLabel[notification.severity]}</Badge>
           {notification.unread && <span className="notification-flag">Não lida</span>}
         </span>
         <h3>{notification.title}</h3>
@@ -61,21 +69,21 @@ export default function NotificationItem({ notification }: { notification: Finor
           )}
         </p>
       </div>
-      <div className="notification-actions">
-        <Link className="btn btn-secondary" to={notification.route} onClick={() => read.mutate(notification.id)}>{notification.type === 'RECURRING_CONFIRM_POSTED' ? 'Confirmar' : 'Ver origem'}</Link>
-        <button className="btn btn-ghost" disabled={busy} onClick={() => (notification.unread ? read : unread).mutate(notification.id)}>
+      <div className="notification-actions" data-kit="">
+        <Link className={cn(buttonVariants({ variant: 'outline' }), WRAPS, 'no-underline')} to={notification.route} onClick={() => read.mutate(notification.id)}>{notification.type === 'RECURRING_CONFIRM_POSTED' ? 'Confirmar' : 'Ver origem'}</Link>
+        <Button type="button" variant="ghost" className={WRAPS} disabled={busy} onClick={() => (notification.unread ? read : unread).mutate(notification.id)}>
           {notification.unread ? 'Marcar como lida' : 'Marcar como não lida'}
-        </button>
+        </Button>
         {notification.dismissed ? (
-          <button className="btn btn-ghost" disabled={busy || notification.resolvedAt != null} onClick={() => restore.mutate(notification.id)}>Restaurar</button>
+          <Button type="button" variant="ghost" className={WRAPS} disabled={busy || notification.resolvedAt != null} onClick={() => restore.mutate(notification.id)}>Restaurar</Button>
         ) : (
-          <button className="btn btn-ghost" disabled={busy} onClick={() => dismiss.mutate(notification.id)}>Dispensar</button>
+          <Button type="button" variant="ghost" className={WRAPS} disabled={busy} onClick={() => dismiss.mutate(notification.id)}>Dispensar</Button>
         )}
         {notification.resolvedAt == null && (
-          <button className="btn btn-ghost" disabled={busy} aria-label={`Adiar ${notification.title} por um dia`}
+          <Button type="button" variant="ghost" className={WRAPS} disabled={busy} aria-label={`Adiar ${notification.title} por um dia`}
             onClick={() => snooze.mutate({ id: notification.id, until: new Date(Date.now() + 86_400_000).toISOString() })}>
             Adiar 1 dia
-          </button>
+          </Button>
         )}
       </div>
       {refusals.map(({ mutation, name, failed }) => (

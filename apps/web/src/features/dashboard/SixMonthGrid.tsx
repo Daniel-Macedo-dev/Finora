@@ -1,6 +1,10 @@
 import { CircleAlert } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import Money from '../../components/Money'
+import { Alert, AlertTitle } from '../../components/ui/alert'
+import { Button } from '../../components/ui/button'
+import { WRAPS } from '../../components/buttonClasses'
+import { Skeleton } from '../../components/ui/skeleton'
 import { formatMonth } from '../../lib/format'
 import type { CurrencyCode } from '../../lib/money'
 import { currentMonth } from '../../lib/month'
@@ -150,7 +154,8 @@ export default function SixMonthGrid({
                   {notYet(month) ? (
                     <span className="month-grid-ahead">Ainda sem comparação</span>
                   ) : loading && !reports[index] ? (
-                    <span className="skeleton month-grid-skeleton" aria-hidden="true" />
+                    // Not the kit's `bg-muted`: it is the chosen column's own tint.
+                    <Skeleton className="skeleton month-grid-skeleton bg-(--bg-inset)" aria-hidden="true" />
                   ) : (
                     <Figure
                       cell={totalCell(reports[index], key)}
@@ -185,19 +190,24 @@ export default function SixMonthGrid({
 /** The grid's own failure: the sentence above it stays. */
 export function MonthGridUnavailable({ offline, onRetry }: { offline: boolean; onRetry: () => void }) {
   return (
-    <div className="dash-inline-error month-grid-error" role="alert" data-reads-only>
-      <CircleAlert className="dash-inline-error-icon" aria-hidden="true" />
-      <div className="dash-inline-error-body">
-        <p className="dash-inline-error-title">Não foi possível comparar os meses.</p>
-        <p className="dash-empty">
-          {offline
-            ? 'A comparação entre meses precisa do Finora respondendo.'
-            : 'O resultado do mês acima continua valendo.'}
-        </p>
-        <button type="button" className="btn btn-secondary" onClick={onRetry}>
+    <Alert variant="destructive" className="gap-y-1" data-kit="" data-reads-only>
+      <CircleAlert aria-hidden="true" />
+      <AlertTitle>Não foi possível comparar os meses.</AlertTitle>
+      <p className="col-start-2 text-sm text-muted-foreground">
+        {offline
+          ? 'A comparação entre meses precisa do Finora respondendo.'
+          : 'O resultado do mês acima continua valendo.'}
+      </p>
+      <div className="col-start-2 mt-1">
+        <Button
+          type="button"
+          variant="outline"
+          className={`${WRAPS} text-foreground`}
+          onClick={onRetry}
+        >
           Tentar novamente
-        </button>
+        </Button>
       </div>
-    </div>
+    </Alert>
   )
 }

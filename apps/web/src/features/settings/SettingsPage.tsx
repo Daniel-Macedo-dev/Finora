@@ -1,9 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Archive, ArchiveRestore } from 'lucide-react'
+import { WRAPS } from '../../components/buttonClasses'
 import PageHeader from '../../components/PageHeader'
 import FormField from '../../components/FormField'
+import Segmented, { type SegmentedOption } from '../../components/Segmented'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { Button } from '../../components/ui/button'
 import { api, NetworkError } from '../../lib/api'
+import { desktopBridge } from '../../lib/desktop'
 import { invalidateFinancialData } from '../../lib/financialData'
 import { parsePercentInput } from '../../lib/format'
 import { isBlankAmount, moneyInputText, readMoneyInput, type MoneyReading } from '../../lib/money'
@@ -16,6 +21,7 @@ import CategoryManager from './CategoryManager'
 import DataExportSettings from './DataExportSettings'
 import OfflineSettings from './OfflineSettings'
 import SettingsDisclosure from './SettingsDisclosure'
+import SettingsFeedback from './SettingsFeedback'
 import SettingsSection from './SettingsSection'
 import { hasLocalCopy } from './hasLocalCopy'
 import { useActiveSection } from './useActiveSection'
@@ -28,10 +34,10 @@ interface FormState {
   warning: string
 }
 
-const THEME_OPTIONS: Array<[ThemePreference, string]> = [
-  ['light', 'Claro'],
-  ['dark', 'Escuro'],
-  ['system', 'Sistema'],
+const THEME_OPTIONS: ReadonlyArray<SegmentedOption<ThemePreference>> = [
+  { value: 'light', label: 'Claro' },
+  { value: 'dark', label: 'Escuro' },
+  { value: 'system', label: 'Sistema' },
 ]
 
 /** The sections, in page order. The index is built from this, so it cannot drift. */
@@ -42,6 +48,7 @@ const SECTION_IDS = {
   assumptions: 'settings-premissas',
   notifications: 'settings-notificacoes',
   dataExport: 'settings-exportar',
+  backup: 'settings-copia',
   offline: 'settings-offline',
   danger: 'settings-risco',
 } as const
@@ -80,6 +87,8 @@ export default function SettingsPage() {
   // The danger zone exists only while there is a copy to delete, and the index
   // lists only what the page actually has.
   const showDanger = hasLocalCopy(vault.state)
+  // The whole-installation backup is the Windows app's own: no bridge, no section.
+  const bridge = desktopBridge()
   const index: Array<{ id: string; label: string }> = [
     { id: SECTION_IDS.appearance, label: 'Aparência' },
     { id: SECTION_IDS.baseCurrency, label: 'Moeda base' },
@@ -87,6 +96,7 @@ export default function SettingsPage() {
     { id: SECTION_IDS.assumptions, label: 'Premissas' },
     { id: SECTION_IDS.notifications, label: 'Notificações' },
     { id: SECTION_IDS.dataExport, label: 'Exportar dados' },
+    ...(bridge ? [{ id: SECTION_IDS.backup, label: 'Cópia de segurança' }] : []),
     { id: SECTION_IDS.offline, label: 'Acesso offline' },
     ...(showDanger ? [{ id: SECTION_IDS.danger, label: 'Zona de risco' }] : []),
   ]
@@ -214,19 +224,13 @@ export default function SettingsPage() {
                 title="Aparência"
                 lead="Como o Finora aparece neste computador. “Sistema” acompanha o tema do Windows."
               >
-                <div role="group" aria-label="Tema" className="segmented">
-                  {THEME_OPTIONS.map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      aria-pressed={theme === value}
-                      className="segmented-option"
-                      onClick={() => handleThemeChange(value)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+                <Segmented
+                  label="Tema"
+                  options={THEME_OPTIONS}
+                  value={theme}
+                  onChange={handleThemeChange}
+                  className="max-w-104"
+                />
               </SettingsSection>
 
               <SettingsSection
@@ -278,7 +282,7 @@ export default function SettingsPage() {
                   <LoadingCards count={2} height={56} />
                 )
               ) : (
-                <form onSubmit={handleSubmit} noValidate className="settings-form">
+                <form onSubmit={handleSubmit} noValidate className="grid gap-4">
                   <div className="settings-grid">
                     <FormField
                       label={`Reserva mínima de caixa (${settings.data.baseCurrency})`}
@@ -337,23 +341,17 @@ export default function SettingsPage() {
                       />
                     </FormField>
                   </div>
-                  <div className="settings-actions">
-                    <button
-                      type="submit"
-                      className="btn btn-primary"
-                      disabled={updateMutation.isPending}
-                    >
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <Button type="submit" className={WRAPS} disabled={updateMutation.isPending}>
                       {updateMutation.isPending ? 'Salvando…' : 'Salvar premissas'}
-                    </button>
+                    </Button>
                     {(formError || updateMutation.error) && (
-                      <div role="alert" className="field-error settings-feedback">
+                      <SettingsFeedback kind="error">
                         {formError ?? errorMessage(updateMutation.error)}
-                      </div>
+                      </SettingsFeedback>
                     )}
                     {saved && !formError && !updateMutation.error && (
-                      <p role="status" className="settings-saved settings-feedback">
-                        Configurações salvas.
-                      </p>
+                      <SettingsFeedback kind="saved">Configurações salvas.</SettingsFeedback>
                     )}
                   </div>
                   <p className="settings-fineprint">
@@ -392,6 +390,37 @@ export default function SettingsPage() {
             >
               <DataExportSettings />
             </SettingsSection>
+
+            {bridge && (
+              <SettingsSection
+                id={SECTION_IDS.backup}
+                title="Cópia de segurança"
+                lead="Um só arquivo com os dados de todas as contas de usuário, para restaurar neste computador ou em outro. É diferente de “Exportar dados”, que gera arquivos que o Finora não lê de volta."
+              >
+                <div className="offline-actions" data-kit="">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className={WRAPS}
+                    disabled={vault.state === 'UNLOCKED_OFFLINE'}
+                    onClick={() => bridge.requestBackup()}
+                  >
+                    <Archive size={16} aria-hidden="true" />
+                    <span>Fazer cópia de segurança…</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className={WRAPS}
+                    disabled={vault.state === 'UNLOCKED_OFFLINE'}
+                    onClick={() => bridge.requestRestore()}
+                  >
+                    <ArchiveRestore size={16} aria-hidden="true" />
+                    <span>Restaurar cópia de segurança…</span>
+                  </Button>
+                </div>
+              </SettingsSection>
+            )}
 
             <SettingsSection
               id={SECTION_IDS.offline}

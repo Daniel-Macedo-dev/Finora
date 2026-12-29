@@ -13,6 +13,15 @@ const message = (page: Page) => page.getByRole('alert').filter({ hasText: TITLE 
 const reloadButton = (page: Page) => page.getByRole('button', { name: 'Recarregar o aplicativo' })
 const loginHeading = (page: Page) => page.getByRole('heading', { name: 'Entrar' })
 
+/** The lines the page writes about a failed start; the browser's own errors are left out. */
+function startFailureLines(page: Page): string[] {
+  const lines: string[] = []
+  page.on('console', (entry) => {
+    if (entry.type() === 'error' && entry.text().startsWith('start failed:')) lines.push(entry.text())
+  })
+  return lines
+}
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/**', (route) =>
     route.fulfill({
@@ -60,12 +69,16 @@ async function expectFailureMessage(page: Page) {
 }
 
 test('a missing entry script shows the message, reachable by keyboard', async ({ page }) => {
-  const fault = await abortFile(page, await entryPath(page))
+  const entry = await entryPath(page)
+  const fault = await abortFile(page, entry)
+  const lines = startFailureLines(page)
 
   await page.goto('/')
 
   await expectFailureMessage(page)
   expect(fault.count()).toBeGreaterThan(0)
+  expect(lines).toHaveLength(1)
+  expect(lines[0]).toContain(entry)
   await page.keyboard.press('Tab')
   await expect(reloadButton(page)).toBeFocused()
 })
@@ -85,11 +98,15 @@ test('an error before anything is drawn shows the message', async ({ page }) => 
     (url) => url.pathname === entry,
     (route) => route.fulfill({ contentType: 'text/javascript', body: 'throw new Error("broken start")' }),
   )
+  const lines = startFailureLines(page)
 
   await page.goto('/')
 
   await expectFailureMessage(page)
   await expect(page.locator('body')).not.toContainText('broken start')
+  expect(lines).toHaveLength(1)
+  expect(lines[0]).toContain(`${entry}:1`)
+  expect(lines[0]).not.toContain('broken start')
 })
 
 test('the app takes over the message if it does start after an early error', async ({ page }) => {
@@ -137,6 +154,7 @@ test('the button reloads, keeps what is stored and opens the app once the file i
 
 test('a normal start never shows the message, and later errors do not either', async ({ page }) => {
   await watchForMessage(page)
+  const lines = startFailureLines(page)
 
   await page.goto('/')
   await expect(loginHeading(page)).toBeVisible()
@@ -148,6 +166,7 @@ test('a normal start never shows the message, and later errors do not either', a
   await throwUncaught(page)
   await expect(message(page)).toHaveCount(0)
   expect(await messageWasShown(page)).toBe(false)
+  expect(lines).toEqual([])
 })
 
 test('a slow start never shows the message', async ({ page }) => {

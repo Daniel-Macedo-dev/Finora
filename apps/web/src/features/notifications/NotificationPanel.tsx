@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { ErrorState, LoadingCards } from '../../components/states'
+import { Button } from '../../components/ui/button'
+import { WRAPS } from '../../components/buttonClasses'
 import { useNotifications } from './api'
 import NotificationItem from './NotificationItem'
 
@@ -42,7 +44,9 @@ export default function NotificationPanel({ onClose }: { onClose: () => void }) 
       aria-labelledby="notification-panel-title" tabIndex={-1}>
       <div className="notification-panel-header">
         <h2 id="notification-panel-title">Notificações</h2>
-        <button type="button" className="btn btn-ghost" onClick={onClose}>Fechar</button>
+        <span className="contents" data-kit="">
+          <Button type="button" variant="ghost" className={WRAPS} onClick={onClose}>Fechar</Button>
+        </span>
       </div>
       {notifications.isPending ? (
         <LoadingCards variant="rows" count={3} />

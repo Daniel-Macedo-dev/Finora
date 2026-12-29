@@ -9,11 +9,6 @@
   color: var(--ink-secondary);
 }
 
-.report-year .select {
-  width: auto;
-  min-width: 6.5rem;
-}
-
 .report-feedback {
   font-size: var(--fs-label);
   color: var(--ink-secondary);
@@ -57,12 +52,6 @@
   font-size: var(--fs-label);
   font-weight: 500;
   color: var(--ink-secondary);
-}
-
-/* A quotation the API calls stale: amber words and an icon, never colour alone. */
-.report-stale {
-  white-space: normal;
-  line-height: var(--lh-caption);
 }
 
 /* ---------- year summary: a ledger of three totals, base currency first ---------- */
@@ -545,29 +534,11 @@ table.data.report-table th {
 
 table.data.report-table tbody th,
 table.data.report-table tfoot th {
-  height: auto;
-  padding: var(--space-sm) var(--space-md);
   background: transparent;
   box-shadow: none;
-  color: var(--ink-primary);
   font-size: var(--fs-body-md);
-  font-weight: 600;
   line-height: var(--lh-body-md);
-  vertical-align: top;
   overflow-wrap: anywhere;
-}
-
-table.data.report-table td.report-values {
-  padding: var(--space-sm) 0;
-  vertical-align: top;
-}
-
-table.data.report-table tbody th {
-  border-bottom: 1px solid var(--border);
-}
-
-table.data.report-table tr:last-child th {
-  border-bottom: 0;
 }
 
 /* The month's totals: a closed, bold last row on a quiet ground. */
@@ -611,7 +582,6 @@ table.data.report-table tfoot td,
 .report-line-native,
 .report-line-converted {
   min-width: 0;
-  padding-inline: var(--space-md);
   text-align: right;
 }
 
@@ -622,6 +592,14 @@ table.data.report-table tfoot td,
 
 .report-line-converted {
   grid-column: 2;
+}
+
+/* "Valor original" ends 8px before its column's edge, and the amount under it
+   sits inside a cell that spans both columns, so the cell cannot pad it. */
+@media (min-width: 640px) {
+  .report-line-native {
+    padding-right: var(--space-sm);
+  }
 }
 
 .report-line-native .currency-total-code {
@@ -804,7 +782,6 @@ table.data.report-table tfoot td,
   table.data.report-table td.report-values {
     display: block;
     min-width: 0;
-    padding: 0;
     border: 0;
     background: transparent;
   }
@@ -837,11 +814,6 @@ table.data.report-table tfoot td,
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-  }
-
-  .report-line-native,
-  .report-line-converted {
-    padding-inline: 0;
   }
 
   .report-line-converted {

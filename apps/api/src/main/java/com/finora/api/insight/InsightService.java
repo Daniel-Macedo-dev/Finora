@@ -36,6 +36,7 @@ import com.finora.api.financialcontext.FinancialContext;
 import com.finora.api.financialcontext.FinancialContext.HistoricalAverage;
 import com.finora.api.financialcontext.FinancialContextService;
 import com.finora.api.financialcontext.UpcomingCash;
+import com.finora.api.forecast.UncountedOutflows;
 import com.finora.api.settings.AppSettings;
 import com.finora.api.settings.SettingsService;
 import com.finora.api.wishlist.PurchaseOption;
@@ -126,6 +127,7 @@ public class InsightService {
     private final InvoiceService invoices;
     private final CurrentUserProvider currentUser;
     private final TotalsConverter totals;
+    private final UncountedOutflows uncounted;
 
     public InsightService(MonthlyFlowsReader flowsReader,
                           BudgetService budgets,
@@ -137,7 +139,8 @@ public class InsightService {
                           CardLimitService cardLimits,
                           InvoiceService invoices,
                           CurrentUserProvider currentUser,
-                          TotalsConverter totals) {
+                          TotalsConverter totals,
+                          UncountedOutflows uncounted) {
         this.flowsReader = flowsReader;
         this.budgets = budgets;
         this.goals = goals;
@@ -149,6 +152,7 @@ public class InsightService {
         this.invoices = invoices;
         this.currentUser = currentUser;
         this.totals = totals;
+        this.uncounted = uncounted;
     }
 
     /**
@@ -934,6 +938,8 @@ public class InsightService {
         }
         BigDecimal spendable = MoneyRules.normalize(
                 lowest.amount().subtract(config.getMinimumCashBuffer()), base);
+        // Read only once an item fits, and then once for all of them.
+        String leftOut = null;
         for (WishlistItem item : candidates) {
             BigDecimal cheapest = cheapestCash(item);
             CurrencyCode itemCurrency = item.getCurrency();
@@ -953,6 +959,9 @@ public class InsightService {
             if (spendable.signum() <= 0 || cost.amount().compareTo(spendable) > 0) {
                 continue;
             }
+            if (leftOut == null) {
+                leftOut = uncounted.describe(userId).map(rest -> " Não conta " + rest).orElse("");
+            }
             insights.add(new Insight(
                     "WISHLIST_AFFORDABLE",
                     InsightSeverity.POSITIVE,
@@ -960,7 +969,8 @@ public class InsightService {
                     ("%s pode ser comprado à vista por %s mantendo a reserva mínima de caixa. "
                             + "Veja a análise completa na lista de desejos.").formatted(
                             item.getName(), stated)
-                            + staleNote(cash, lowest),
+                            + staleNote(cash, lowest)
+                            + leftOut,
                     amountOf(cost.amount(), base, cost.converted()),
                     base.name()));
         }

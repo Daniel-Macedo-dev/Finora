@@ -202,7 +202,6 @@
 /* One line in the app's window, so the entry line stays in sight under it. */
 .home .recovery-notice-body { gap: var(--space-sm); }
 .home .recovery-notice-text { flex-basis: 0; font-size: var(--fs-caption); }
-.home .recovery-notice .btn { padding-inline: var(--space-sm); }
 
 .home-older { margin-top: var(--space-sm); }
 .home-older > a { display: inline-flex; align-items: center; min-height: var(--target-min); color: var(--ink-primary); }

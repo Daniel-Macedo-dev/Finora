@@ -1,13 +1,20 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { compile } from 'tailwindcss'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router-dom'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import LoginPage from './LoginPage'
 import RegisterPage from './RegisterPage'
 import ForgotPasswordPage from './ForgotPasswordPage'
 import RequireAuth from './RequireAuth'
 import { cssRules, declaredValue } from '../../components/cascadeForTests'
+import { isDialogHeld } from '../../components/dialogBusy'
 
 /** The field is flagged invalid and describedby points at its own message. */
 function expectErrorUnderField(field: HTMLElement, message: string) {
@@ -877,11 +884,14 @@ describe.each(SECRET_FORMS)('formulário de $name com o pedido a caminho', (form
   ])('não guarda segredo em cache ao sair da tela antes da resposta (%s)', async (_case, answer) => {
     const user = userEvent.setup()
     const release = holdAnswer()
-    const { client } = renderAuthRoutes(form.page)
+    const { client, unmount } = renderAuthRoutes(form.page)
     await send(user)
     await screen.findByRole('button', { name: form.busy })
 
-    await user.click(screen.getByRole('link', { name: form.leave }))
+    // Only the login page can still be left by its link while it waits; the
+    // other two can only be taken off the screen.
+    if (form.name === 'login') await user.click(screen.getByRole('link', { name: form.leave }))
+    else unmount()
     expect(screen.queryByRole('button', { name: form.busy })).not.toBeInTheDocument()
     expectNoSecretCached(client)
 
@@ -997,6 +1007,324 @@ describe.each(SECRET_FORMS)('formulário de $name enviado pelo botão com o tecl
     await screen.findByRole('button', { name: form.busy })
 
     expect(requestsTo(form.endpoint)).toHaveLength(1)
+  })
+})
+
+describe.each(SECRET_FORMS)('formulário de $name só com o teclado', (form) => {
+  const [submitName, order] = {
+    login: ['Entrar', ['Usuário', 'Senha', 'Mostrar senha', 'Entrar', 'Esqueci minha senha', 'Criar conta']],
+    cadastro: [
+      'Criar conta',
+      ['Nome', 'Usuário', 'Senha', 'Mostrar senha', 'Confirmar senha', 'Mostrar confirmação da senha']
+        .concat(['Criar conta', 'Entrar']),
+    ],
+    recuperação: [
+      'Redefinir senha',
+      ['Usuário', 'Código de recuperação', 'Nova senha', 'Mostrar nova senha', 'Confirmar nova senha']
+        .concat(['Mostrar confirmação da nova senha', 'Redefinir senha', 'Voltar para entrar']),
+    ],
+  }[form.name] as [string, string[]]
+
+  const control = (name: string) =>
+    screen.queryByLabelText(name) ?? screen.queryByRole('button', { name }) ?? screen.getByRole('link', { name })
+
+  // Many steps, so a loaded run needs more than the default. A timeout here does
+  // not stop the test: it goes on tabbing and typing into the next form.
+  it('o Tab segue a ordem da tela e o Enter leva até o fim', { timeout: 20_000 }, async () => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      [form.endpoint]: () => jsonResponse(form.success.status, form.success.body),
+    })
+    renderAuthRoutes(form.page)
+
+    const values = new Map(form.fields.map(([label, value]) => [label, value]))
+    for (const name of order) {
+      await user.tab()
+      expect(control(name), name).toHaveFocus()
+      const value = values.get(name)
+      if (value) await user.keyboard(value)
+    }
+    const submit = screen.getByRole('button', { name: submitName })
+    for (let step = 0; step < 3 && document.activeElement !== submit; step++) await user.tab({ shift: true })
+    expect(submit).toHaveFocus()
+    await user.keyboard('{Enter}')
+
+    if (form.name !== 'login') {
+      // The recovery-code step: copy, say it is kept, move on.
+      await screen.findByRole('button', { name: 'Copiar código' })
+      await user.tab()
+      expect(control('Copiar código')).toHaveFocus()
+      await user.keyboard('{Enter}')
+      expect(await screen.findByText('Código copiado.')).toBeInTheDocument()
+      await user.tab()
+      expect(screen.getByRole('checkbox')).toHaveFocus()
+      await user.keyboard(' ')
+      await user.tab()
+      expect(control(form.name === 'cadastro' ? 'Continuar para a visão geral' : 'Entrar')).toHaveFocus()
+      await user.keyboard('{Enter}')
+    }
+
+    const arrival = form.name === 'recuperação' ? 'Entrar no Finora' : 'Área da conta'
+    expect(await screen.findByText(arrival)).toBeInTheDocument()
+    expect(requestsTo(form.endpoint)).toHaveLength(1)
+  })
+})
+
+/** Every step the history took, refused ones included: listening ahead of the app. */
+const historySteps = vi.hoisted(() => {
+  const taken = { count: 0 }
+  window.addEventListener('popstate', () => { taken.count += 1 })
+  return taken
+})
+
+/** Asks the history to move, and lets a refused step be undone. */
+async function traverse(delta: number) {
+  const before = historySteps.count
+  act(() => window.history.go(delta))
+  await waitFor(() => expect(historySteps.count).toBeGreaterThan(before))
+  await act(() => new Promise<void>((done) => setTimeout(done, 50)))
+}
+
+describe.each(SECRET_FORMS.filter((form) => form.name !== 'login'))(
+  'a saída da página de $name com o pedido a caminho',
+  (form) => {
+    const linkFromLogin = form.name === 'cadastro' ? 'Criar conta' : 'Esqueci minha senha'
+    const submitName = form.name === 'cadastro' ? 'Criar conta' : 'Redefinir senha'
+    const out = () => screen.getByRole('link', { name: form.leave })
+    const atLogin = () => screen.queryByRole('heading', { level: 1, name: 'Entrar no Finora' })
+    let release: (response: Response) => void = () => {}
+
+    /** Real router and history: the login page first, then the form's by its link. */
+    async function arrive(user: ReturnType<typeof userEvent.setup>) {
+      window.history.replaceState(null, '', '/login')
+      mockApi({
+        '/auth/me': () => jsonResponse(401, {}),
+        [form.endpoint]: () => new Promise<Response>((resolve) => (release = resolve)),
+      })
+      render(
+        <QueryClientProvider client={newClient()}>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/dashboard" element={<p>Área da conta</p>} />
+            </Routes>
+          </BrowserRouter>
+        </QueryClientProvider>,
+      )
+      await user.click(screen.getByRole('link', { name: linkFromLogin }))
+      expect(window.location.pathname).toBe(form.page)
+    }
+
+    async function send(user: ReturnType<typeof userEvent.setup>) {
+      for (const [label, value] of form.fields) {
+        await user.click(screen.getByLabelText(label))
+        await user.paste(value)
+      }
+      await user.keyboard('{Enter}')
+    }
+
+    async function sendAndWait(user: ReturnType<typeof userEvent.setup>) {
+      await send(user)
+      await screen.findByRole('button', { name: form.busy })
+    }
+
+    function expectStillWaiting() {
+      expect(window.location.pathname).toBe(form.page)
+      expect(screen.getByRole('button', { name: form.busy })).toBeInTheDocument()
+    }
+
+    async function expectTheCode() {
+      await act(async () => release(jsonResponse(form.success.status, form.success.body)))
+      expect((await screen.findByRole('group', { name: 'Seu código' })).textContent).toBe(RETURNED_CODE)
+      expect(requestsTo(form.endpoint)).toHaveLength(1)
+    }
+
+    it('o link não sai com clique, Enter nem botão do meio, e o código aparece', async () => {
+      const user = userEvent.setup()
+      await arrive(user)
+      await sendAndWait(user)
+      await user.click(out())
+      expectStillWaiting()
+      expect(out()).toHaveAttribute('aria-disabled', 'true')
+      out().focus()
+      await user.keyboard('{Enter}')
+      expectStillWaiting()
+      const middle = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 })
+      // False: its default, opening the link, was refused.
+      expect(fireEvent(out(), middle)).toBe(false)
+      expectStillWaiting()
+
+      await expectTheCode()
+    })
+
+    it('voltar e avançar não saem, e o código aparece', async () => {
+      const user = userEvent.setup()
+      await arrive(user)
+      // Out to the login page and back, so there is somewhere to go forward to.
+      await user.click(out())
+      await traverse(-1)
+      expect(window.location.pathname).toBe(form.page)
+      await sendAndWait(user)
+
+      await traverse(1)
+      expectStillWaiting()
+      await traverse(-1)
+      expectStillWaiting()
+      await traverse(-1)
+      expectStillWaiting()
+
+      await expectTheCode()
+    })
+
+    it.each([
+      ['recusa', () => release(jsonResponse(form.refusal.status, form.refusal.body)), true],
+      ['falha do servidor', () => release(jsonResponse(500, { detail: 'Falha no servidor.' })), true],
+      ['falta de conexão', () => {}, false],
+    ])('depois de %s o link e o voltar funcionam na hora', async (_case, answer, connected) => {
+      const user = userEvent.setup()
+      await arrive(user)
+      if (connected) {
+        await sendAndWait(user)
+        await act(async () => answer())
+      } else {
+        mockApi({
+          '/auth/me': () => jsonResponse(401, {}),
+          [form.endpoint]: () => {
+            throw new TypeError('fetch failed')
+          },
+        })
+        onlineManager.setOnline(false)
+        await send(user)
+      }
+      await screen.findByRole('alert')
+
+      expect(out()).not.toHaveAttribute('aria-disabled')
+      await traverse(-1)
+      expect(atLogin()).toBeInTheDocument()
+      await traverse(1)
+      await user.click(out())
+      expect(atLogin()).toBeInTheDocument()
+    })
+
+    it('antes de enviar e depois do código guardado, link, voltar e o botão seguem como antes', async () => {
+      const user = userEvent.setup()
+      await arrive(user)
+
+      expect(out()).not.toHaveAttribute('aria-disabled')
+      await traverse(-1)
+      expect(atLogin()).toBeInTheDocument()
+      await traverse(1)
+      await user.click(out())
+      expect(atLogin()).toBeInTheDocument()
+      await traverse(-1)
+
+      await sendAndWait(user)
+      await expectTheCode()
+      await user.click(screen.getByRole('checkbox', { name: 'Guardei meu código em um lugar seguro' }))
+      await user.click(
+        screen.getByRole('button', {
+          name: form.name === 'cadastro' ? 'Continuar para a visão geral' : 'Entrar',
+        }),
+      )
+      expect(window.location.pathname).toBe(form.name === 'cadastro' ? '/dashboard' : '/login')
+      expect(isDialogHeld()).toBe(false)
+      const at = window.history.state.idx
+      await traverse(-1)
+      expect(window.history.state.idx).toBe(at - 1)
+    })
+
+    it('o foco chega ao link pelo Tab durante a espera e fica nele depois da recusa', async () => {
+      const user = userEvent.setup()
+      await arrive(user)
+      await sendAndWait(user)
+      const submit = screen.getByRole('button', { name: form.busy })
+      for (let step = 0; step < 6 && document.activeElement !== submit; step++) await user.tab()
+      expect(submit).toHaveFocus()
+      await user.tab()
+      expect(out()).toHaveFocus()
+      expect(submit).toHaveTextContent(form.busy)
+
+      await act(async () => release(jsonResponse(form.refusal.status, form.refusal.body)))
+
+      expect(await screen.findByRole('button', { name: submitName })).not.toHaveAttribute('aria-disabled')
+      expect(out()).toHaveFocus()
+    })
+
+    it('o link indisponível parece indisponível, também sob o ponteiro', async () => {
+      const user = userEvent.setup()
+      await arrive(user)
+      const sheets = [...cssRules('index.css'), ...cssRules('features/auth/auth.css')]
+      expect(declaredValue(out(), 'opacity', sheets)).toBeUndefined()
+
+      await sendAndWait(user)
+
+      expect(declaredValue(out(), 'opacity', sheets)).toBe('0.5')
+      expect(declaredValue(out(), 'cursor', sheets)).toBe('not-allowed')
+      expect(declaredValue(out(), 'text-decoration-color', sheets)).toBe('var(--border-strong)')
+    })
+  },
+)
+
+describe('o botão ocupado dos três formulários', () => {
+  const src = join(dirname(fileURLToPath(import.meta.url)), '../..')
+  const require = createRequire(join(src, '..', 'package.json'))
+  const read = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n')
+  const packages: Record<string, () => string> = {
+    'tailwindcss/theme.css': () => require.resolve('tailwindcss/theme.css'),
+    'tailwindcss/utilities.css': () => require.resolve('tailwindcss/utilities.css'),
+    'tw-animate-css': () => join(src, '..', 'node_modules/tw-animate-css/dist/tw-animate.css'),
+  }
+
+  /** The opacity and cursor that the element's `variant:` utilities give it. */
+  async function looks(element: Element, variant: 'disabled' | 'aria-disabled') {
+    const compiler = await compile(read(join(src, 'kit.css')), {
+      base: src,
+      loadStylesheet: async (id, base) => {
+        const path = packages[id]?.() ?? join(base, id)
+        return { path, base: dirname(path), content: read(path) }
+      },
+    })
+    const names = [...element.classList].filter(
+      (name) => name.startsWith(`${variant}:`) && name.split(':').length === 2,
+    )
+    const css = compiler.build(names)
+    const declared: Record<string, string> = {}
+    for (const name of names) {
+      const start = css.indexOf(`.${name.replace(/[^\w-]/g, (char) => `\\${char}`)}`)
+      if (start === -1) continue
+      let end = css.indexOf('{', start) + 1
+      for (let depth = 1; depth > 0 && end < css.length; end++) {
+        if (css[end] === '{') depth++
+        if (css[end] === '}') depth--
+      }
+      for (const [, property, value] of css.slice(start, end).matchAll(/(opacity|cursor):\s*([^;}]+)/g)) {
+        declared[property] = value.trim()
+      }
+    }
+    return declared
+  }
+
+  it.each(SECRET_FORMS)('o de $name parece um botão desativado do kit', async (form) => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      [form.endpoint]: () => new Promise<Response>(() => {}),
+    })
+    renderAuthRoutes(form.page)
+    for (const [label, value] of form.fields) {
+      await user.click(screen.getByLabelText(label))
+      await user.paste(value)
+    }
+    await user.keyboard('{Enter}')
+
+    const button = await screen.findByRole('button', { name: form.busy })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    const busy = await looks(button, 'aria-disabled')
+    expect(busy).toEqual({ opacity: '50%', cursor: 'not-allowed' })
+    expect(busy).toEqual(await looks(button, 'disabled'))
   })
 })
 

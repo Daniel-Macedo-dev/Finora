@@ -1,12 +1,16 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { AlertCircle } from 'lucide-react'
 import FormField from '../../components/FormField'
+import { useStayWhileHeld } from '../../components/dialogBusy'
 import { errorMessage } from '../../components/states'
+import { Alert, AlertTitle } from '../../components/ui/alert'
+import { Button } from '../../components/ui/button'
 import { ApiError } from '../../lib/api'
 import AuthShell from './AuthShell'
 import PasswordInput from './PasswordInput'
 import RecoveryCodeStep from './RecoveryCodeStep'
+import { BUSY } from '../../components/buttonClasses'
 import { serverFieldErrors } from './fieldErrors'
 import { passwordBytesError } from './passwordBytes'
 import { useCurrentUser, useRegister } from './api'
@@ -96,6 +100,10 @@ export default function RegisterPage() {
     setPassword('')
     setConfirmPassword('')
   })
+
+  // The answer brings a code shown only once, and only this page receives it.
+  const wayOut = useRef<HTMLParagraphElement>(null)
+  useStayWhileHeld(register.isPending, wayOut)
 
   // Signing up opens the session, but the person leaves this page only after
   // keeping the code.
@@ -229,19 +237,27 @@ export default function RegisterPage() {
           </FormField>
 
           {serverError && (
-            <div className="auth-error" role="alert">
-              <AlertCircle size={18} aria-hidden="true" />
-              <span>{serverError}</span>
-            </div>
+            <Alert variant="destructive" className="animate-in fade-in-0" data-kit="">
+              <AlertCircle aria-hidden="true" />
+              <AlertTitle>{serverError}</AlertTitle>
+            </Alert>
           )}
 
-          <button type="submit" className="btn btn-primary" aria-disabled={register.isPending || undefined}>
+          <Button
+            type="submit"
+            className={`mt-1 w-full ${BUSY}`}
+            aria-disabled={register.isPending || undefined}
+            data-kit=""
+          >
             {register.isPending ? 'Criando conta…' : 'Criar conta'}
-          </button>
+          </Button>
         </form>
 
-        <p className="auth-switch">
-          Já tem conta? <Link to="/login">Entrar</Link>
+        <p ref={wayOut} className="auth-switch">
+          Já tem conta?{' '}
+          <Link to="/login" aria-disabled={register.isPending || undefined}>
+            Entrar
+          </Link>
         </p>
     </AuthShell>
   )

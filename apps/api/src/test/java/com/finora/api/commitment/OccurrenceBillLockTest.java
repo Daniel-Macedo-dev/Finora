@@ -13,7 +13,6 @@ import com.finora.api.commitment.occurrence.OccurrenceDtos.ProcessDueResponse;
 import com.finora.api.commitment.occurrence.OccurrenceService;
 import com.finora.api.common.error.BusinessRuleException;
 import com.finora.api.common.error.NotFoundException;
-import com.finora.api.transaction.PaymentMethod;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -278,7 +277,39 @@ class OccurrenceBillLockTest extends AbstractIntegrationTest {
         });
     }
 
+    @Test
+    void aDayChangeWaitsForAnExecutionAndDoesNotCallItOwed() throws Exception {
+        LocalDate due = today.minusDays(1);
+        long bill = bill("Conta mensal", due);
+
+        changeWhileExecuting(bill, due, () -> commitmentService.update(bill,
+                edit("10.00", null, ExecutionMode.AUTOMATIC, accountId, null)));
+
+        assertThat(entries()).hasSize(1);
+        assertThat(rows(bill, due)).singleElement()
+                .satisfies(row -> assertThat(row.get("status")).isEqualTo("MATERIALIZED"));
+    }
+
     // ── an automatic run obeys what was committed while it waited ────────────
+
+    /** The run chose yesterday's date before the day changed; the person settles it. */
+    @Test
+    void processDuePostsNothingOfThePastWhileTheDayIsBeingChanged() throws Exception {
+        LocalDate due = today.minusDays(1);
+        long bill = bill("Conta mensal", due);
+
+        ProcessDueResponse response = processDueDuring(() -> commitmentService.update(bill,
+                edit("500.00", null, ExecutionMode.AUTOMATIC, accountId, null)));
+
+        assertThat(entries()).isEmpty();
+        assertThat(rows(bill, due)).singleElement()
+                .satisfies(row -> assertThat(row.get("status")).isEqualTo("FAILED"));
+        assertThat(jdbc.queryForObject("""
+                select failure_code from commitment_occurrences
+                where commitment_id = ? and scheduled_date = ?
+                """, String.class, bill, due)).isEqualTo("OCCURRENCE_OWED_BEFORE_CHANGE");
+        assertThat(response).isEqualTo(new ProcessDueResponse(0, 0, 0));
+    }
 
     @Test
     void processDuePostsNothingForABillSwitchedToManualOnACard() throws Exception {
@@ -394,11 +425,14 @@ class OccurrenceBillLockTest extends AbstractIntegrationTest {
         long bill = bill("Conta mensal", scheduled);
 
         ProcessDueResponse response = processDueDuring(() -> {
-            commitmentService.update(bill, new CommitmentDtos.CommitmentRequest("Legado",
-                    new BigDecimal("500.00"), expense, CommitmentCadence.MONTHLY,
-                    scheduled.getDayOfMonth(), scheduled.minusDays(6), null, null,
-                    PaymentMethod.CREDIT, ExecutionMode.MANUAL,
-                    RecurrenceTarget.PROJECTION_ONLY, null, null, null, null));
+            // The legacy state is set on the row: switching to manual through an
+            // edit would itself record what was owed.
+            jdbc.update("""
+                    update commitments
+                    set payment_method = 'CREDIT', execution_mode = 'MANUAL',
+                        target_kind = 'PROJECTION_ONLY', account_id = null
+                    where id = ?
+                    """, bill);
             commitmentService.mapLegacyCredit(bill, new CommitmentDtos.MapLegacyCreditRequest(
                     cardId, 1, ExecutionMode.AUTOMATIC));
         });
@@ -442,12 +476,17 @@ class OccurrenceBillLockTest extends AbstractIntegrationTest {
         changeWhileExecuting(bill, () -> commitmentService.end(bill, today.minusDays(1)));
     }
 
-    /** The execution holds the bill and its occurrence while the change arrives. */
     private void changeWhileExecuting(long bill, Callable<Object> change) throws Exception {
+        changeWhileExecuting(bill, today, change);
+    }
+
+    /** The execution holds the bill and its occurrence while the change arrives. */
+    private void changeWhileExecuting(long bill, LocalDate scheduled, Callable<Object> change)
+            throws Exception {
         Future<?> execution;
         Future<?> edit;
         try (RowLock ignored = lock("accounts", accountId)) {
-            execution = execute(bill, today);
+            execution = execute(bill, scheduled);
             awaitLockWaiters(1, execution);
             edit = as(user, change);
             awaitLockWaiters(2, edit);

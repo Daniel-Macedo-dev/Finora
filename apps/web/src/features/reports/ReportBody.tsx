@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { Button } from '../../components/ui/button'
+import { WRAPS } from '../../components/buttonClasses'
 import MonthSection from './MonthSection'
 import MonthStrip from './MonthStrip'
 import { monthName } from './months'
@@ -65,13 +67,16 @@ export default function ReportBody({ data }: { data: AnnualReport }) {
 
       <div className="report-months-bar">
         <h2 className="report-months-title">Detalhe por mês</h2>
-        <button
-          type="button"
-          className="btn btn-secondary report-expand"
-          onClick={() => setOpen(allOpen ? new Set() : new Set(withMovement.map((month) => month.month)))}
-        >
-          {allOpen ? 'Recolher tudo' : 'Expandir tudo'}
-        </button>
+        <div className="contents" data-kit="">
+          <Button
+            type="button"
+            variant="outline"
+            className={WRAPS}
+            onClick={() => setOpen(allOpen ? new Set() : new Set(withMovement.map((month) => month.month)))}
+          >
+            {allOpen ? 'Recolher tudo' : 'Expandir tudo'}
+          </Button>
+        </div>
       </div>
 
       {withMovement.map((month) => (

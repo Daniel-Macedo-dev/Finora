@@ -14,6 +14,7 @@ import {
 } from 'react'
 import { X } from 'lucide-react'
 import { cn } from 'cn'
+import { WRAPS } from './buttonClasses'
 import { DialogBusyContext, useSaveHold, useStayWhileHeld, wasLastSaveRefused } from './dialogBusy'
 import { AlertDialogDescription, AlertDialogFooter } from './ui/alert-dialog'
 import { Button } from './ui/button'
@@ -404,7 +405,7 @@ function DiscardQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard:
           <Button
             ref={keep}
             variant="outline"
-            className={cn('btn btn-secondary', 'h-auto min-h-8 py-1 whitespace-normal')}
+            className={cn('btn btn-secondary', WRAPS)}
             onClick={onKeep}
             data-offline-allowed="true"
           >
@@ -412,7 +413,7 @@ function DiscardQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard:
           </Button>
           <Button
             variant="destructive"
-            className={cn('btn btn-danger', 'h-auto min-h-8 py-1 whitespace-normal')}
+            className={cn('btn btn-danger', WRAPS)}
             onClick={onDiscard}
             data-offline-allowed="true"
           >
@@ -445,7 +446,7 @@ export function DialogCancelButton({
     // `btn` for the page sheets that lay a footer's buttons out.
     <Button
       variant="outline"
-      className={cn('btn btn-secondary', 'h-auto min-h-8 py-1 whitespace-normal')}
+      className={cn('btn btn-secondary', WRAPS)}
       onClick={leave}
       disabled={disabled}
     >

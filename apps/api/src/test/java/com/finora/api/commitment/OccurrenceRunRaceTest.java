@@ -254,9 +254,10 @@ class OccurrenceRunRaceTest extends AbstractIntegrationTest {
                  "targetKind": "ACCOUNT_TRANSACTION", "accountId": %d}
                 """.formatted(expense, today, accountId));
 
-        ProcessDueResponse response = processDueDuring(() -> commitmentService.update(bill,
-                request(CommitmentCadence.WEEKLY, today.minusWeeks(1100),
-                        ExecutionMode.AUTOMATIC)));
+        // Moved in the row itself: an edit would also move the automation horizon
+        // to today, and this is about the scan's limit alone.
+        ProcessDueResponse response = processDueDuring(() -> commitments.findById(bill)
+                .orElseThrow().setStartDate(today.minusWeeks(1100)));
 
         assertThat(entries()).isZero();
         assertThat(statuses(bill)).isEmpty();

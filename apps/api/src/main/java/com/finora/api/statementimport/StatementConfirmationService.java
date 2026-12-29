@@ -43,17 +43,20 @@ public class StatementConfirmationService {
     private final StatementImportItemRepository items;
     private final StatementMaterializationService materialization;
     private final StatementBatchStatusService batchStatus;
+    private final DuplicateDetectionService duplicates;
     private final com.finora.api.identity.CurrentUserProvider currentUser;
 
     public StatementConfirmationService(StatementImportBatchRepository batches,
                                         StatementImportItemRepository items,
                                         StatementMaterializationService materialization,
                                         StatementBatchStatusService batchStatus,
+                                        DuplicateDetectionService duplicates,
                                         com.finora.api.identity.CurrentUserProvider currentUser) {
         this.batches = batches;
         this.items = items;
         this.materialization = materialization;
         this.batchStatus = batchStatus;
+        this.duplicates = duplicates;
         this.currentUser = currentUser;
     }
 
@@ -73,6 +76,11 @@ public class StatementConfirmationService {
                             ? "Configure e processe o mapeamento das colunas antes de confirmar."
                             : "Este lote não está em uma etapa confirmável.");
         }
+
+        // The preview may be old: another import can have saved an equal row
+        // since it was made. Classified again before the first row is saved,
+        // and before the rows are read for what this request would create.
+        duplicates.reclassify(userId, batch.getId());
 
         List<StatementImportItem> all =
                 items.findAllByBatchIdAndUserIdOrderBySourceIndexAsc(batch.getId(), userId);

@@ -17,5 +17,6 @@
 
   .kit-segmented > .kit-segmented-option[aria-pressed='true'] .kit-segmented-dot {
     background: HighlightText !important;
+    box-shadow: none !important;
   }
 }

@@ -36,13 +36,20 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost'])
  * and is honoured only while the loopback dev feed is active.
  *
  * `beforeInstall` must stop the API; it runs just before quitAndInstall.
+ *
+ * `operation` (src/operation.js), when given, is shared with the backup copy and the restore: an
+ * update holds it from the "yes" until the installer starts or the update fails.
  */
-function createUpdater({ log, getWindow, beforeInstall }) {
+function createUpdater({ log, getWindow, beforeInstall, operation }) {
   let autoUpdater = null
   let gate = null
   let busy = false
   let manual = false
   let offeredVersion = null
+  // The app window may open more than once in a run; the updater is prepared once.
+  let initialised = false
+  let autoCheckScheduled = false
+  let release = null // releases the operation lock, while an update holds it
 
   const feed = devFeed()
   const autoAccept = feed !== null && process.env.FINORA_DEV_UPDATE_AUTOACCEPT === '1'
@@ -66,6 +73,12 @@ function createUpdater({ log, getWindow, beforeInstall }) {
   }
 
   const inform = (text) => message({ type: 'info', message: text })
+
+  /** Frees the lock only if the update holds it: never that of a copy or a restore. */
+  function letGo() {
+    release?.()
+    release = null
+  }
 
   /** Where the .sig lives: beside the installer the provider resolved from latest.yml. */
   function signatureUrlOf(info) {
@@ -91,7 +104,10 @@ function createUpdater({ log, getWindow, beforeInstall }) {
     if (manual) await message({ type: 'error', message: messages.update.refused })
   }
 
+  /** Runs once: the main window, which calls it, may open again in the same run. */
   function init() {
+    if (initialised) return
+    initialised = true
     if (!app.isPackaged) {
       log('UPDATER disabled (not an installed app)')
       return
@@ -126,8 +142,9 @@ function createUpdater({ log, getWindow, beforeInstall }) {
 
     autoUpdater.on('update-available', (info) => {
       onAvailable(info).catch((error) => {
-        log(`UPDATE available handler failed ${error && error.message}`)
         busy = false
+        letGo()
+        log(`UPDATE available handler failed ${error && error.message}`)
       })
     })
     autoUpdater.on('update-not-available', (info) => log(`UPDATE none (latest ${info.version})`))
@@ -139,17 +156,20 @@ function createUpdater({ log, getWindow, beforeInstall }) {
         .then(async (installed) => {
           if (installed) return
           busy = false
+          letGo()
           await tellRefused()
         })
         .catch((error) => {
-          log(`UPDATE install failed ${error.message}`)
           busy = false
+          letGo()
+          log(`UPDATE install failed ${error.message}`)
         })
     })
     autoUpdater.on('error', (error) => {
+      busy = false
+      letGo()
       log(`UPDATE error ${error && error.message}`)
       gate.reset()
-      busy = false
     })
   }
 
@@ -172,6 +192,13 @@ function createUpdater({ log, getWindow, beforeInstall }) {
       return
     }
 
+    // A copy or a restore started meanwhile: an automatic check asks nothing.
+    if (!manual && operation?.isBusy()) {
+      gate.reset()
+      busy = false
+      return
+    }
+
     let accepted = autoAccept
     if (!accepted) {
       const { response } = await message({
@@ -189,15 +216,28 @@ function createUpdater({ log, getWindow, beforeInstall }) {
       busy = false
       return
     }
-    autoUpdater.downloadUpdate().catch(async (error) => {
-      log(`UPDATE download failed ${error.message}`)
-      // The second gate (verifyUpdateCodeSignature) refused a fresh download: electron-updater
-      // only reports a generic error, so ask the gate whether the refusal was ours.
-      const refusedByGate = gate.consumeInstallerRefusal() !== null
-      gate.reset()
-      busy = false
-      if (refusedByGate) await tellRefused().catch((dialogError) => log(`UPDATE dialog failed ${dialogError.message}`))
-    })
+    if (operation) {
+      release = operation.begin()
+      if (!release) {
+        gate.reset()
+        busy = false
+        await inform(messages.operationBusy)
+        return
+      }
+    }
+    autoUpdater
+      .downloadUpdate()
+      .catch(async (error) => {
+        busy = false
+        letGo()
+        log(`UPDATE download failed ${error.message}`)
+        // The second gate (verifyUpdateCodeSignature) refused a fresh download: electron-updater
+        // only reports a generic error, so ask the gate whether the refusal was ours.
+        const refusedByGate = gate.consumeInstallerRefusal() !== null
+        gate.reset()
+        if (refusedByGate) await tellRefused().catch((dialogError) => log(`UPDATE dialog failed ${dialogError.message}`))
+      })
+      .catch((error) => log(`UPDATE download failure not handled ${error.message}`))
   }
 
   function onProgress() {
@@ -212,6 +252,10 @@ function createUpdater({ log, getWindow, beforeInstall }) {
 
   /** `isManual`: the user asked from the menu, so every outcome gets a message. */
   async function check(isManual) {
+    if (operation?.isBusy()) {
+      if (isManual) await inform(messages.operationBusy)
+      return
+    }
     if (!autoUpdater) {
       if (isManual) await inform(messages.update.notInstalled)
       return
@@ -237,7 +281,8 @@ function createUpdater({ log, getWindow, beforeInstall }) {
 
   /** Test automation only: needs the dev feed variable. */
   function scheduleAutoCheck() {
-    if (!autoUpdater || !feed) return
+    if (!autoUpdater || !feed || autoCheckScheduled) return
+    autoCheckScheduled = true
     setTimeout(() => check(false), AUTO_CHECK_DELAY_MS)
   }
 

@@ -47,6 +47,25 @@ describe('ListRow', () => {
     expect(slot('note')).toHaveClass('col-span-full', 'basis-full')
   })
 
+  it('puts the value at the end of the title line, free to wrap, only when asked', () => {
+    render(
+      <ul>
+        <ListRow title={<span>Par</span>} value={<span>Taxa</span>} valueInTitle detail="ontem" />
+        <ListRow title={<span>Outro</span>} value={<span>Fora</span>} />
+      </ul>,
+    )
+
+    const [main, plain] = document.querySelectorAll('[data-slot="list-row-main"]')
+    const line = screen.getByText('Par').parentElement!
+    expect(line).toHaveClass('flex', 'flex-wrap', 'items-baseline', 'justify-between', 'gap-x-2')
+    expect(line.parentElement).toBe(main)
+    expect(screen.getByText('Taxa').parentElement).toBe(line)
+    // Without the prop the value is a column of the row, after the title and detail.
+    expect(plain).not.toContainElement(screen.getByText('Fora'))
+    expect(screen.getByText('Outro').parentElement).toBe(plain)
+    expect(screen.getAllByText('Taxa')).toHaveLength(1)
+  })
+
   it('draws no note for an empty list of notes', () => {
     render(
       <ul>

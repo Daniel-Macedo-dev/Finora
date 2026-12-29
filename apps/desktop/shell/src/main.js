@@ -3,15 +3,20 @@
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
-const { app, Menu, session, shell } = require('electron')
+const { app, dialog, ipcMain, Menu, session, shell } = require('electron')
 
 const { coldBackup } = require('./backup')
+const { createBackupFlow } = require('./backupFlow')
+const { EXTENSION } = require('./backupFormat')
 const config = require('./config')
 const { decideStartup } = require('./guard')
 const { createLogger } = require('./logger')
 const messages = require('./messages')
+const { isOwnOrigin } = require('./navigation')
+const { createOperationLock } = require('./operation')
 const { checkListenPort } = require('./port')
-const { stopPostgresFromPidFile } = require('./processes')
+const { stopPostgresFromPidFile, waitForDataLock } = require('./processes')
+const { createRestoreRun } = require('./restoreRun')
 const { removeElectronShortcut } = require('./startMenu')
 const { readState, writeState } = require('./state')
 const { ApiSupervisor } = require('./supervisor')
@@ -24,7 +29,8 @@ const windows = require('./windows')
 // a dev run and the installed app share the same profile.
 app.setName('Finora')
 app.setAppUserModelId('br.com.finora.desktop') // the appId of electron-builder.yml, as on the Start menu shortcut
-app.setPath('userData', path.join(app.getPath('appData'), 'Finora'))
+const profileDir = config.profileDir(app.getPath('appData'))
+app.setPath('userData', profileDir)
 // The window keeps the fixed origin, but connects to the port the API listens on. Must be set before ready.
 app.commandLine.appendSwitch('host-resolver-rules', config.HOST_RESOLVER_RULES)
 
@@ -35,20 +41,218 @@ let supervisor = null
 let shuttingDown = false
 let shutdownDone = false
 let updater = null
+let restoreRun = null // the restore (restoreRun.js), there from the start on
+let stopsAsked = 0 // a stop asked before the API is spawned cancels that start
+
+// The one place that receives the backup copy and the restore, before `start` runs. Each is a
+// function whose promise settles when its operation is over (its result closed, or cancelled);
+// `restore` gets { startDir }. Nothing of them is offered until both are here.
+const flows = { backup: null, restore: null }
+flows.backup = createBackupFlow({
+  paths,
+  log,
+  openMain,
+  stop: stopApi,
+  restart: restartApi,
+  over: () => shuttingDown || errorShown,
+  dataInUse: () => showError(messages.dataInUse),
+})
+const hasFlows = () => typeof flows.backup === 'function' && typeof flows.restore === 'function'
+const operation = createOperationLock()
+const PAGE_CHANNEL = 'finora:operation' // also in preload.js
+
+/** Runs one of the flows, unless a copy, a restore or an update is under way. */
+async function runFlow(name, options) {
+  const release = operation.begin()
+  if (!release) return showBox(messages.operationBusy)
+  try {
+    await flows[name](...(options ? [options] : []))
+  } catch (error) {
+    log(`${name.toUpperCase()} FLOW FAILED ${error?.message ?? error}`)
+  } finally {
+    release()
+    rebuildMenu() // a restore may have left a safety copy
+  }
+}
+
+/** A message over the app window, or by itself when there is none. */
+function showBox(message) {
+  const box = { type: 'info', title: 'Finora', message }
+  const win = windows.getMain()
+  return win ? dialog.showMessageBox(win, box) : dialog.showMessageBox(box)
+}
+
+let shownMain = null // the app window that was last shown
+let errorShown = false // the error window replaced the others, until the app ends
+
+/**
+ * Windows puts the application menu on every open window, also on those that removed theirs: after
+ * the start it is set only while the app window is the one up, with no progress window over it.
+ */
+function rebuildMenu() {
+  const win = windows.getMain()
+  if (errorShown || windows.hasProgress() || !win || win !== shownMain) return
+  Menu.setApplicationMenu(buildMenu())
+}
+
+function showError(text) {
+  errorShown = true // before the app window, which closes later, is gone
+  windows.showError(text)
+}
+
+const startBackup = () => runFlow('backup')
+const startRestore = (startDir) => runFlow('restore', { startDir })
+
+/** A request of the page (preload.js): accepted only from the app's own page, in the app window. */
+function onPageRequest(event, ...request) {
+  const [name] = request
+  const win = windows.getMain()
+  const frame = event.senderFrame
+  const accepted =
+    win !== null &&
+    event.sender === win.webContents &&
+    Boolean(frame) &&
+    frame.parent === null &&
+    isOwnOrigin(frame.url) &&
+    request.length === 1 &&
+    (name === 'backup' || name === 'restore')
+  if (!accepted) return log('PAGE REQUEST REFUSED')
+  if (name === 'backup') startBackup()
+  else startRestore()
+}
+
+/** Whether the safety folder holds a safety copy that "the data of before" could restore. */
+function hasSafetyCopy() {
+  try {
+    const entries = fs.readdirSync(paths.safetyDir, { withFileTypes: true })
+    return entries.some((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(EXTENSION))
+  } catch (error) {
+    if (error.code !== 'ENOENT') log(`SAFETY FOLDER NOT READ ${error.message}`)
+    return false
+  }
+}
 
 function stopApi() {
+  stopsAsked += 1
   return supervisor ? supervisor.stop() : Promise.resolve()
 }
 
-function killLeftovers() {
-  if (supervisor) supervisor.killLeftoversSync()
+function killLeftovers(options) {
+  if (supervisor) supervisor.killLeftoversSync(options)
+}
+
+const killLeftoversAtExit = () => killLeftovers({ atExit: true })
+
+/**
+ * The one way the API is started. Nobody else's data: PostgreSQL is checked before every spawn, then
+ * `beforeSpawn` runs, and a stop asked meanwhile cancels the start. Resolves once the API is healthy;
+ * rejects with code 'DATA_IN_USE' when another process has the data.
+ */
+async function spawnApi({ restored = false, beforeSpawn } = {}) {
+  const asked = stopsAsked
+  // Stop here while another Finora holds the folder. A PostgreSQL left behind by a force-closed
+  // Finora is stopped now, or the API could not start over it.
+  const postgres = stopPostgresFromPidFile(paths.pgdata, log)
+  if (postgres.state === 'in-use' || postgres.state === 'failed') {
+    log(`DATA IN USE pid=${postgres.pid ?? 'none'} postgres=${postgres.state}`)
+    throw Object.assign(new Error('the data is in use'), { code: 'DATA_IN_USE' })
+  }
+  if (postgres.state === 'killed') log(`ORPHAN POSTGRES STOPPED pid=${postgres.pid}`)
+  await beforeSpawn?.()
+  if (shuttingDown || asked !== stopsAsked) throw new Error('the API was stopped before it was spawned')
+  const api = new ApiSupervisor({
+    imageDir: apiImageDir(),
+    paths,
+    token: crypto.randomBytes(32).toString('hex'),
+    log,
+    restored,
+  })
+  supervisor = api
+  try {
+    api.start()
+    await api.waitHealthy()
+  } catch (error) {
+    if (api.refusedByDataLock()) error.code = 'DATA_IN_USE'
+    throw error
+  }
+}
+
+/** An update over existing data: cold copy first (the API is not running yet). */
+async function copyBeforeUpdate(verdict, oldVersion) {
+  if (verdict !== 'upgrade' || !fs.existsSync(paths.pgdata)) return
+  await coldBackup({
+    pgdata: paths.pgdata,
+    backupsDir: paths.backupsDir,
+    oldVersion,
+    keep: config.BACKUPS_KEPT,
+    log,
+  })
+}
+
+/**
+ * The API for the app to use: at the start, and again for a flow that stopped it. False when it is
+ * not running: the reason is on screen, or the app is closing.
+ */
+async function startForApp({ beforeSpawn, failureText = startFailureText } = {}) {
+  try {
+    await spawnApi({ beforeSpawn })
+  } catch (error) {
+    if (shuttingDown) return false
+    log(`API START FAILED ${error.message}`)
+    showError(failureText(error))
+    await stopApi()
+    return false
+  }
+  return !shuttingDown
+}
+
+function startFailureText(error) {
+  return error.code === 'DATA_IN_USE' ? messages.dataInUse : messages.startFailed(paths.logsDir)
+}
+
+/** The start of the API for the restore: of the restored data, or of the data of before. */
+async function startApi({ restored }) {
+  const version = app.getVersion()
+  const beforeSpawn = async () => {
+    if (restored) return
+    const { lastRunVersion } = readState(paths.stateFile)
+    await copyBeforeUpdate(decideStartup(lastRunVersion, version), lastRunVersion)
+  }
+  await spawnApi({ restored, beforeSpawn })
+  if (!restored) writeState(paths.stateFile, { lastRunVersion: version }) // only after a healthy start
+}
+
+/** The one crash watch: from here on the end of the API is a crash. False when it already ended. */
+function watchApi() {
+  supervisor.onUnexpectedExit = () => {
+    killLeftovers()
+    refuse('API CRASHED while the app was open', messages.crashed(paths.logsDir))
+  }
+  if (!supervisor.exited) return true
+  supervisor.onUnexpectedExit()
+  return false
+}
+
+/** The API again, for a flow that stopped it. Whatever goes wrong ends in a window. */
+async function restartApi() {
+  const started = Date.now()
+  if (!(await startForApp())) return false
+  log(`API HEALTHY again ms=${Date.now() - started}`)
+  return watchApi()
+}
+
+/** The stop of the API for the restore: nothing else happens until the data lock is free. */
+async function stopApiAndRelease() {
+  await stopApi()
+  waitForDataLock(paths.pgdata)
 }
 
 /** The API stops (gracefully) before any quit goes through. */
 function onBeforeQuit(event) {
-  if (shutdownDone) return
+  if (shutdownDone) return windows.closeProgress() // the API is gone: nothing may hold a window open
   event.preventDefault()
   if (shuttingDown) return
+  if (windows.refuseWhileBusy()) return
   shuttingDown = true
   windows.hideAll()
   stopApi().finally(() => {
@@ -87,10 +291,23 @@ function restrictPermissions() {
   )
 }
 
+function fileMenu() {
+  const quit = { label: messages.menu.quit, click: () => app.quit() }
+  if (!hasFlows()) return [quit]
+  const before = { label: messages.menu.restoreBefore, click: () => startRestore(paths.safetyDir) }
+  return [
+    { label: messages.menu.backup, click: () => startBackup() },
+    { label: messages.menu.restore, click: () => startRestore() },
+    ...(hasSafetyCopy() ? [before] : []),
+    { type: 'separator' },
+    quit,
+  ]
+}
+
 function buildMenu() {
   const version = app.getVersion()
   return Menu.buildFromTemplate([
-    { label: messages.menu.file, submenu: [{ label: messages.menu.quit, click: () => app.quit() }] },
+    { label: messages.menu.file, submenu: fileMenu() },
     {
       label: messages.menu.help,
       submenu: [
@@ -106,7 +323,7 @@ function buildMenu() {
 /** Shows the error window and records why. The API is not running in these cases. */
 function refuse(logLine, text) {
   log(logLine)
-  windows.showError(text)
+  showError(text)
 }
 
 async function start() {
@@ -118,20 +335,45 @@ async function start() {
   }
 
   restrictPermissions()
-  updater = createUpdater({ log, getWindow: windows.getMain, beforeInstall: stopApiForInstall })
+  updater = createUpdater({
+    log,
+    getWindow: windows.getMain,
+    beforeInstall: stopApiForInstall,
+    operation: hasFlows() ? operation : undefined,
+  })
+  if (hasFlows()) ipcMain.on(PAGE_CHANNEL, onPageRequest)
   Menu.setApplicationMenu(buildMenu())
   windows.showLoading()
+  restoreRun = createRestoreRun({
+    paths,
+    appVersion: version,
+    profileDir,
+    log,
+    api: { start: startApi, stop: stopApiAndRelease },
+    session: session.defaultSession,
+    // The result of a restore never stands beside the progress window. It closes only here, with
+    // the app window up: with no window at all the app would quit.
+    ui: { closeMain: windows.closeMain, openMain, showBox: (text) => (windows.closeProgress(), showBox(text)), showError },
+  })
 
   // 1. Downgrade guard: an older build must not open data a newer one has migrated.
-  const state = readState(paths.stateFile)
-  const verdict = decideStartup(state.lastRunVersion, version)
-  log(`STARTUP verdict=${verdict} lastRunVersion=${state.lastRunVersion ?? 'none'}`)
-  if (verdict === 'downgrade') {
-    return refuse(
-      `DOWNGRADE REFUSED running=${version} lastRunVersion=${state.lastRunVersion}`,
-      messages.downgrade(version, state.lastRunVersion),
-    )
+  const found = guardVersion(version)
+  if (!found) return
+
+  // A restore that was interrupted is ended before anything else looks at the data.
+  const release = operation.begin()
+  let recovered
+  try {
+    recovered = await restoreRun.recover()
+  } finally {
+    release?.()
   }
+  if (shuttingDown) return
+  if (!recovered.apiMayStart) return refuse(`RESTORE NOT OVER text=${recovered.text}`, recovered.message)
+  // The recovery may have put the version of before back.
+  const current = guardVersion(version, found.verdict)
+  if (!current) return
+  const { verdict, lastRunVersion } = current
 
   // 2. The fixed listen port: not bindable means an error, never another port.
   const portFailure = await checkListenPort(config.LISTEN_PORT)
@@ -150,75 +392,116 @@ async function start() {
       log,
       refuse,
     },
-    () => startData({ version, verdict, lastRunVersion: state.lastRunVersion, started }),
+    () => startData({ version, verdict, lastRunVersion, started, recovered }),
   )
 }
 
-/** The rest of the start: everything that touches the data, then the window. */
-async function startData({ version, verdict, lastRunVersion, started }) {
-  // Nobody else's data: stop here while another Finora holds the folder. A PostgreSQL left
-  // behind by a force-closed Finora is stopped now, or the API could not start over it.
-  const postgres = stopPostgresFromPidFile(paths.pgdata, log)
-  if (postgres.state === 'in-use' || postgres.state === 'failed') {
-    return refuse(`DATA IN USE pid=${postgres.pid ?? 'none'} postgres=${postgres.state}`, messages.dataInUse)
-  }
-  if (postgres.state === 'killed') log(`ORPHAN POSTGRES STOPPED pid=${postgres.pid}`)
-
-  // 4. An update over existing data: cold copy first (the API is not running yet).
-  if (verdict === 'upgrade' && fs.existsSync(paths.pgdata)) {
-    try {
-      await coldBackup({
-        pgdata: paths.pgdata,
-        backupsDir: paths.backupsDir,
-        oldVersion: lastRunVersion,
-        keep: config.BACKUPS_KEPT,
-        log,
-      })
-    } catch (error) {
-      const text = error.code === 'DATA_IN_USE' ? messages.dataInUse : messages.backupFailed(paths.logsDir)
-      return refuse(`BACKUP FAILED ${error.message}`, text)
-    }
-  }
-
-  // 5. The API (and, inside it, PostgreSQL). Not if the user already closed the app.
-  if (shuttingDown) return
-  supervisor = new ApiSupervisor({
-    imageDir: apiImageDir(),
-    paths,
-    token: crypto.randomBytes(32).toString('hex'),
-    log,
-  })
+/**
+ * What shell-state.json says of this start, or null when the start was refused. The verdict is
+ * logged unless it is `logged`.
+ */
+function guardVersion(version, logged) {
+  let state
   try {
-    supervisor.start()
-    await supervisor.waitHealthy()
+    state = readState(paths.stateFile)
   } catch (error) {
-    if (shuttingDown) return
-    log(`API START FAILED ${error.message}`)
-    windows.showError(supervisor.refusedByDataLock() ? messages.dataInUse : messages.startFailed(paths.logsDir))
-    return stopApi()
+    // Which version ran last is not known: nothing of the data folder is touched.
+    refuse(`STATE NOT READ ${error.message}`, messages.startFailed(paths.logsDir))
+    return null
   }
-  if (shuttingDown) return
+  const { lastRunVersion } = state
+  const verdict = decideStartup(lastRunVersion, version)
+  if (verdict !== logged) log(`STARTUP verdict=${verdict} lastRunVersion=${lastRunVersion ?? 'none'}`)
+  if (verdict === 'downgrade') {
+    refuse(
+      `DOWNGRADE REFUSED running=${version} lastRunVersion=${lastRunVersion}`,
+      messages.downgrade(version, lastRunVersion),
+    )
+    return null
+  }
+  return { verdict, lastRunVersion }
+}
+
+/** The rest of the start: everything that touches the data, then the window. */
+async function startData({ version, verdict, lastRunVersion, started, recovered }) {
+  const running = await startForApp({
+    // 4. The cold copy of an update.
+    beforeSpawn: async () => {
+      try {
+        await copyBeforeUpdate(verdict, lastRunVersion)
+      } catch (error) {
+        log(`BACKUP FAILED ${error.message}`)
+        error.shown = error.code === 'DATA_IN_USE' ? messages.dataInUse : messages.backupFailed(paths.logsDir)
+        throw error
+      }
+    },
+    failureText: (error) => {
+      if (error.shown) return error.shown
+      // The data of before, just put back by the recovery, do not open (T14).
+      const putBack = recovered.text === 'T11' && error.code !== 'DATA_IN_USE'
+      return putBack ? restoreRun.cannotOpen() : startFailureText(error)
+    },
+  })
+  if (!running) return
 
   writeState(paths.stateFile, { lastRunVersion: version }) // only after a healthy start
   log(`API HEALTHY version=${version} ms=${Date.now() - started}`)
 
-  supervisor.onUnexpectedExit = () => {
-    killLeftovers()
-    refuse('API CRASHED while the app was open', messages.crashed(paths.logsDir))
-  }
-  if (supervisor.exited) return supervisor.onUnexpectedExit()
+  await restoreRun.endSession(recovered) // after an interrupted restore that did not happen
+  if (shuttingDown) return // a quit asked meanwhile
+  if ((await openMain(started)) && recovered.message) await tellRecovery(recovered.message)
+}
 
+/** The result of the recovery, over the app window. It counts as seen once the box is closed. */
+async function tellRecovery(message) {
+  const release = operation.begin()
+  try {
+    await showBox(message)
+    await restoreRun.acknowledge()
+  } finally {
+    release?.()
+  }
+}
+
+/**
+ * The app window: at the end of the start, and again for a flow that closed it (windows.closeMain).
+ * Resolves to true once it is shown, false when it could not open: it failed to load, was closed
+ * before that, or the API had already ended.
+ */
+function openMain(started = Date.now()) {
+  if (supervisor && !watchApi()) return Promise.resolve(false)
+  const version = app.getVersion()
+  let settle
+  const shown = new Promise((resolve) => (settle = resolve))
+  let painted = false
+  let failed = false // one load is told as failed only once
+  const onLoadFailed = (error) => {
+    if (failed) return
+    failed = true
+    log(`MAIN WINDOW LOAD FAILED ${error.message}`)
+    showError(messages.loadFailed(paths.logsDir))
+    settle(false)
+  }
   windows.showMain({
+    preload: hasFlows() ? path.join(__dirname, 'preload.js') : undefined,
     onShown: () => {
+      painted = true
       log(`MAIN WINDOW OPEN version=${version} ms=${Date.now() - started}`)
+      shownMain = windows.getMain()
+      if (hasFlows()) rebuildMenu() // a flow may have ended before there was a window for it
       updater.init()
       updater.scheduleAutoCheck()
+      settle(true)
     },
-    onLoadFailed: (error) => {
-      log(`MAIN WINDOW LOAD FAILED ${error.message}`)
-      windows.showError(messages.loadFailed(paths.logsDir))
-    },
+    onLoadFailed,
   })
+  const win = windows.getMain()
+  win?.once('closed', () => settle(false))
+  // A page whose process ends before the first paint never paints: nothing else would settle.
+  win?.webContents.once('render-process-gone', (_event, { reason }) => {
+    if (!painted && !errorShown && !shuttingDown) onLoadFailed(new Error(`the page's process ended: ${reason}`))
+  })
+  return shown
 }
 
 function fatal(error) {
@@ -231,8 +514,8 @@ function run() {
   app.on('second-instance', () => windows.focusAny())
   app.on('window-all-closed', () => app.quit())
   app.on('before-quit', onBeforeQuit)
-  app.on('will-quit', killLeftovers)
-  process.on('exit', killLeftovers)
+  app.on('will-quit', killLeftoversAtExit)
+  process.on('exit', killLeftoversAtExit)
   process.on('uncaughtException', fatal)
   process.on('unhandledRejection', (reason) => log(`UNHANDLED REJECTION ${reason && reason.stack ? reason.stack : reason}`))
   app.whenReady().then(start).catch(fatal)
@@ -243,3 +526,5 @@ if (app.requestSingleInstanceLock()) {
 } else {
   app.exit(0) // a second launch ends at once; the first window is focused by 'second-instance'
 }
+
+module.exports = { flows, openMain, restoreRun: () => restoreRun }

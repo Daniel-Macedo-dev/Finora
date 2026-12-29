@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
 import { Ellipsis, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import ActionMenu from '../../components/ActionMenu'
+import { WRAPS } from '../../components/buttonClasses'
 import DateField from '../../components/DateField'
 import Dialog from '../../components/Dialog'
 import { SaveAnsweredContext, useUnanswered } from '../../components/dialogBusy'
@@ -52,9 +53,6 @@ import './exchange-rates.css'
 const SOURCE_BADGES: Partial<Record<ExchangeRate['source'], string>> = {
   CSV_IMPORT: 'Importada (CSV)',
 }
-
-/** A long label wraps inside its button, which grows with it. */
-const WRAPS = 'h-auto min-h-8 py-1 whitespace-normal'
 
 const HEAD = 'text-sm text-muted-foreground'
 
@@ -568,28 +566,27 @@ export default function ExchangeRatesPage() {
               />
             )}
 
-            <div className="fx-list">
-              {/* One element for as long as there are filters, so that what is
-                  written in them outlives a list that failed to load. */}
-              {showHead || showFilters ? (
-                <Section
-                  title="Cotações registradas"
-                  titleHidden={!showHead}
-                  // The focus target after a delete only while there are rows:
-                  // with none, the empty state's button takes it.
-                  headingRef={rows.length > 0 ? headingRef : undefined}
-                  description={
-                    showHead
-                      ? `${data.totalElements} ${data.totalElements === 1 ? 'cotação' : 'cotações'}`
-                      : undefined
-                  }
-                >
-                  {listBody}
-                </Section>
-              ) : (
-                listBody
-              )}
-            </div>
+            {/* One element for as long as there are filters, so that what is
+                written in them outlives a list that failed to load. */}
+            {showHead || showFilters ? (
+              <Section
+                className="fx-list"
+                title="Cotações registradas"
+                titleHidden={!showHead}
+                // The focus target after a delete only while there are rows:
+                // with none, the empty state's button takes it.
+                headingRef={rows.length > 0 ? headingRef : undefined}
+                description={
+                  showHead
+                    ? `${data.totalElements} ${data.totalElements === 1 ? 'cotação' : 'cotações'}`
+                    : undefined
+                }
+              >
+                {listBody}
+              </Section>
+            ) : (
+              <div className="fx-list">{listBody}</div>
+            )}
           </div>
         </div>
       </div>

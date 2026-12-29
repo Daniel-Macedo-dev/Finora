@@ -251,11 +251,6 @@
   font-weight: 600;
 }
 
-.auth-form .btn-primary {
-  width: 100%;
-  margin-top: var(--space-xs);
-}
-
 /* Helper and error text under a field: the 13px label token (the shared 12px
    caption is too small to read comfortably on a phone).
 
@@ -296,41 +291,9 @@
     }
   }
 
-  .auth-form .field-error,
-  .auth-error {
+  .auth-form .field-error {
     animation: field-message-fade var(--dur-hover) var(--ease);
   }
-}
-
-/* Error and info rows: icon + words in the state colour, never colour alone.
-   The edge is a measured mix of the state colour; no tinted fill. */
-.auth-error,
-.auth-info {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-sm);
-  border: 1px solid;
-  border-radius: var(--radius-sm);
-  padding: var(--space-sm) var(--space-md);
-  font-size: var(--fs-body-md);
-  line-height: var(--lh-body-md);
-  font-weight: 500;
-}
-
-.auth-error svg,
-.auth-info svg {
-  flex: none;
-  margin-top: 0.125rem;
-}
-
-.auth-error {
-  color: var(--negative);
-  border-color: color-mix(in srgb, var(--negative) 45%, transparent);
-}
-
-.auth-info {
-  color: var(--info);
-  border-color: color-mix(in srgb, var(--info) 45%, transparent);
 }
 
 .auth-switch {
@@ -342,7 +305,8 @@
   font-size: var(--fs-body-md);
 }
 
-.auth-switch a {
+.auth-switch a,
+.auth-switch button {
   display: inline-flex;
   align-items: center;
   min-height: var(--target-min);
@@ -351,13 +315,37 @@
   text-underline-offset: 3px;
 }
 
+/* Held while the request waits: looks as a busy button of the kit does, and
+   stays focusable. */
+.auth-switch a[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.5;
+  text-decoration-color: var(--border-strong);
+}
+
+/* An action that looks like its neighbours: the global link's colour and
+   underline, without the button's own box. */
+.auth-switch button {
+  padding-block: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-primary);
+  text-decoration: underline var(--border-strong);
+  cursor: pointer;
+}
+
+.auth-switch button:hover {
+  text-decoration-color: currentColor;
+}
+
 /* The two ways out of the login form, as one block on the reading edge. */
 .auth-links {
   display: grid;
 }
 
 /* A link that opens its line sits flush with the fields above it. */
-.auth-switch > a:first-child {
+.auth-switch > a:first-child,
+.auth-switch > button:first-child {
   margin-left: calc(-1 * var(--space-xs));
 }
 

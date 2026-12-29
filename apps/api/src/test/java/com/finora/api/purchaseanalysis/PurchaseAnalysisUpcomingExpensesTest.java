@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 
 /**
  * "Posso comprar isso?" reads what the owner already recorded on accounts for
@@ -222,16 +223,24 @@ class PurchaseAnalysisUpcomingExpensesTest extends AbstractIntegrationTest {
     // ── What changes nothing ─────────────────────────────────────────────────
 
     @Test
-    void anotherUsersRowsAndRowsWithoutAnAccountChangeNothing() throws Exception {
+    void anotherUsersRowsChangeNothingAndARowWithoutAnAccountOnlyAddsItsWarning()
+            throws Exception {
         long item = cashItem("800.00");
         JsonNode before = analysis(item);
 
         TestUser bruno = registerUser("Bruno");
         long his = account(bruno, "Conta dele", "BRL", "0.00");
         record(bruno, "EXPENSE", his, "900.00", today.plusDays(1), null);
+        assertThat(analysis(item)).isEqualTo(before);
+
         record(alice, "EXPENSE", null, "900.00", today.plusDays(1), null);
 
-        assertThat(analysis(item)).isEqualTo(before);
+        // It moves no cash, so the only news is that the analysis does not count it.
+        JsonNode expected = before.deepCopy();
+        ((ArrayNode) expected.at("/recommendation/warnings")).add("O caixa desta análise não conta "
+                + "R$\u00a0900,00 em contas previstas e faturas com vencimento até "
+                + today.plusDays(30).format(BR_DATE) + ".");
+        assertThat(analysis(item)).isEqualTo(expected);
     }
 
     @Test

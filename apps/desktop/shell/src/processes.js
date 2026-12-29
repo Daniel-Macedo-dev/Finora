@@ -7,6 +7,8 @@ const { spawnSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 
+const { blockingClock, retry } = require('./state')
+
 const system32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')
 
 /** taskkill /T /F on one pid and its descendants. True when taskkill succeeded. */
@@ -29,14 +31,16 @@ function pidAlive(pid) {
   }
 }
 
+/** The program of a pid; null when there is no such process; undefined when it cannot be read. */
 function imageNameOf(pid) {
   const result = spawnSync(
     path.join(system32, 'tasklist.exe'),
     ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'],
-    { windowsHide: true, encoding: 'utf8' },
+    { windowsHide: true, encoding: 'utf8', timeout: 10_000 },
   )
-  const match = /^"([^"]+)"/m.exec(result.stdout || '')
-  return match ? match[1].toLowerCase() : null
+  if (result.status !== 0 || !result.stdout) return undefined
+  const match = /^"([^"]+)"/m.exec(result.stdout)
+  return match ? match[1].toLowerCase() : null // no CSV line: the text that says so is localised
 }
 
 // One line per postgres.exe, pid|parent pid|creation time in Unix seconds (may be empty)|executable,
@@ -79,9 +83,7 @@ function pgCtlStop(pgCtl, pgdata) {
   return result.status === 0
 }
 
-function sleepSync(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-}
+const sleepSync = (ms) => blockingClock.sleep(ms)
 
 /**
  * Whether a live Finora API holds this data folder: its embedded PostgreSQL library keeps an OS
@@ -119,16 +121,33 @@ function waitUntilGone(pid, deps) {
 
 /**
  * { pid, startedAt } from lines 1 and 3 of <pgdata>/postmaster.pid, the second being the
- * postmaster's start in Unix seconds. Each is null when missing or unreadable.
+ * postmaster's start in Unix seconds. Each is null when the file or the line has none. A file that
+ * is there but cannot be read is tried again, then gives { error } with both null.
  */
-function readPostmaster(pgdata) {
+function readPostmaster(pgdata, { readFileSync, clock }) {
+  const none = { pid: null, startedAt: null }
+  let text
   try {
-    const lines = fs.readFileSync(path.join(pgdata, 'postmaster.pid'), 'utf8').split(/\r?\n/)
-    const pid = Number.parseInt(lines[0], 10)
-    return { pid: Number.isInteger(pid) && pid > 0 ? pid : null, startedAt: unixSeconds(lines[2]) }
-  } catch {
-    return { pid: null, startedAt: null }
+    const read = () => readFileSync(path.join(pgdata, 'postmaster.pid'), 'utf8')
+    text = retry(read, { clock, final: (error) => error.code === 'ENOENT' })
+  } catch (error) {
+    return error.code === 'ENOENT' ? none : { ...none, error }
   }
+  const lines = text.split(/\r?\n/)
+  const pid = Number.parseInt(lines[0], 10)
+  return { pid: Number.isInteger(pid) && pid > 0 ? pid : null, startedAt: unixSeconds(lines[2]) }
+}
+
+/**
+ * imageNameOf, and when that cannot say, what the list of PostgreSQL processes knows: 'postgres.exe'
+ * for a listed pid, null for one that is not listed, undefined when the list cannot be read either.
+ */
+function programOf(pid, d) {
+  const image = d.imageNameOf(pid)
+  if (image !== undefined) return image
+  const listed = d.listPostgres()
+  if (!listed) return undefined
+  return listed.some((p) => p.pid === pid) ? 'postgres.exe' : null
 }
 
 /** True for an executable of the PostgreSQL the API unpacks, under an `embedded-pg` folder. */
@@ -161,7 +180,7 @@ function endLeftovers(postmaster, since, log, d, accept = () => true) {
     if (left.length === 0) return true
     for (const { pid, created } of left) {
       if (since === null || created === null) continue // may be another program's
-      if (d.imageNameOf(pid) !== 'postgres.exe') continue // gone, or the pid was reused
+      if (programOf(pid, d) !== 'postgres.exe') continue // gone, reused, or not known
       log(`POSTGRES LEFTOVER pid=${pid} parent=${postmaster} killed=${d.killTreeSync(pid)}`)
     }
     d.sleepSync(100)
@@ -196,20 +215,31 @@ function stopByPgCtl(pid, exe, pgdata, log, d) {
  *
  * Returns { pid, state }: 'in-use' (the data lock is not free, so it may belong to a live Finora:
  * nothing is touched), 'none' (nothing of ours found running), 'killed' (it was running and all of
- * it is gone) or 'failed' (something is still running, or that cannot be checked). Every stop goes
- * through here. `deps` is injectable for tests.
+ * it is gone) or 'failed' (something is still running, or that cannot be checked: postmaster.pid or
+ * the program of its live pid cannot be read). Every stop goes through here. `deps` is injectable
+ * for tests.
  */
 function stopPostgresFromPidFile(pgdata, log, deps = {}) {
-  const d = { imageNameOf, killTreeSync, listPostgres, pgCtlStop, pidAlive, sleepSync, ...deps }
-  const { pid, startedAt } = readPostmaster(pgdata)
+  const calls = { imageNameOf, killTreeSync, listPostgres, pgCtlStop, pidAlive, sleepSync }
+  const d = { ...calls, readFileSync: fs.readFileSync, clock: blockingClock, ...deps }
+  const { pid, startedAt, error } = readPostmaster(pgdata, d)
   const lock = dataLockState(pgdata)
   if (lock !== 'free') {
     log(`POSTGRES LEFT RUNNING pid=${pid ?? 'none'}: data lock ${lock}, another Finora may be using the data`)
     return { pid, state: 'in-use' }
   }
+  if (error) {
+    log(`POSTGRES NOT CHECKED postmaster.pid cannot be read: ${error.message}`)
+    return { pid, state: 'failed' }
+  }
   if (pid === null) return { pid, state: 'none' }
   if (!d.pidAlive(pid)) return { pid, state: endOrphanedChildren(pid, startedAt, log, d) }
-  if (d.imageNameOf(pid) !== 'postgres.exe') return { pid, state: 'none' } // the pid was reused
+  const program = programOf(pid, d)
+  if (program === undefined) {
+    log(`POSTGRES NOT CHECKED pid=${pid}: its program cannot be read`)
+    return { pid, state: 'failed' }
+  }
+  if (program !== 'postgres.exe') return { pid, state: 'none' } // gone, or the pid was reused
   const postmaster = d.listPostgres()?.find((p) => p.pid === pid) // read while it still runs
   if (!stopByPgCtl(pid, postmaster?.exe, pgdata, log, d)) {
     if (d.pidAlive(pid)) log(`POSTGRES KILLED pid=${pid} ok=${d.killTreeSync(pid)}`)
@@ -240,12 +270,15 @@ function requirePostgresStopped(pgdata, log, deps) {
       code: 'DATA_IN_USE',
     })
   }
-  if (state === 'failed') throw new Error(`PostgreSQL (pid ${pid}) is still running and could not be stopped`)
+  if (state === 'failed') {
+    throw new Error(`PostgreSQL (pid ${pid ?? 'unknown'}) is still running and could not be stopped`)
+  }
   return state === 'killed'
 }
 
 module.exports = {
   dataLockState,
+  imageNameOf,
   killTreeSync,
   pidAlive,
   killPostgresFromPidFile,

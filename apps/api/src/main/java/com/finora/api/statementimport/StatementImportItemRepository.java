@@ -1,6 +1,10 @@
 package com.finora.api.statementimport;
 
+import com.finora.api.transaction.TransactionType;
 import jakarta.persistence.LockModeType;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -27,6 +31,16 @@ public interface StatementImportItemRepository extends JpaRepository<StatementIm
     Optional<StatementImportItem> lockByIdAndUserId(@Param("id") Long id,
                                                     @Param("userId") Long userId);
 
+    /** Claims every row of one batch, always in id order, to classify it again. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select i from StatementImportItem i
+            where i.batchId = :batchId and i.userId = :userId
+            order by i.id
+            """)
+    List<StatementImportItem> lockAllByBatchIdAndUserId(@Param("batchId") Long batchId,
+                                                        @Param("userId") Long userId);
+
     /** Already-imported external ids among the given ones (strong identity). */
     @Query("""
             select i.externalId from StatementImportItem i
@@ -39,17 +53,61 @@ public interface StatementImportItemRepository extends JpaRepository<StatementIm
                                          @Param("accountId") Long accountId,
                                          @Param("externalIds") Collection<String> externalIds);
 
-    /** Already-imported content fingerprints among the given ones. */
+    /** Content fingerprints among the given ones that another batch has imported. */
     @Query("""
             select i.fingerprint from StatementImportItem i
             where i.userId = :userId
               and i.accountId = :accountId
+              and i.batchId <> :batchId
               and i.status = com.finora.api.statementimport.StatementImportItemStatus.IMPORTED
               and i.fingerprint in :fingerprints
             """)
     List<String> findImportedFingerprints(@Param("userId") Long userId,
                                           @Param("accountId") Long accountId,
+                                          @Param("batchId") Long batchId,
                                           @Param("fingerprints") Collection<String> fingerprints);
+
+    /**
+     * What the file said about the rows that other batches have imported,
+     * within a range of original dates, each with the time its live
+     * transaction was saved or changed (null when it has none). Rows of
+     * another account come only when their transaction is now in this one.
+     */
+    @Query("""
+            select i.originalType as originalType, i.originalAmount as originalAmount,
+                   i.originalDate as originalDate, i.originalDescription as originalDescription,
+                   i.externalId as externalId, i.accountId as accountId, t.updatedAt as savedAt
+            from StatementImportItem i
+            left join Transaction t on t.statementImportItemId = i.id
+              and t.userId = i.userId and t.financiallyActive = true
+            left join t.account a
+            where i.userId = :userId
+              and (i.accountId = :accountId or a.id = :accountId)
+              and i.batchId <> :batchId
+              and i.status = com.finora.api.statementimport.StatementImportItemStatus.IMPORTED
+              and i.originalDate between :from and :to
+            """)
+    List<ImportedOriginal> findImportedOriginals(@Param("userId") Long userId,
+                                                 @Param("accountId") Long accountId,
+                                                 @Param("batchId") Long batchId,
+                                                 @Param("from") LocalDate from,
+                                                 @Param("to") LocalDate to);
+
+    interface ImportedOriginal {
+        TransactionType getOriginalType();
+
+        BigDecimal getOriginalAmount();
+
+        LocalDate getOriginalDate();
+
+        String getOriginalDescription();
+
+        String getExternalId();
+
+        Long getAccountId();
+
+        Instant getSavedAt();
+    }
 
     long countByBatchIdAndStatus(Long batchId, StatementImportItemStatus status);
 

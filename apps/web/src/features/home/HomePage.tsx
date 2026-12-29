@@ -205,6 +205,23 @@ function Statement() {
   const open = inCurrency.filter((event) => !event.unassigned)
   const loose = inCurrency.length - open.length
 
+  // What has no account moves no balance, so the home says what was left out.
+  // The totals are the whole forecast's: a longer one speaks by its events, with
+  // no amounts.
+  const longer = !!forecast.data && forecast.data.to > end
+  const unassigned = events.filter((event) => event.unassigned && event.currency === currency && event.date <= end)
+  const outLeftOut = !!summary && (longer ? unassigned.some((event) => event.amount < 0) : summary.unassignedOutflows > 0)
+  let leftOut: string | null = null
+  if (summary && longer) {
+    if (unassigned.length > 0) leftOut = 'Há contas sem conta definida, fora deste cálculo.'
+  } else if (summary) {
+    const amounts = [
+      summary.unassignedOutflows > 0 && `${formatMoney(summary.unassignedOutflows, currency)} a pagar`,
+      summary.unassignedInflows > 0 && `${formatMoney(summary.unassignedInflows, currency)} a receber`,
+    ].filter(Boolean)
+    if (amounts.length > 0) leftOut = `Sem conta definida, fora deste cálculo: ${amounts.join(' e ')}.`
+  }
+
   // Nothing on screen says an account exists and the list has not answered: never,
   // or with an empty list kept from before a reread that failed. It is not known
   // whether there is anything to write into. The offline copy's list stands.
@@ -252,7 +269,9 @@ function Statement() {
           <span className="home-cover">
             {summary.firstNegativeDate && summary.firstNegativeDate <= until
               ? ` Falta dinheiro a partir de ${dayMonth(summary.firstNegativeDate)}.`
-              : ` Cobre o previsto até ${dayMonth(until)}.`}
+              : outLeftOut
+                ? ` Cobre até ${dayMonth(until)} o que tem conta definida.`
+                : ` Cobre o previsto até ${dayMonth(until)}.`}
           </span>
         )}
       </>
@@ -415,6 +434,7 @@ function Statement() {
               {isProvisionalOn(lowest, lowest.lowestBalanceDate) && <span className="home-lowest-prov">, provisório</span>}
             </p>
           )}
+          {leftOut && <p className="home-others">{leftOut}</p>}
           {why && (
             <div className="home-why" id={whyId}>
               <p>

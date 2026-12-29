@@ -313,6 +313,23 @@ relaxar nenhuma asserção.
   hoje cobre a despesa, a do dia seguinte não; fora de 30 dias, de outro usuário
   ou transferência própria não mudam nada; moeda sem cotação, cotação antiga ou
   defasada nos lançamentos futuros.
+- **O que "Compra viável" e "Posso comprar isso?" não contam**
+  (`PurchaseAnalysisUncountedBillsTest`, datas relativas ao relógio): conta
+  prevista, fatura aberta sem conta pagadora, conta atrasada e lançamento futuro
+  sem conta entram uma vez cada; lançamento com conta e pagamento de fatura não;
+  o dia 30 conta e o 31 não; só receita não gera texto; um total por moeda, a
+  base primeiro; o aviso é o último em `BUY_CASH`, `BUY_INSTALLMENT` e `WAIT`;
+  veredito e valores não mudam; outro usuário não muda nada; insight e análise
+  dizem o mesmo valor e data; a previsão é lida uma vez por pedido e nenhuma
+  quando não há texto. Transferência entre contas próprias com os dois lados
+  ainda previstos não é dita, na análise nem no insight; o mesmo par com outra
+  forma de pagamento, uma ponta só ou as duas pontas na mesma conta são ditos; ao
+  lado de uma conta real de mesmo valor e dia, só a conta real é dita. Com a
+  entrada já lançada na outra conta, a saída prevista é dita, e essa entrada não
+  cancela uma segunda saída igual quando só há um par ainda previsto; com a saída
+  já lançada e a entrada prevista, nada é dito. Em
+  `PurchaseAnalysisUpcomingExpensesTest`, o lançamento sem conta só acrescenta
+  esse aviso.
 
 - `PurchaseAnalysisEngineTest` fixa a data de referência (2026-07-15) e cobre os
   cenários críticos: à vista mais barato e seguro; à vista violando a reserva;
@@ -505,8 +522,11 @@ docker rm finora-e2e-<id2>
 Risco residual: uma API iniciada sem `FINORA_DB_URL` usa o banco de
 desenvolvimento por padrão; confira sempre a variável antes de subir a API.
 
-Em `offline-sync.spec.ts`, uma falha ao abrir o app sem rede anexa `offline-start.txt`
-ao teste, com os erros de console, os erros de página e as requisições que falharam.
+Em `offline-sync.spec.ts`, todos os blocos registram os erros do navegador
+(`e2e/browser-errors.ts`): um teste que falha, mesmo por causa de um `beforeAll`,
+anexa `browser-errors.txt` com os erros de console, os erros de página e as
+requisições que falharam. Cada linha diz a origem (`página 2.1` é a primeira página
+do segundo contexto), e `--- começa:` marca onde cada teste começa.
 
 Isolamento por identidade: cada cenário **registra um usuário único** (nome de
 usuário de até 32 caracteres, gerado por `uniqueIdentity`) via UI, passando pelo
@@ -719,13 +739,75 @@ Há um teste por página, estado, tamanho (1000x700, 1280x800, 1920x1080) e tema
 (claro e escuro), e o título diz os quatro: `transactions menu 1000x700 dark`.
 A página carregada se chama `loaded`. Um estado sem cliques (o carregado, o de
 erro e o vazio) é fotografado com a página inteira; um estado com cliques (menu,
-diálogo, validação, recusa, foco pelo teclado) fotografa a janela.
+diálogo, validação, recusa, foco pelo teclado) fotografa a janela, salvo quando
+ele pede a página inteira (`whole`).
 Cada página do `App.tsx` tem o estado carregado, inclusive `/` (`root`) e uma
 rota desconhecida (`unknown-route`).
 
-O teste **falha** só quando o texto exigido pelo estado não aparece (ou um passo
+Além do carregado, os estados de entrada, perfil, avisos e relatórios são:
+
+- entrada (`login`): validação, recusa e foco pelo teclado. A sessão expirada
+  não é coberta: nenhum código do produto a define;
+- cadastro (`register`): validação, recusa e código de recuperação;
+- recuperação de senha (`forgot-password`): validação e recusa;
+- perfil (`profile`): validação, recusa, salvo, sem código de recuperação,
+  formulário do código e código exibido;
+- avisos (`notifications`): filtro vazio, "Não lidas" vazio, erro, ações
+  recusadas, mais de uma página e o painel do sino com avisos e vazio;
+- relatório anual (`reports`): carregando, erro, ano sem lançamentos, todos os
+  meses abertos, moeda estrangeira com as taxas usadas e a marca de cotação
+  defasada (`foreign-stale`), cotação ausente e download recusado;
+- resumo do mês (`month-summary`): carregando, erro, mês sem lançamentos,
+  "Observações" aberto e com erro, erro na comparação dos seis meses, cotação
+  ausente e aviso de código de recuperação (também no Início, `dashboard`).
+
+O teste **falha** quando o texto exigido pelo estado não aparece (ou um passo
 não acontece), quando o aplicativo faz uma chamada que a API de mentira não
-conhece (a mensagem diz método e caminho) ou quando há um erro de página.
+conhece (a mensagem diz método e caminho), quando há um erro de página e quando
+algo, na tela deste build:
+
+- rola para o lado, a página ou o diálogo aberto (`sideways scroll`);
+- tem o texto cortado na horizontal (`cut text`);
+- fica fora da janela (`outside the window`);
+- tem uma linha de texto pintada mais de 1 px além da lateral de um bloco que o
+  contém, como o cartão, mesmo dentro da janela (`spills`).
+
+Não são medidos o texto cortado para baixo (altura fixa, `line-clamp`) nem o
+texto cortado dentro de um campo ou `select`.
+
+A mensagem diz a página, o estado, qual dos quatro e o elemento. Ela vai numa
+linha só, que é a que o relatório guarda.
+
+**Nomes longos.** Cada estado de quem está com a sessão aberta e mostra dados
+(fora os de erro, vazio, carregando e primeiro uso) tem mais um teste, só em
+1000x700 claro, com o título terminado em `long-names`. Nele, todo texto que uma
+pessoa digita (nomes, descrições, lojas, observações) começa como nos dados de
+sempre e segue até o limite da API, uns sem nenhum espaço a mais e outros em
+palavras. Um texto novo nos dados inventados precisa entrar em `PERSON_TEXTS`
+(`screens.ts`), com o limite do campo. O teste da página carregada (`loaded`)
+também exige um texto longo visível, para uma tela de erro não passar; as
+páginas que não mostram texto digitado estão em `NO_TYPED_TEXT`, com o motivo.
+Para rodar só eles:
+
+```bash
+npm --prefix apps/web run shots -- --grep long-names
+```
+
+O relatório deles é `report/long-names.md`, com os totais e os elementos, e com
+os cortes que terminam em "…" à parte; eles não entram no `report.md`.
+
+**As duas listas**, em `apps/web/e2e/screen-states.ts`, cada entrada com o
+motivo:
+
+- `ELLIPSIS`: os elementos que terminam um texto em "…" de propósito, por
+  seletor CSS e nunca por página. Vale para todos os testes de captura. O corte
+  só passa se o elemento casa com um seletor **e** termina mesmo em "…"
+  (`text-overflow: ellipsis` ou `line-clamp`); qualquer outro corte falha.
+- `KNOWN_FAULTS`: falhas de hoje aceitas por enquanto, por página, estado, qual
+  dos quatro e elemento (escrito como a mensagem o nomeia). Vale só para os testes
+  `long-names`. Uma falha listada que deixou de acontecer faz o teste falhar, e
+  uma entrada de página e estado sem teste `long-names` para a execução. Está
+  vazia.
 
 Para escolher o que rodar, vale o filtro do próprio Playwright:
 
@@ -752,9 +834,12 @@ screens.spec.ts › accounts loaded 1280x800 light
 - `before-<hash>/`: as capturas do outro build (abaixo);
 - `report/report.md`: o resumo **desta execução**, também dito no console. Por
   captura: rolagem lateral da página e do diálogo aberto, texto cortado,
-  elementos fora da janela, se o elemento com foco tem anel visível e a
-  diferença para o antes. São medições para olhar: nenhuma falha o teste. Quando
-  nenhum teste roda (como em `--list`), o relatório anterior fica como está.
+  elementos fora da janela, texto que passa do seu bloco, se o elemento com foco
+  tem anel visível e a diferença para o antes. A rolagem, o corte, o que está
+  fora da janela e o que passa do bloco falham o teste, como acima; o foco e a
+  diferença são só para olhar. O relatório lista
+  todo corte, inclusive os permitidos por `ELLIPSIS`. Quando nenhum teste roda
+  (como em `--list`), o relatório anterior fica como está.
 
 "Anel visível" é algo que o foco acrescenta: `outline`, `box-shadow`, borda ou
 fundo do elemento (ou, em um campo, da moldura que o envolve) que não aparecem
@@ -782,7 +867,8 @@ fotografar, apague a pasta `before-*`: ela foi tirada com os anteriores.
 **Para acrescentar um estado**, escreva uma entrada em
 `apps/web/e2e/screen-states.ts`: página, nome do estado, caminho, `signedIn`
 (só quando for `false`), `replies` com o que a API responde de diferente, por
-método e caminho (`'GET /goals'`, com `status` quando for uma recusa), `steps`
+método e caminho (`'GET /goals'`, com `status` quando for uma recusa, `hold`
+para a chamada que fica sem resposta, no estado de carregamento), `steps`
 com os cliques e `requires`, o texto que precisa estar visível no fim. Os
 tamanhos e temas vêm sozinhos. Para um erro de leitura use um status 4xx: um
 5xx é repetido pelo aplicativo antes de aparecer. Os dados comuns ficam em

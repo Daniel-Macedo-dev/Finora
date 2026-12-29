@@ -11,6 +11,7 @@ const path = require('node:path')
 
 const {
   dataLockState,
+  imageNameOf,
   killPostgresFromPidFile,
   pidAlive,
   requirePostgresStopped,
@@ -507,6 +508,165 @@ test('with a dead postmaster nothing else is killed', async (t) => {
     assert.equal(stopCluster(t, fake).state, 'none')
     assert.deepEqual(fake.actions, [])
   })
+})
+
+/** A tasklist that cannot say which program a pid is. */
+function mute(fake) {
+  fake.deps.imageNameOf = () => undefined
+  return fake
+}
+
+test('when tasklist cannot say, a pid in the list of postgres.exe is stopped as one', async (t) => {
+  await t.test('the postmaster', (t) => {
+    const fake = mute(cluster({ pgCtl: 'works' }))
+
+    assert.equal(stopCluster(t, fake).state, 'killed')
+    assert.deepEqual(fake.actions, ['pg_ctl'])
+  })
+
+  await t.test('a leftover', (t) => {
+    const fake = mute(cluster({ alive: false }))
+
+    assert.equal(stopCluster(t, fake).state, 'killed')
+    assert.deepEqual(fake.actions, ['kill 4243', 'kill 4244'])
+  })
+})
+
+test('when neither tasklist nor the list can say, the stop fails and nothing is killed', (t) => {
+  const fake = mute(cluster({ pgCtl: 'works', readable: () => false }))
+  const { state, pgdata } = stopCluster(t, fake)
+
+  assert.equal(state, 'failed')
+  assert.throws(() => requirePostgresStopped(pgdata, () => {}, fake.deps), /still running/)
+  assert.equal(killPostgresFromPidFile(pgdata, () => {}, fake.deps), false)
+  assert.deepEqual(fake.actions, [])
+})
+
+test('a leftover whose program cannot be read is not killed and does not count as gone', (t) => {
+  const fake = cluster({ alive: false, children: [4243] })
+  const list = fake.deps.listPostgres
+  let asked = false
+  fake.deps.imageNameOf = () => {
+    asked = true
+    return undefined
+  }
+  // The list is read for the children, and not right after tasklist failed.
+  fake.deps.listPostgres = () => {
+    if (!asked) return list()
+    asked = false
+    return null
+  }
+
+  assert.equal(stopCluster(t, fake).state, 'failed')
+  assert.deepEqual(fake.actions, [])
+  assert.ok(fake.processes.has(4243))
+})
+
+test('when tasklist cannot say and the list lacks the pid, it was reused: nothing is killed', (t) => {
+  const fake = mute(cluster({ image: 'notepad.exe' }))
+
+  assert.equal(stopCluster(t, fake).state, 'none')
+  assert.deepEqual(fake.actions, [])
+})
+
+test('a pid that ends between the two questions is nothing to stop', (t) => {
+  const fake = cluster()
+  fake.deps.imageNameOf = () => null
+  fake.deps.listPostgres = () => assert.fail('tasklist said that there is no such process')
+
+  assert.equal(stopCluster(t, fake).state, 'none')
+  assert.deepEqual(fake.actions, [])
+})
+
+test('tasklist says which program a pid is, that there is none, or nothing', {
+  skip: process.platform !== 'win32',
+}, async (t) => {
+  await t.test('this process', () => {
+    assert.equal(imageNameOf(process.pid), 'node.exe')
+  })
+
+  await t.test('a pid that does not exist', () => {
+    const ended = spawnSync(process.execPath, ['-e', ''], { windowsHide: true })
+    assert.equal(imageNameOf(ended.pid), null)
+  })
+
+  await t.test('a tasklist that cannot start', (t) => {
+    const root = process.env.SystemRoot
+    const empty = pgdataWith(null)
+    t.after(() => fs.rmSync(empty, { recursive: true, force: true }))
+    process.env.SystemRoot = empty
+    t.after(() => {
+      process.env.SystemRoot = root
+    })
+    // Loaded again: the module reads SystemRoot when it is required.
+    delete require.cache[require.resolve('../src/processes')]
+
+    assert.equal(require('../src/processes').imageNameOf(process.pid), undefined)
+  })
+})
+
+/** A clock that only moves when it sleeps. `waited` is how long it slept. */
+function fakeClock() {
+  const clock = { waited: 0, now: () => clock.waited }
+  clock.sleep = (ms) => {
+    clock.waited += ms
+  }
+  return clock
+}
+
+/** Fails the first `times` reads with `code`, then reads. */
+function failingReads(code, times) {
+  let left = times
+  return (...args) => {
+    if (left > 0) {
+      left -= 1
+      failing(code)()
+    }
+    return fs.readFileSync(...args)
+  }
+}
+
+test('a postmaster.pid that is busy for a moment is read at the next try', async (t) => {
+  for (const code of ['EBUSY', 'EPERM']) {
+    await t.test(code, (t) => {
+      const clock = fakeClock()
+      const fake = cluster({ pgCtl: 'works' })
+      Object.assign(fake.deps, { clock, readFileSync: failingReads(code, 1) })
+
+      assert.equal(stopCluster(t, fake).state, 'killed')
+      assert.deepEqual(fake.actions, ['pg_ctl'])
+      assert.ok(clock.waited > 0 && clock.waited < 1_000, `waited=${clock.waited}`)
+    })
+  }
+})
+
+test('a postmaster.pid that cannot be read for 10 seconds fails the stop', async (t) => {
+  for (const code of ['EBUSY', 'EPERM']) {
+    await t.test(code, (t) => {
+      const clock = fakeClock()
+      const fake = cluster({ pgCtl: 'works' })
+      Object.assign(fake.deps, { clock, readFileSync: failingReads(code, Infinity) })
+      const { state, pid, pgdata } = stopCluster(t, fake)
+
+      assert.deepEqual({ state, pid }, { state: 'failed', pid: null })
+      assert.equal(clock.waited, 10_000)
+      assert.throws(() => requirePostgresStopped(pgdata, () => {}, fake.deps), /still running/)
+      assert.deepEqual(fake.actions, [])
+
+      t.mock.method(fs, 'readSync', failing('EBUSY'))
+      fs.writeFileSync(path.join(pgdata, 'epg-lock'), '')
+      assert.equal(stopPostgresFromPidFile(pgdata, () => {}, fake.deps).state, 'in-use')
+    })
+  }
+})
+
+test('a postmaster.pid that is not there is not waited for', (t) => {
+  const clock = fakeClock()
+  const fake = cluster()
+  Object.assign(fake.deps, { clock })
+
+  assert.equal(stopCluster(t, fake, null).state, 'none')
+  assert.equal(clock.waited, 0)
 })
 
 test('while the data lock is held, neither pg_ctl nor any kill is called', async (t) => {
