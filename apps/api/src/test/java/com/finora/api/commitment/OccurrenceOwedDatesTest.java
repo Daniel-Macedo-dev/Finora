@@ -756,6 +756,59 @@ class OccurrenceOwedDatesTest extends AbstractIntegrationTest {
         assertOwedOnce(bill, fifth);
     }
 
+    @Test
+    void aSkipTakenBackBeforeTheStartIsTheOnlyDateOfItsMonth() throws Exception {
+        LocalDate fifth = first.withDayOfMonth(5); // a Monday
+        Bill bill = monthly("AUTOMATIC");
+        bill.cadence = "WEEKLY";
+        bill.dueDay = null;
+        bill.start = fifth;
+        bill.save();
+        act(bill, fifth, "skip", null);
+        bill.start = first.withDayOfMonth(12);
+        bill.save();
+        act(bill, fifth, "unskip", null);
+
+        bill.cadence = "MONTHLY";
+        bill.start = first;
+        bill.dueDay = 2;
+        bill.end = first.withDayOfMonth(3);
+        bill.save();
+        bill.end = null;
+        bill.save();
+
+        assertOwedOnce(bill, fifth);
+        goTo(first.plusDays(29));
+        assertThat(processDue()).isEqualTo(1);
+        assertThat(postedDates(bill)).containsExactly(fifth.toString());
+    }
+
+    @Test
+    void aBillTurningWeeklyDoesNotSettleTheNextMonthByAPaidOne() throws Exception {
+        LocalDate endOfMonth = today.withDayOfMonth(31);
+        Bill bill = new Bill();
+        bill.dueDay = 31;
+        bill.start = today.withDayOfMonth(1);
+        bill.create();
+        act(bill, endOfMonth, "materialize", null);
+        bill.dueDay = 1;
+        bill.save();
+        act(bill, first, "reschedule", "{\"newDate\": \"%s\"}".formatted(first.plusDays(1)));
+        bill.start = first.plusDays(4);
+        bill.save();
+
+        bill.cadence = "WEEKLY";
+        bill.dueDay = null;
+        bill.start = first;
+        bill.save();
+
+        // The moved date, then the weekly calendar of the new start.
+        assertThat(upcoming(bill)).containsExactly(first.plusDays(1).toString(),
+                first.plusWeeks(1).toString(), first.plusWeeks(2).toString(),
+                first.plusWeeks(3).toString(), first.plusWeeks(4).toString());
+        assertThat(statusOf(bill, first)).isEqualTo("SCHEDULED");
+    }
+
     // ── an entry converted to a card purchase ────────────────────────────────
 
     @Test

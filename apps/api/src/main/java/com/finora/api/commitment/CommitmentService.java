@@ -572,13 +572,14 @@ public class CommitmentService {
     /**
      * A start that goes back reaches pending dates again. One is skipped in a
      * period with a posted or reversed date, or with a date from the old start
-     * on that stays owed: that period is not owed twice. A bill that turns
-     * yearly keeps its old period, so one month does not settle the year.
+     * on that stays owed: that period is not owed twice. The period is the month
+     * when the bill becomes or stays monthly, else that of the cadence before
+     * this change: one month does not settle a year, nor one week a month.
      */
     private void settleForNewStart(Commitment commitment, Before before,
                                    Map<LocalDate, CommitmentOccurrence> rows) {
-        CommitmentCadence cadence = commitment.getCadence() == CommitmentCadence.YEARLY
-                ? before.cadence() : commitment.getCadence();
+        CommitmentCadence cadence = commitment.getCadence() == CommitmentCadence.MONTHLY
+                ? CommitmentCadence.MONTHLY : before.cadence();
         Commitment calendar = calendarOf(commitment);
         Set<LocalDate> settled = rows.values().stream()
                 .filter(row -> row.getStatus() == OccurrenceStatus.MATERIALIZED
@@ -633,8 +634,9 @@ public class CommitmentService {
      * whose week, month or year already has a settled, failed or moved
      * occurrence, also when that week or month is still to come (a year only up
      * to yesterday); a pending one before the start does not count. With a new
-     * cadence, every past one of a bill that has history and, when it becomes monthly, those of a month already paid, owed
-     * or moved, or a date left off the old calendar. An untouched row that this
+     * cadence, every past one of a bill that has history and, when it becomes
+     * monthly, those of a month already paid, owed or moved, or a date left off
+     * the old calendar. An untouched row that this
      * change keeps on the calendar counts as no row from today on in a period
      * paid or owed elsewhere; before today it is late and stays with the person.
      */
@@ -646,6 +648,7 @@ public class CommitmentService {
         Commitment schedule = calendarOf(commitment);
         // No history: untouched rows that the change drops or the end leaves out.
         if (newCadence && rows.values().stream().allMatch(row -> untouched(row)
+                && onCalendar(before.calendar(), row.getScheduledDate())
                 && (commitment.endsBefore(row.getScheduledDate())
                         || takenOff(before.calendar(), schedule, row)))) {
             return;
