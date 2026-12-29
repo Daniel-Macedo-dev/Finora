@@ -287,7 +287,10 @@ describe('DataExportSettings: with the offline copy open', () => {
     for (const button of screen.getAllByRole('button')) {
       expect(button).toBeDisabled()
     }
-    const reason = screen.getByText(/exportar só funciona quando o finora está respondendo/i)
+    // The id is on the note itself, around the element that holds its words.
+    const reason = screen
+      .getByText(/exportar só funciona quando o finora está respondendo/i)
+      .closest('[data-slot="alert"]') as HTMLElement
     for (const button of screen.getAllByRole('button')) {
       expect(button.getAttribute('aria-describedby')?.split(' ')).toContain(reason.id)
     }

@@ -575,6 +575,12 @@ const CLICKED: ScreenState[] = [
     // One of the reads the copy is made of, so that it is never finished.
     { 'GET /goals': { hold: true } },
   ),
+  settingsState('offline-refused', 'offline', 'Use pelo menos 12 caracteres na senha offline.', press('Ativar acesso offline neste computador')),
+  settingsState('offline-locked', 'offline', /^Bloqueada$/, async (page) => {
+    await turnOfflineOn(page)
+    // A copy is locked again when the page starts anew.
+    await page.reload()
+  }),
   settingsState('danger-zone', 'risco', 'Desativar e excluir cópia local', turnOfflineOn),
   {
     page: 'register',

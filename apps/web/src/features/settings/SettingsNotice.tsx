@@ -24,6 +24,7 @@ interface SettingsNoticeProps {
   id?: string
   /** A note is read in place: it has no role unless one is given, never the kit's `alert`. */
   role?: string
+  className?: string
   children: ReactNode
 }
 
@@ -34,11 +35,17 @@ export default function SettingsNotice({
   title,
   id,
   role,
+  className,
   children,
 }: SettingsNoticeProps) {
   const Icon = icon ?? ICONS[tone]
   return (
-    <Alert id={id} role={role} className={cn('max-w-[64ch] wrap-anywhere', TONES[tone])} data-kit="">
+    <Alert
+      id={id}
+      role={role}
+      className={cn('max-w-[64ch] wrap-anywhere [&_a]:underline', TONES[tone], className)}
+      data-kit=""
+    >
       <Icon aria-hidden="true" />
       {title && <AlertTitle>{title}</AlertTitle>}
       <AlertDescription>{children}</AlertDescription>
