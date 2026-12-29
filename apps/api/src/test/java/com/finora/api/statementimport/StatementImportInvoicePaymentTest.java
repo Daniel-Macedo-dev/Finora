@@ -472,6 +472,81 @@ class StatementImportInvoicePaymentTest extends AbstractIntegrationTest {
         assertThat(item(batch, 1).hasNonNull("matchedInvoicePayment")).isFalse();
     }
 
+    @Test
+    void aRepeatedBankIdAsksWhenItsFirstRowMovedOutOfReach() throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        String line = idRow(paidOn, "Pagamento de fatura", "-400,00", "FIT-1");
+        long batch = uploadCsvWithIds(line + line);
+        patchItem(batch, 1, "{\"postedDate\": \"%s\", \"included\": false}"
+                .formatted(paidOn.minusDays(8)));
+
+        confirmWithCategories(batch);
+
+        assertThat(transactionCount()).isZero();
+        assertThat(item(batch, 2).get("duplicateStatus").asString())
+                .isEqualTo("POSSIBLE_DUPLICATE");
+        assertMatchedPayment(item(batch, 2), paidOn, "400.00", "BRL");
+        override(batch, 2);
+        confirm(batch);
+        confirm(batch);
+        assertThat(transactionCount()).isEqualTo(1);
+    }
+
+    @Test
+    void aRepeatedBankIdAsksAboutATransactionOnlyItsSecondRowMatches() throws Exception {
+        saveExpense("Padaria", "400.00", paidOn);
+        String line = idRow(paidOn, "Padaria", "-400,00", "FIT-1");
+        long batch = uploadCsvWithIds(line + line);
+        patchItem(batch, 1, "{\"description\": \"Outro nome\", \"included\": false}");
+
+        confirmWithCategories(batch);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertThat(item(batch, 2).get("duplicateStatus").asString())
+                .isEqualTo("POSSIBLE_DUPLICATE");
+        assertThat(item(batch, 2).get("matchedTransaction").isNull()).isFalse();
+        override(batch, 2);
+        confirm(batch);
+        assertThat(transactionCount()).isEqualTo(2);
+    }
+
+    @Test
+    void theAnswerOfASkippedRowRefusesNothing() throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        String line = row(paidOn, "Pagamento de fatura", "-400,00");
+        long batch = uploadCsv(line + line);
+        selectCategories(batch);
+        override(batch, 1);
+        patchItem(batch, 1, "{\"included\": false}");
+
+        confirm(batch);
+
+        // As if the first row had been skipped without an answer: it is the payment.
+        assertClasses(batch, "POSSIBLE_DUPLICATE", "DUPLICATE_WITHIN_FILE");
+        assertThat(transactionCount()).isEqualTo(1);
+    }
+
+    @Test
+    void aSkippedRowIncludedAgainAsksAgain() throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        String line = row(paidOn, "Pagamento de fatura", "-400,00");
+        // The third row stays pending, so the batch can still be edited.
+        long batch = uploadCsv(line + line + row(paidOn, "Padaria", "-7,00"));
+        selectCategories(batch);
+        override(batch, 1);
+        patchItem(batch, 1, "{\"included\": false}");
+        confirm(batch, itemId(batch, 2));
+
+        patchItem(batch, 1, "{\"included\": true}");
+        confirm(batch, itemId(batch, 1));
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertThat(item(batch, 1).get("duplicateOverride").asBoolean()).isFalse();
+        assertThat(item(batch, 1).get("duplicateStatus").asString())
+                .isEqualTo("POSSIBLE_DUPLICATE");
+        assertMatchedPayment(item(batch, 1), paidOn, "400.00", "BRL");
+    }
+
     // ── A decision is about the payment the person saw ──────────────────────
 
     @Test

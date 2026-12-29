@@ -318,6 +318,14 @@ public class StatementImportService {
         }
         CurrencyCode currency = requireAccount(userId, batch.getAccountId()).getCurrency();
 
+        // Writing an answered row makes it newer than what was saved since the
+        // answer, so that is settled first. A skip drops the answer anyway.
+        boolean skipping = Boolean.FALSE.equals(request.included());
+        if (item.isDuplicateOverride() && !skipping) {
+            duplicates.classify(userId, batch.getAccountId(),
+                    items.findAllByBatchIdAndUserIdOrderBySourceIndexAsc(batch.getId(), userId));
+        }
+
         boolean identityChanged = false;
         if (request.description() != null) {
             String description = TextNormalizer.truncate(
@@ -384,6 +392,10 @@ public class StatementImportService {
                         "Um lançamento com identidade já importada não pode ser importado de novo.");
             }
             item.setDuplicateOverride(request.duplicateOverride());
+        }
+        // Skipping is the later decision: included again, the row asks again.
+        if (skipping) {
+            item.setDuplicateOverride(false);
         }
 
         if (item.getStatus() == StatementImportItemStatus.INVALID && coreFieldsComplete(item)

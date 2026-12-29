@@ -14,6 +14,9 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -24,6 +27,8 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -47,6 +52,9 @@ class StatementImportRepeatedRowTest extends AbstractIntegrationTest {
 
     @Autowired
     private DataSource dataSource;
+
+    @Autowired
+    private Clock clock;
 
     private TestUser user;
     private long accountId;
@@ -475,6 +483,115 @@ class StatementImportRepeatedRowTest extends AbstractIntegrationTest {
         assertThat(transactionCount()).isEqualTo(2);
     }
 
+    // ── An answer holds for what was saved when it was given ────────────────
+
+    @Test
+    void theSameAnswerInTwoPreviewsSavesTheRowOnceMore() throws Exception {
+        LocalDate date = LocalDate.now(clock).minusDays(10);
+        saveFare(date);
+        long first = uploadAnsweredFare(date);
+        long second = uploadAnsweredFare(date);
+
+        confirm(first);
+        confirm(second);
+
+        assertThat(transactionCount()).isEqualTo(2);
+        assertAsksAgainAndSavesNothing(second, 2);
+        override(second, 1);
+        confirm(second);
+        confirm(second);
+        assertThat(transactionCount()).isEqualTo(3);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 2})
+    void anEqualExpenseSavedAfterTheAnswerAsksAgainNearerOrFarther(int daysBeforeTheRow)
+            throws Exception {
+        LocalDate date = LocalDate.now(clock).minusDays(10);
+        saveFare(date.minusDays(1));
+        long batch = uploadAnsweredFare(date);
+        saveFare(date.minusDays(daysBeforeTheRow));
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(2);
+        assertAsksAgainAndSavesNothing(batch, 2);
+        override(batch, 1);
+        confirm(batch);
+        assertThat(transactionCount()).isEqualTo(3);
+    }
+
+    @Test
+    void anOlderExpenseEditedIntoEqualityAfterTheAnswerAsksAgain() throws Exception {
+        LocalDate date = LocalDate.now(clock).minusDays(10);
+        long other = saveExpense("Cinema", date.minusDays(2));
+        saveFare(date);
+        long batch = uploadAnsweredFare(date);
+
+        editExpense(other, "Passagem de onibus", date.minusDays(2));
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(2);
+        assertAsksAgainAndSavesNothing(batch, 2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void editingTheFirstMatchAfterAnotherWasSavedDoesNotHideTheNewOne(boolean rowWrittenBetween)
+            throws Exception {
+        LocalDate date = LocalDate.now(clock).minusDays(10);
+        long original = saveFare(date);
+        long batch = uploadAnsweredFare(date);
+        saveFare(date);
+        // Still equal and on the same day, but now the one changed last.
+        editExpense(original, "PASSAGEM DE ONIBUS", date);
+        if (rowWrittenBetween) {
+            patchItem(batch, 1, "{\"selectedCategoryId\": %d}"
+                    .formatted(categoryId(user, "Compras", CategoryType.EXPENSE)));
+        }
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(2);
+        assertAsksAgainAndSavesNothing(batch, 2);
+    }
+
+    @Test
+    void anAnswerStaysWhileNothingNewIsSaved() throws Exception {
+        LocalDate date = LocalDate.now(clock).minusDays(10);
+        saveFare(date);
+        long batch = uploadCsv(fare(date) + fare(date).replace("Passagem de onibus", "Padaria"));
+        selectCategories(batch);
+        override(batch, 1);
+
+        patchItem(batch, 2, "{\"description\": \"Mercado\"}");
+        patchItem(batch, 1, "{\"description\": \"PASSAGEM DE ÔNIBUS\"}");
+        confirm(batch);
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(3);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void twoAnsweredEqualRowsBothGetIn(boolean oneAtATime) throws Exception {
+        LocalDate date = LocalDate.now(clock).minusDays(10);
+        saveFare(date);
+        long batch = uploadCsv(fare(date) + fare(date));
+        selectCategories(batch);
+        override(batch, 1);
+        override(batch, 2);
+
+        if (oneAtATime) {
+            confirm(batch, itemId(batch, 1));
+            confirm(batch, itemId(batch, 2));
+        } else {
+            confirm(batch);
+        }
+
+        assertThat(transactionCount()).isEqualTo(3);
+    }
+
     // ── A row edited before it was imported ─────────────────────────────────
 
     private static final String ONE_FARE = "05/06/2026;Passagem de onibus;-5,00\n";
@@ -626,6 +743,40 @@ class StatementImportRepeatedRowTest extends AbstractIntegrationTest {
 
         assertThat(transactionCount()).isEqualTo(1);
         assertClasses(second, "POSSIBLE_DUPLICATE");
+    }
+
+    private static String fare(LocalDate date) {
+        return "%s;Passagem de onibus;-5,00\n"
+                .formatted(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")));
+    }
+
+    private long uploadAnsweredFare(LocalDate date) throws Exception {
+        long batch = uploadCsv(fare(date));
+        assertClasses(batch, "POSSIBLE_DUPLICATE");
+        selectCategories(batch);
+        override(batch, 1);
+        return batch;
+    }
+
+    private long saveFare(LocalDate date) throws Exception {
+        return saveExpense("Passagem de onibus", date);
+    }
+
+    private long saveExpense(String description, LocalDate date) throws Exception {
+        return json(mockMvc.perform(post("/api/transactions")
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(typedFare(description, date.toString())))
+                .andExpect(status().isCreated())
+                .andReturn()).get("id").asLong();
+    }
+
+    private void editExpense(long id, String description, LocalDate date) throws Exception {
+        mockMvc.perform(put("/api/transactions/" + id)
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(typedFare(description, date.toString())))
+                .andExpect(status().isOk());
     }
 
     private String typedFare(String description, String date) throws Exception {
