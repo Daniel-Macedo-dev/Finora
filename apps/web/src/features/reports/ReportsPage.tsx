@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { cn } from 'cn'
 import { Download } from 'lucide-react'
+import { BUSY_OUTLINE, WRAPS } from '../../components/buttonClasses'
 import PageHeader from '../../components/PageHeader'
 import { EmptyState, ErrorState, LoadingCards } from '../../components/states'
 import { Button, buttonVariants } from '../../components/ui/button'
@@ -18,13 +19,6 @@ import './reports.css'
 
 /** The API refuses years before this one. */
 const FIRST_YEAR = 2000
-
-/** A long label wraps inside its button instead of widening the page. */
-const WRAPS = 'h-auto min-h-8 py-1 whitespace-normal'
-
-/** Busy, not `disabled` (it keeps the focus): looks and answers like a disabled button. */
-const BUSY =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background aria-disabled:active:translate-y-0'
 
 function currentYear(): number {
   return Number(todayIso().slice(0, 4))
@@ -124,7 +118,7 @@ export default function ReportsPage() {
         <Button
           type="button"
           variant="outline"
-          className={cn(WRAPS, BUSY)}
+          className={cn(WRAPS, BUSY_OUTLINE)}
           aria-disabled={pending}
           onClick={() => void downloadCsv()}
         >

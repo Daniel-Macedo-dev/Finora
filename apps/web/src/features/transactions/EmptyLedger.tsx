@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { BilheteDeLivroCaixa } from '../../components/signature'
 import { Button } from '../../components/ui/button'
+import { WRAPS } from '../../components/buttonClasses'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia } from '../../components/ui/empty'
 
 const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'UTC' })
@@ -40,7 +41,7 @@ export default function EmptyLedger({ month, onCreate }: EmptyLedgerProps) {
       </EmptyHeader>
       <EmptyContent>
         {/* Grows only when large text wraps the label: 32px otherwise. */}
-        <Button className="ledger-empty-cta h-auto min-h-8 py-1 whitespace-normal" onClick={onCreate}>
+        <Button className={`ledger-empty-cta ${WRAPS}`} onClick={onCreate}>
           <Plus strokeWidth={1.75} aria-hidden="true" />
           Começar {word}
         </Button>

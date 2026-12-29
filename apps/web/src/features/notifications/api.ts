@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api, type PageResponse, queryString } from '../../lib/api'
+import { useGuardedMutation } from '../../lib/singleFlight'
 import { sendAsMutation } from '../../offline/connection'
 import type { BrowserClaim, FinoraNotification, NotificationFilter, NotificationPreferences } from './types'
 
@@ -69,7 +70,7 @@ export function useNotificationPreferences() {
 
 export function useUpdateNotificationPreferences() {
   const client = useQueryClient()
-  return useMutation({
+  return useGuardedMutation({
     mutationFn: (request: NotificationPreferences) =>
       api.put<NotificationPreferences>('/notification-preferences', request),
     onSuccess: (data) => {

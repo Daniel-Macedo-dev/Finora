@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { AlertCircle } from 'lucide-react'
 import FormField from '../../components/FormField'
+import { useStayWhileHeld } from '../../components/dialogBusy'
 import { errorMessage } from '../../components/states'
 import { Alert, AlertTitle } from '../../components/ui/alert'
 import { Button } from '../../components/ui/button'
@@ -9,7 +10,7 @@ import { ApiError } from '../../lib/api'
 import AuthShell from './AuthShell'
 import PasswordInput from './PasswordInput'
 import RecoveryCodeStep from './RecoveryCodeStep'
-import { BUSY } from './busyButton'
+import { BUSY } from '../../components/buttonClasses'
 import { serverFieldErrors } from './fieldErrors'
 import { passwordBytesError } from './passwordBytes'
 import { useCurrentUser, useRecover } from './api'
@@ -46,6 +47,10 @@ export default function ForgotPasswordPage() {
     setNewPassword('')
     setConfirmNewPassword('')
   })
+
+  // The answer brings a code shown only once, and only this page receives it.
+  const wayOut = useRef<HTMLParagraphElement>(null)
+  useStayWhileHeld(recover.isPending, wayOut)
 
   if (currentUser.data && !newCode && !recover.isPending) {
     return <Navigate to="/dashboard" replace />
@@ -202,8 +207,10 @@ export default function ForgotPasswordPage() {
           computador e ninguém consegue recuperar a conta por você.
         </p>
 
-        <p className="auth-switch">
-          <Link to="/login">Voltar para entrar</Link>
+        <p ref={wayOut} className="auth-switch">
+          <Link to="/login" aria-disabled={recover.isPending || undefined}>
+            Voltar para entrar
+          </Link>
         </p>
     </AuthShell>
   )

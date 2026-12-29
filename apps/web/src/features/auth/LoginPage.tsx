@@ -6,9 +6,10 @@ import { errorMessage } from '../../components/states'
 import { Alert, AlertTitle } from '../../components/ui/alert'
 import { Button } from '../../components/ui/button'
 import { ApiError } from '../../lib/api'
+import { desktopBridge } from '../../lib/desktop'
 import AuthShell from './AuthShell'
 import PasswordInput from './PasswordInput'
-import { BUSY } from './busyButton'
+import { BUSY } from '../../components/buttonClasses'
 import { serverFieldErrors } from './fieldErrors'
 import { useCurrentUser, useLogin } from './api'
 
@@ -31,6 +32,7 @@ export default function LoginPage() {
   const state = (location.state ?? {}) as LocationState
   const currentUser = useCurrentUser()
   const login = useLogin()
+  const bridge = desktopBridge()
 
   // Already authenticated (e.g. direct visit to /login): go straight in.
   if (currentUser.data) {
@@ -141,6 +143,14 @@ export default function LoginPage() {
           <p className="auth-switch">
             Ainda não tem conta? <Link to="/register">Criar conta</Link>
           </p>
+          {bridge && (
+            <p className="auth-switch">
+              {/* A button that reads as a link: it opens the app's own dialog and goes nowhere. */}
+              <button type="button" onClick={() => bridge.requestRestore()}>
+                Restaurar cópia de segurança
+              </button>
+            </p>
+          )}
         </div>
     </AuthShell>
   )

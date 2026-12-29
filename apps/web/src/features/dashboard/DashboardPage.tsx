@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { cn } from 'cn'
 import { Alert, AlertTitle } from '../../components/ui/alert'
 import { Button, buttonVariants } from '../../components/ui/button'
+import { WRAPS } from '../../components/buttonClasses'
 import PageHeader from '../../components/PageHeader'
 import MonthPicker from '../../components/MonthPicker'
 import Segmented from '../../components/Segmented'
@@ -26,9 +27,6 @@ import { currenciesIn, FIRST_REPORT_YEAR, monthReport, monthWord, resultCell, si
 import RecoveryCodeNotice from './RecoveryCodeNotice'
 import type { DashboardData } from './types'
 import './dashboard.css'
-
-/** A kit button keeps to one line; these grow with a label that has to wrap. */
-const WRAPS = 'h-auto min-h-8 py-1 whitespace-normal'
 
 /** Outside a connection provider there is no notion of being offline. */
 function useIsOffline(): boolean {

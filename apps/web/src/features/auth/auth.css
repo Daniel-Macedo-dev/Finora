@@ -305,7 +305,8 @@
   font-size: var(--fs-body-md);
 }
 
-.auth-switch a {
+.auth-switch a,
+.auth-switch button {
   display: inline-flex;
   align-items: center;
   min-height: var(--target-min);
@@ -314,13 +315,37 @@
   text-underline-offset: 3px;
 }
 
+/* Held while the request waits: looks as a busy button of the kit does, and
+   stays focusable. */
+.auth-switch a[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.5;
+  text-decoration-color: var(--border-strong);
+}
+
+/* An action that looks like its neighbours: the global link's colour and
+   underline, without the button's own box. */
+.auth-switch button {
+  padding-block: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-primary);
+  text-decoration: underline var(--border-strong);
+  cursor: pointer;
+}
+
+.auth-switch button:hover {
+  text-decoration-color: currentColor;
+}
+
 /* The two ways out of the login form, as one block on the reading edge. */
 .auth-links {
   display: grid;
 }
 
 /* A link that opens its line sits flush with the fields above it. */
-.auth-switch > a:first-child {
+.auth-switch > a:first-child,
+.auth-switch > button:first-child {
   margin-left: calc(-1 * var(--space-xs));
 }
 

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import Money from '../../components/Money'
 import { Alert, AlertTitle } from '../../components/ui/alert'
 import { Button } from '../../components/ui/button'
+import { WRAPS } from '../../components/buttonClasses'
 import { Skeleton } from '../../components/ui/skeleton'
 import { formatMonth } from '../../lib/format'
 import type { CurrencyCode } from '../../lib/money'
@@ -201,7 +202,7 @@ export function MonthGridUnavailable({ offline, onRetry }: { offline: boolean; o
         <Button
           type="button"
           variant="outline"
-          className="h-auto min-h-8 py-1 whitespace-normal text-foreground"
+          className={`${WRAPS} text-foreground`}
           onClick={onRetry}
         >
           Tentar novamente

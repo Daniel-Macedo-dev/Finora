@@ -9,7 +9,7 @@ import { useHoldCodeStep } from '../auth/codeStepHold'
 import { serverFieldErrors } from '../auth/fieldErrors'
 import PasswordInput from '../auth/PasswordInput'
 import RecoveryCodeStep from '../auth/RecoveryCodeStep'
-import { BUSY_OUTLINE, WRAPS } from './buttonClasses'
+import { BUSY_OUTLINE, WRAPS } from '../../components/buttonClasses'
 import ProfileLeaf from './ProfileLeaf'
 
 /**

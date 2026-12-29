@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { ErrorState, LoadingCards } from '../../components/states'
 import { Button } from '../../components/ui/button'
-import { WRAPS } from '../profile/buttonClasses'
+import { WRAPS } from '../../components/buttonClasses'
 import { useNotifications } from './api'
 import NotificationItem from './NotificationItem'
 

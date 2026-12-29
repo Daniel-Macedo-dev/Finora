@@ -1,4 +1,5 @@
 import { cn } from 'cn'
+import { WRAPS } from './buttonClasses'
 import Dialog from './Dialog'
 import { AlertDialogDescription, AlertDialogFooter } from './ui/alert-dialog'
 import { Button } from './ui/button'
@@ -34,7 +35,7 @@ export default function ConfirmDialog({
         <AlertDialogFooter className="form-footer">
           <Button
             variant="outline"
-            className={cn('btn btn-secondary', 'h-auto min-h-8 py-1 whitespace-normal')}
+            className={cn('btn btn-secondary', WRAPS)}
             onClick={onCancel}
             disabled={busy}
           >
@@ -42,7 +43,7 @@ export default function ConfirmDialog({
           </Button>
           <Button
             variant={danger ? 'destructive' : 'default'}
-            className={cn('btn', danger ? 'btn-danger' : 'btn-primary', 'h-auto min-h-8 py-1 whitespace-normal')}
+            className={cn('btn', danger ? 'btn-danger' : 'btn-primary', WRAPS)}
             onClick={onConfirm}
             disabled={busy || blocked}
           >

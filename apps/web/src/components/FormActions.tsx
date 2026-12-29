@@ -1,5 +1,6 @@
 import { cn } from 'cn'
 import { UnconfirmedSaveError } from '../lib/api'
+import { WRAPS } from './buttonClasses'
 import { DialogCancelButton } from './Dialog'
 import { useFooterBusy } from './dialogBusy'
 import { Button } from './ui/button'
@@ -42,7 +43,7 @@ export default function FormActions({
       {/* Grows only when large text wraps the label. */}
       <Button
         type="submit"
-        className={cn('btn btn-primary', 'h-auto min-h-8 py-1 whitespace-normal')}
+        className={cn('btn btn-primary', WRAPS)}
         disabled={busy || submitDisabled}
       >
         {busy ? busyLabel : submitLabel}
