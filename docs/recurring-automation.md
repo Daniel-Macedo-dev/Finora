@@ -65,7 +65,9 @@ Registro auditável de cada instância da recorrência.
 
 Editar a definição afeta apenas ocorrências futuras não materializadas. Linhas já
 tratadas (lançadas, puladas, falhas, estornadas ou movidas) nunca são reescritas
-nem apagadas pela nova agenda. Das que só estavam agendadas, a mudança remove as
+nem apagadas pela nova agenda, com uma exceção: se o início volta a alcançar uma
+data pendente (falha ou movida inclusive) de um período que já tem data lançada ou
+estornada, ela fica `SKIPPED`. Das que só estavam agendadas, a mudança remove as
 que **ela mesma** tira da agenda. Ver [o que é devido espera a
 pessoa](#o-que-é-devido-espera-a-pessoa).
 
@@ -78,7 +80,8 @@ efetiva, uma vez, nos próximos, na previsão (inclusive no total em atraso), no
 avisos, na próxima data e na soma das contas do mês que vem, sempre dentro dos
 limites de dias de cada um. Só não é devida se a data agendada for anterior ao
 início ou posterior ao fim do recorrente; volta a contar se o início ou o fim
-voltar a alcançá-la. Pausado, o recorrente não a mostra; retomado, mostra.
+voltar a alcançá-la (pelo início, não em um período que já tem data lançada ou
+estornada). Pausado, o recorrente não a mostra; retomado, mostra.
 
 - Salvar de novo o recorrente não a apaga. Pausar ou encerrar nunca remove uma
   data agendada: os dois podem ser desfeitos, então a agenda, para decidir o que
@@ -87,7 +90,8 @@ voltar a alcançá-la. Pausado, o recorrente não a mostra; retomado, mostra.
   mesma semana ou mês (no anual, vale o limite descrito nas
   [limitações](#limitações-conhecidas)), e a própria data não é marcada como
   pulada.
-- Uma data que a mudança tira da agenda é removida quando a agenda nova cobre o
+- Uma data que a mudança tira da agenda é removida quando fica antes do início
+  novo (a agenda a devolve se o início voltar) ou quando a agenda nova cobre o
   período: a cadência mudou, o período já está pago ou devido em outra data, ou há
   nele uma data nova por pagar. Sem isso ela fica. É o caso de mudar o vencimento
   de 1 para 15, voltar a 1 e mudar outra vez: o dia 15 já está pulado, então o
@@ -387,4 +391,8 @@ não silencia. O ID continua usando a data agendada.
 - Ao pular uma data, mudar para semanal, voltar a mensal em outro dia e desfazer o
   pulo, a data antiga e a nova contam as duas no mesmo mês. Confira e pule.
 - Datas devidas que uma gravação anterior já apagou não voltam.
+- Um mês some quando o início novo passa de uma data que a pessoa tinha movido
+  (por exemplo, 01/04 movida para 10/04, vencimento mudado para 30 e depois início
+  para 12/04): 30/04 fica na lista de datas do recorrente como pulada, e o pulo
+  pode ser desfeito.
 - O valor da definição é único — sem valores variáveis por ocorrência.
