@@ -46,9 +46,10 @@ function killLeftovers() {
 
 /** The API stops (gracefully) before any quit goes through. */
 function onBeforeQuit(event) {
-  if (shutdownDone) return
+  if (shutdownDone) return windows.closeProgress() // the API is gone: nothing may hold a window open
   event.preventDefault()
   if (shuttingDown) return
+  if (windows.refuseWhileBusy()) return
   shuttingDown = true
   windows.hideAll()
   stopApi().finally(() => {
@@ -214,6 +215,12 @@ async function startData({ version, verdict, lastRunVersion, started }) {
   }
   if (supervisor.exited) return supervisor.onUnexpectedExit()
 
+  openMain(started)
+}
+
+/** The app window: at the end of the start, and again for a flow that closed it (windows.closeMain). */
+function openMain(started = Date.now()) {
+  const version = app.getVersion()
   windows.showMain({
     onShown: () => {
       log(`MAIN WINDOW OPEN version=${version} ms=${Date.now() - started}`)
@@ -249,3 +256,5 @@ if (app.requestSingleInstanceLock()) {
 } else {
   app.exit(0) // a second launch ends at once; the first window is focused by 'second-instance'
 }
+
+module.exports = { openMain }

@@ -43,6 +43,9 @@ function createUpdater({ log, getWindow, beforeInstall }) {
   let busy = false
   let manual = false
   let offeredVersion = null
+  // The app window may open more than once in a run; the updater is prepared once.
+  let initialised = false
+  let autoCheckScheduled = false
 
   const feed = devFeed()
   const autoAccept = feed !== null && process.env.FINORA_DEV_UPDATE_AUTOACCEPT === '1'
@@ -92,6 +95,8 @@ function createUpdater({ log, getWindow, beforeInstall }) {
   }
 
   function init() {
+    if (initialised) return
+    initialised = true
     if (!app.isPackaged) {
       log('UPDATER disabled (not an installed app)')
       return
@@ -237,7 +242,8 @@ function createUpdater({ log, getWindow, beforeInstall }) {
 
   /** Test automation only: needs the dev feed variable. */
   function scheduleAutoCheck() {
-    if (!autoUpdater || !feed) return
+    if (!autoUpdater || !feed || autoCheckScheduled) return
+    autoCheckScheduled = true
     setTimeout(() => check(false), AUTO_CHECK_DELAY_MS)
   }
 
