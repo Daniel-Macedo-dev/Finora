@@ -94,6 +94,7 @@ function world(t, { data = 'before', ...overrides } = {}) {
       cookies: {
         flushStore: async () => w.events.push('flush cookies'),
         remove: async (url, name) => {
+          await new Promise((resolve) => setImmediate(resolve)) // done only if it is awaited
           w.events.push('cookie removed')
           w.removed.push([url, name])
           await w.removing()
