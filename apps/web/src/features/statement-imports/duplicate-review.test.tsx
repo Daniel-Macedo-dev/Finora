@@ -153,6 +153,18 @@ describe('review of a row that matches an invoice payment', () => {
     expect(screen.queryByText('Transação existente no Finora')).not.toBeInTheDocument()
   })
 
+  it('shows a payment in dollars as dollars', () => {
+    open({
+      duplicateStatus: 'POSSIBLE_DUPLICATE',
+      currency: 'USD',
+      matchedInvoicePayment: { ...PAYMENT, amount: 100.5, currency: 'USD' },
+    })
+
+    const side = screen.getByRole('region', { name: 'Pagamento de fatura já registrado' })
+    expect(side).toHaveTextContent(/-US\$\s100,50/)
+    expect(side).not.toHaveTextContent('R$')
+  })
+
   it.each([
     ['Pular este lançamento', { included: false }],
     ['Importar mesmo assim', { duplicateOverride: true, included: true }],
