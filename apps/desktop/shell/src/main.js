@@ -445,6 +445,8 @@ async function startData({ version, verdict, lastRunVersion, started, recovered 
   writeState(paths.stateFile, { lastRunVersion: version }) // only after a healthy start
   log(`API HEALTHY version=${version} ms=${Date.now() - started}`)
 
+  await restoreRun.endSession(recovered) // after an interrupted restore that did not happen
+  if (shuttingDown) return // a quit asked meanwhile
   if ((await openMain(started)) && recovered.message) await tellRecovery(recovered.message)
 }
 

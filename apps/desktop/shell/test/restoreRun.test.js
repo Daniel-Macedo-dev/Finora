@@ -24,6 +24,7 @@ const CREATED = new Date(2026, 11, 27, 14, 5) // local time, as it is shown
 const CREATED_AT = createdAtText(CREATED)
 const DATE = '27/12/2026 às 14h05'
 const ERASED = ['clearStorageData', 'clearCache', 'clearAuthCache', 'clearCodeCaches']
+const SESSION = [['http://127.0.0.1:57431', 'FINORA_SESSION']]
 
 function putData(folder, content) {
   fs.mkdirSync(path.join(folder, 'global'), { recursive: true })
@@ -58,9 +59,11 @@ function world(t, { data = 'before', ...overrides } = {}) {
     errors: [],
     logs: [],
     erased: [], // what the session was asked to clear, with the arguments
+    removed: [], // every cookie removed, as [url, name]
     opens: true,
     apiStart: async () => {},
     erasing: async () => {},
+    removing: async () => {},
   }
   const clear =
     (name) =>
@@ -88,7 +91,14 @@ function world(t, { data = 'before', ...overrides } = {}) {
     session: {
       ...Object.fromEntries(ERASED.map((name) => [name, clear(name)])),
       flushStorageData: () => w.events.push('flush storage'),
-      cookies: { flushStore: async () => w.events.push('flush cookies') },
+      cookies: {
+        flushStore: async () => w.events.push('flush cookies'),
+        remove: async (url, name) => {
+          w.events.push('cookie removed')
+          w.removed.push([url, name])
+          await w.removing()
+        },
+      },
     },
     ui: {
       closeMain: () => w.events.push('close app window'),
@@ -172,9 +182,21 @@ test('a safety copy that fails for lack of space: T10, nothing restored', async 
 
   assert.equal(result.text, 'T10')
   assert.ok(w.boxes[0].includes(`Faltou espaço em ${path.parse(w.dir).root}`), w.boxes[0])
-  assert.deepEqual(w.events, ['close app window', 'api stop', 'start before', 'open app window', 'box'])
+  assert.deepEqual(w.events, ['close app window', 'api stop', 'start before', 'cookie removed', 'open app window', 'box'])
+  assert.deepEqual(w.removed, SESSION)
   assert.equal(control(w.paths.pgdata), 'before')
   assert.deepEqual(w.erased, [])
+})
+
+test('a session cookie that cannot be removed is logged and the app window opens all the same', async (t) => {
+  const w = world(t)
+  fullDrive(t)
+  w.removing = async () => Promise.reject(new Error('EIO'))
+
+  await w.restore()
+
+  assert.deepEqual(w.events.slice(-3), ['cookie removed', 'open app window', 'box'])
+  assert.deepEqual(w.logs.filter((line) => line.startsWith('SESSION COOKIE')), ['SESSION COOKIE NOT REMOVED EIO'])
 })
 
 test('asked in the error window, a safety copy that fails does not stop the restore: T12b', async (t) => {
@@ -201,7 +223,15 @@ test('a restored app that fails, ends or takes too long: T11, the data of before
       const result = await w.restore()
 
       assert.equal(result.text, 'T11')
-      assert.deepEqual(w.events.slice(-5), ['start restored', 'api stop', 'start before', 'open app window', 'box'])
+      assert.deepEqual(w.events.slice(-6), [
+        'start restored',
+        'api stop',
+        'start before',
+        'cookie removed',
+        'open app window',
+        'box',
+      ])
+      assert.deepEqual(w.removed, SESSION)
       assert.equal(control(w.paths.pgdata), 'before')
       assert.deepEqual(w.erased, [])
       assert.equal(w.state(), 'missing')
@@ -267,6 +297,7 @@ test('a restore that does not happen leaves the app open, and says why', async (
 
   assert.equal(result.text, 'T11')
   assert.deepEqual(w.events, ['box'])
+  assert.deepEqual(w.removed, [], 'the person stays signed in')
 })
 
 /** Makes every write of the record fail; the tries on the disk then end at once. */

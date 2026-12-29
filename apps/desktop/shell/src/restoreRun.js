@@ -130,6 +130,17 @@ function createRestoreRun({ paths, appVersion, profileDir, log, api, session, ui
     }
   }
 
+  /**
+   * Before the app window opens after a restore that stopped the app and did not happen: the person
+   * signs in again. Only the session goes. Does nothing for any other result.
+   */
+  async function endSession({ text }) {
+    if (!['T10', 'T11', 'T11b'].includes(text)) return
+    await session.cookies
+      .remove(config.ORIGIN, 'FINORA_SESSION')
+      .catch((error) => log(`SESSION COOKIE NOT REMOVED ${error.message}`))
+  }
+
   /** The result of the sequence, with its `message` when there is something to say. */
   async function conclude(result, copyPath) {
     if (result.text === 'T12' || result.text === 'T12b') await deleteOldCopies(result, copyPath)
@@ -174,14 +185,17 @@ function createRestoreRun({ paths, appVersion, profileDir, log, api, session, ui
     if (!result.apiMayStart || (!stopped && fromErrorWindow)) {
       await api.stop()
       ui.showError(result.message) // not acknowledged: the next start deals with it again
-    } else if (!stopped || (await ui.openMain())) {
-      await ui.showBox(result.message)
-      await swap.acknowledge()
+    } else {
+      if (stopped) await endSession(result)
+      if (!stopped || (await ui.openMain())) {
+        await ui.showBox(result.message)
+        await swap.acknowledge()
+      }
     }
     return result
   }
 
-  return { recover, run, acknowledge, cannotOpen }
+  return { recover, run, acknowledge, cannotOpen, endSession }
 }
 
 module.exports = { createRestoreRun }

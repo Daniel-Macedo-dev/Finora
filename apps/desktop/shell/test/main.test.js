@@ -1544,6 +1544,9 @@ test('the start ends an interrupted restore first, from every state of the recor
       assert.equal(shell.timeline.at(-1), 'app page', 'erasing, when due, ended before the page')
       assert.equal(shell.timeline.includes('erased storage'), state === 'confirmed')
       assert.deepEqual(shell.boxes, [], 'no box before the window is shown')
+      // Data of before: the restore did not happen, and the person signs in again.
+      assert.deepEqual(shell.cookies, data === 'before' ? [[APP_URL, 'FINORA_SESSION']] : [])
+      if (data === 'before') assert.ok(shell.order.indexOf('cookie removed') < shell.order.indexOf('app window'))
 
       await seen(shell)
       if (typeof message === 'string') assert.equal(messagesIn(shell)[0], message)
@@ -1557,9 +1560,25 @@ test('the start ends an interrupted restore first, from every state of the recor
     const shell = await startShell(t, { dir })
 
     assert.equal(fs.existsSync(path.join(dir, 'pgdata')), false)
+    assert.deepEqual(shell.cookies, [[APP_URL, 'FINORA_SESSION']])
     await seen(shell)
     assert.match(messagesIn(shell)[0], /continua sem dados do Finora/)
   })
+})
+
+test('the result of the recovery counts as seen only once its box is closed', async (t) => {
+  const dir = interrupted(t, 'started', { pgdata: 'half', before: 'before' })
+  const shell = await startShell(t, { dir })
+  let closeBox
+  shell.answers.push(() => new Promise((resolve) => (closeBox = resolve)))
+  shell.mainWindow.emit('ready-to-show')
+  await until(() => closeBox, 'the box opened')
+  await new Promise((resolve) => setTimeout(resolve, 50)) // what would run beside it
+
+  assert.equal(recordOf(dir).record?.state, 'undone')
+
+  closeBox(0)
+  await until(() => recordOf(dir).status === 'missing', 'the record gone')
 })
 
 test('with a new version too, the recovery comes first and then the update as today', async (t) => {
