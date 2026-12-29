@@ -534,27 +534,11 @@ table.data.report-table th {
 
 table.data.report-table tbody th,
 table.data.report-table tfoot th {
-  height: auto;
   background: transparent;
   box-shadow: none;
-  color: var(--ink-primary);
   font-size: var(--fs-body-md);
-  font-weight: 600;
   line-height: var(--lh-body-md);
-  vertical-align: top;
   overflow-wrap: anywhere;
-}
-
-table.data.report-table td.report-values {
-  vertical-align: top;
-}
-
-table.data.report-table tbody th {
-  border-bottom: 1px solid var(--border);
-}
-
-table.data.report-table tr:last-child th {
-  border-bottom: 0;
 }
 
 /* The month's totals: a closed, bold last row on a quiet ground. */
@@ -798,7 +782,6 @@ table.data.report-table tfoot td,
   table.data.report-table td.report-values {
     display: block;
     min-width: 0;
-    padding: 0;
     border: 0;
     background: transparent;
   }

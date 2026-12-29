@@ -6,6 +6,7 @@ const path = require('node:path')
 const { app, dialog, ipcMain, Menu, session, shell } = require('electron')
 
 const { coldBackup } = require('./backup')
+const { createBackupFlow } = require('./backupFlow')
 const { EXTENSION } = require('./backupFormat')
 const config = require('./config')
 const { decideStartup } = require('./guard')
@@ -47,6 +48,15 @@ let stopsAsked = 0 // a stop asked before the API is spawned cancels that start
 // function whose promise settles when its operation is over (its result closed, or cancelled);
 // `restore` gets { startDir }. Nothing of them is offered until both are here.
 const flows = { backup: null, restore: null }
+flows.backup = createBackupFlow({
+  paths,
+  log,
+  openMain,
+  stop: stopApi,
+  restart: restartApi,
+  over: () => shuttingDown || errorShown,
+  dataInUse: () => showError(messages.dataInUse),
+})
 const hasFlows = () => typeof flows.backup === 'function' && typeof flows.restore === 'function'
 const operation = createOperationLock()
 const PAGE_CHANNEL = 'finora:operation' // also in preload.js
@@ -133,8 +143,23 @@ function killLeftovers(options) {
 
 const killLeftoversAtExit = () => killLeftovers({ atExit: true })
 
-/** The one place that creates the API's supervisor and waits until it is healthy. */
-async function spawnApi({ restored = false } = {}) {
+/**
+ * The one way the API is started. Nobody else's data: PostgreSQL is checked before every spawn, then
+ * `beforeSpawn` runs, and a stop asked meanwhile cancels the start. Resolves once the API is healthy;
+ * rejects with code 'DATA_IN_USE' when another process has the data.
+ */
+async function spawnApi({ restored = false, beforeSpawn } = {}) {
+  const asked = stopsAsked
+  // Stop here while another Finora holds the folder. A PostgreSQL left behind by a force-closed
+  // Finora is stopped now, or the API could not start over it.
+  const postgres = stopPostgresFromPidFile(paths.pgdata, log)
+  if (postgres.state === 'in-use' || postgres.state === 'failed') {
+    log(`DATA IN USE pid=${postgres.pid ?? 'none'} postgres=${postgres.state}`)
+    throw Object.assign(new Error('the data is in use'), { code: 'DATA_IN_USE' })
+  }
+  if (postgres.state === 'killed') log(`ORPHAN POSTGRES STOPPED pid=${postgres.pid}`)
+  await beforeSpawn?.()
+  if (shuttingDown || asked !== stopsAsked) throw new Error('the API was stopped before it was spawned')
   const api = new ApiSupervisor({
     imageDir: apiImageDir(),
     paths,
@@ -152,9 +177,10 @@ async function spawnApi({ restored = false } = {}) {
   }
 }
 
-/** The copy of the data folder made before an update migrates it. */
-function copyBeforeUpdate(oldVersion) {
-  return coldBackup({
+/** An update over existing data: cold copy first (the API is not running yet). */
+async function copyBeforeUpdate(verdict, oldVersion) {
+  if (verdict !== 'upgrade' || !fs.existsSync(paths.pgdata)) return
+  await coldBackup({
     pgdata: paths.pgdata,
     backupsDir: paths.backupsDir,
     oldVersion,
@@ -163,19 +189,56 @@ function copyBeforeUpdate(oldVersion) {
   })
 }
 
+/**
+ * The API for the app to use: at the start, and again for a flow that stopped it. False when it is
+ * not running: the reason is on screen, or the app is closing.
+ */
+async function startForApp({ beforeSpawn, failureText = startFailureText } = {}) {
+  try {
+    await spawnApi({ beforeSpawn })
+  } catch (error) {
+    if (shuttingDown) return false
+    log(`API START FAILED ${error.message}`)
+    showError(failureText(error))
+    await stopApi()
+    return false
+  }
+  return !shuttingDown
+}
+
+function startFailureText(error) {
+  return error.code === 'DATA_IN_USE' ? messages.dataInUse : messages.startFailed(paths.logsDir)
+}
+
 /** The start of the API for the restore: of the restored data, or of the data of before. */
 async function startApi({ restored }) {
-  const asked = stopsAsked
   const version = app.getVersion()
-  if (!restored) {
+  const beforeSpawn = async () => {
+    if (restored) return
     const { lastRunVersion } = readState(paths.stateFile)
-    if (decideStartup(lastRunVersion, version) === 'upgrade' && fs.existsSync(paths.pgdata)) {
-      await copyBeforeUpdate(lastRunVersion)
-    }
+    await copyBeforeUpdate(decideStartup(lastRunVersion, version), lastRunVersion)
   }
-  if (shuttingDown || asked !== stopsAsked) throw new Error('the API was stopped before it was spawned')
-  await spawnApi({ restored })
+  await spawnApi({ restored, beforeSpawn })
   if (!restored) writeState(paths.stateFile, { lastRunVersion: version }) // only after a healthy start
+}
+
+/** The one crash watch: from here on the end of the API is a crash. False when it already ended. */
+function watchApi() {
+  supervisor.onUnexpectedExit = () => {
+    killLeftovers()
+    refuse('API CRASHED while the app was open', messages.crashed(paths.logsDir))
+  }
+  if (!supervisor.exited) return true
+  supervisor.onUnexpectedExit()
+  return false
+}
+
+/** The API again, for a flow that stopped it. Whatever goes wrong ends in a window. */
+async function restartApi() {
+  const started = Date.now()
+  if (!(await startForApp())) return false
+  log(`API HEALTHY again ms=${Date.now() - started}`)
+  return watchApi()
 }
 
 /** The stop of the API for the restore: nothing else happens until the data lock is free. */
@@ -359,46 +422,30 @@ function guardVersion(version, logged) {
 
 /** The rest of the start: everything that touches the data, then the window. */
 async function startData({ version, verdict, lastRunVersion, started, recovered }) {
-  // Nobody else's data: stop here while another Finora holds the folder. A PostgreSQL left
-  // behind by a force-closed Finora is stopped now, or the API could not start over it.
-  const postgres = stopPostgresFromPidFile(paths.pgdata, log)
-  if (postgres.state === 'in-use' || postgres.state === 'failed') {
-    return refuse(`DATA IN USE pid=${postgres.pid ?? 'none'} postgres=${postgres.state}`, messages.dataInUse)
-  }
-  if (postgres.state === 'killed') log(`ORPHAN POSTGRES STOPPED pid=${postgres.pid}`)
-
-  // 4. An update over existing data: cold copy first (the API is not running yet).
-  if (verdict === 'upgrade' && fs.existsSync(paths.pgdata)) {
-    try {
-      await copyBeforeUpdate(lastRunVersion)
-    } catch (error) {
-      const text = error.code === 'DATA_IN_USE' ? messages.dataInUse : messages.backupFailed(paths.logsDir)
-      return refuse(`BACKUP FAILED ${error.message}`, text)
-    }
-  }
-
-  // 5. The API (and, inside it, PostgreSQL). Not if the user already closed the app.
-  if (shuttingDown) return
-  try {
-    await spawnApi()
-  } catch (error) {
-    if (shuttingDown) return
-    log(`API START FAILED ${error.message}`)
-    showError(startFailureText(error, recovered))
-    return stopApi()
-  }
-  if (shuttingDown) return
+  const running = await startForApp({
+    // 4. The cold copy of an update.
+    beforeSpawn: async () => {
+      try {
+        await copyBeforeUpdate(verdict, lastRunVersion)
+      } catch (error) {
+        log(`BACKUP FAILED ${error.message}`)
+        error.shown = error.code === 'DATA_IN_USE' ? messages.dataInUse : messages.backupFailed(paths.logsDir)
+        throw error
+      }
+    },
+    failureText: (error) => {
+      if (error.shown) return error.shown
+      // The data of before, just put back by the recovery, do not open (T14).
+      const putBack = recovered.text === 'T11' && error.code !== 'DATA_IN_USE'
+      return putBack ? restoreRun.cannotOpen() : startFailureText(error)
+    },
+  })
+  if (!running) return
 
   writeState(paths.stateFile, { lastRunVersion: version }) // only after a healthy start
   log(`API HEALTHY version=${version} ms=${Date.now() - started}`)
 
   if ((await openMain(started)) && recovered.message) await tellRecovery(recovered.message)
-}
-
-function startFailureText(error, recovered) {
-  if (error.code === 'DATA_IN_USE') return messages.dataInUse
-  // The data of before, just put back by the recovery, do not open.
-  return recovered.text === 'T11' ? restoreRun.cannotOpen() : messages.startFailed(paths.logsDir)
 }
 
 /** The result of the recovery, over the app window. It counts as seen once the box is closed. */
@@ -414,40 +461,32 @@ async function tellRecovery(message) {
 
 /**
  * The app window: at the end of the start, and again for a flow that closed it (windows.closeMain).
- * From here on the end of the API is a crash. Resolves true when the window is shown, false when it
- * could not open.
+ * Resolves to true once it is shown, false when it could not open: it failed to load, was closed
+ * before that, or the API had already ended.
  */
 function openMain(started = Date.now()) {
-  if (supervisor) {
-    supervisor.onUnexpectedExit = () => {
-      killLeftovers()
-      refuse('API CRASHED while the app was open', messages.crashed(paths.logsDir))
-    }
-    if (supervisor.exited) {
-      supervisor.onUnexpectedExit()
-      return Promise.resolve(false)
-    }
-  }
+  if (supervisor && !watchApi()) return Promise.resolve(false)
   const version = app.getVersion()
-  return new Promise((resolve) => {
-    windows.showMain({
-      preload: hasFlows() ? path.join(__dirname, 'preload.js') : undefined,
-      onShown: () => {
-        log(`MAIN WINDOW OPEN version=${version} ms=${Date.now() - started}`)
-        shownMain = windows.getMain()
-        if (hasFlows()) rebuildMenu() // a flow may have ended before there was a window for it
-        updater.init()
-        updater.scheduleAutoCheck()
-        resolve(true)
-      },
-      onLoadFailed: (error) => {
-        log(`MAIN WINDOW LOAD FAILED ${error.message}`)
-        showError(messages.loadFailed(paths.logsDir))
-        resolve(false)
-      },
-    })
-    windows.getMain().once('closed', () => resolve(false)) // closed before it was ever shown
+  let settle
+  const shown = new Promise((resolve) => (settle = resolve))
+  windows.showMain({
+    preload: hasFlows() ? path.join(__dirname, 'preload.js') : undefined,
+    onShown: () => {
+      log(`MAIN WINDOW OPEN version=${version} ms=${Date.now() - started}`)
+      shownMain = windows.getMain()
+      if (hasFlows()) rebuildMenu() // a flow may have ended before there was a window for it
+      updater.init()
+      updater.scheduleAutoCheck()
+      settle(true)
+    },
+    onLoadFailed: (error) => {
+      log(`MAIN WINDOW LOAD FAILED ${error.message}`)
+      showError(messages.loadFailed(paths.logsDir))
+      settle(false)
+    },
   })
+  windows.getMain()?.once('closed', () => settle(false))
+  return shown
 }
 
 function fatal(error) {
