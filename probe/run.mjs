@@ -1,7 +1,7 @@
 // Installer proof on a hosted Windows runner: public versions with data, then the installer built
 // from the checked-out commit over them, and that installer alone. Runs on the runner only: it
 // installs the app, restarts Explorer and changes the screen size. PROBE_VARIANT picks the job:
-//   U1, U2  the full upgrade (from 0.0.1, from 1.3.1): records compared, shortcuts, exe, alert.
+//   U1, U2  the full upgrade (from 0.0.1, from 1.3.2): records compared, shortcuts, exe, alert.
 //   V0      only the taskbar button of the app, recorded at several moments after the upgrade.
 //   W       the new version installed clean: window sizes, pages, the start failure (window.mjs).
 // Every step writes its entry to probe-out/result.json.
@@ -25,7 +25,7 @@ const WORK = path.join(process.env.RUNNER_TEMP, 'probe-work')
 // The starting version and its published checksum: another starting version is one more line.
 const PUBLISHED = {
   '0.0.1': '5104ec0876eda232ce8524f6f1959c6e4ceb27468da53fdbe064d6f3a09727c3',
-  '1.3.1': 'dfbcc319e9ed6cfe9685baa90c976223d6afde746f5fb284f76b63186a5bc214',
+  '1.3.2': 'c7783950edc15b8b1e1fbf4dc6b3ce997a21d8ecc35a5347485341fcafcb9416',
 }
 // 0.0.1 signs in with an e-mail, has no user name, and words some screens differently.
 const VARIANTS = ['U1', 'U2', 'V0', 'W']
@@ -33,7 +33,7 @@ const VARIANT = process.env.PROBE_VARIANT || 'U1'
 if (!VARIANTS.includes(VARIANT)) throw new Error(`unknown PROBE_VARIANT ${VARIANT}`)
 const TASKBAR = VARIANT === 'V0'
 const CLEAN = VARIANT === 'W'
-const FROM = CLEAN ? '' : process.env.PROBE_FROM_VERSION || '1.3.1'
+const FROM = CLEAN ? '' : process.env.PROBE_FROM_VERSION || '1.3.2'
 const NEW = JSON.parse(fs.readFileSync(path.join(SHELL, 'package.json'), 'utf8')).version
 const RELEASE = `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/v${FROM}`
 const APP_ID = 'br.com.finora.desktop'
