@@ -87,46 +87,37 @@ async function visit(page: Page, path: string): Promise<void> {
 }
 
 /**
- * Collects the browser's errors into `lines` until the returned function is
- * called. Requests are watched on the context: that is the only place where the
- * ones made by the service worker are reported.
+ * Collects the browser's errors into `lines`. Requests are watched on the
+ * context: that is the only place where the ones made by the service worker are
+ * reported. Nothing typed goes in: no query string, fragment or exception
+ * message.
  */
-function recordBrowserErrors(context: BrowserContext, page: Page, lines: string[]): () => void {
-  const onConsole = (message: ConsoleMessage) => {
-    if (message.type() === 'error') lines.push(`console: ${message.text()} (${message.location().url})`)
-  }
-  const onPageError = (error: Error) => lines.push(`pageerror: ${error.stack ?? error.message}`)
-  const onRequestFailed = (request: Request) => {
+function recordBrowserErrors(context: BrowserContext, page: Page, lines: string[]): void {
+  const bare = (url: string) => url.split(/[?#]/)[0]
+  page.on('console', (message: ConsoleMessage) => {
+    if (message.type() !== 'error') return
+    const { url, line } = message.location()
+    lines.push(`console: ${message.text()} (${bare(url)}:${line + 1})`)
+  })
+  page.on('pageerror', (error: Error) => {
+    // The stack starts with the message, which is cut out before keeping the frames.
+    const frames = (error.stack ?? '')
+      .replace(error.message, '')
+      .split('\n')
+      .filter((frame) => /^\s+at /.test(frame))
+      .map((frame) => frame.replace(/[?#].*?(?=(:\d+){2}\)?$)/, ''))
+    lines.push([`pageerror: ${error.name}`, ...frames].join('\n'))
+  })
+  context.on('requestfailed', (request: Request) => {
     const origin = request.serviceWorker() ? 'service worker' : 'page'
-    lines.push(`requestfailed (${origin}): ${request.url()} ${request.failure()?.errorText}`)
-  }
-  page.on('console', onConsole)
-  page.on('pageerror', onPageError)
-  context.on('requestfailed', onRequestFailed)
-  return () => {
-    page.off('console', onConsole)
-    page.off('pageerror', onPageError)
-    context.off('requestfailed', onRequestFailed)
-  }
+    lines.push(`requestfailed (${origin}): ${bare(request.url())} ${request.failure()?.errorText}`)
+  })
 }
 
 async function goOfflineAndUnlock(context: BrowserContext, page: Page): Promise<void> {
   await context.setOffline(true)
-  const lines: string[] = []
-  const stopRecording = recordBrowserErrors(context, page, lines)
-  try {
-    await page.goto('/transactions')
-    await expect(page.getByRole('heading', { name: 'Desbloquear dados offline' })).toBeVisible()
-  } catch (error) {
-    const path = test.info().outputPath('offline-start.txt')
-    // A report that cannot be written must not replace the failure it describes.
-    await writeFile(path, lines.join('\n'))
-      .then(() => test.info().attach('offline-start.txt', { path, contentType: 'text/plain' }))
-      .catch((reason) => console.warn('offline-start.txt não foi anexado', reason))
-    throw error
-  } finally {
-    stopRecording()
-  }
+  await page.goto('/transactions')
+  await expect(page.getByRole('heading', { name: 'Desbloquear dados offline' })).toBeVisible()
   await unlockIfLocked(page)
   await expect(page.getByRole('heading', { name: 'Transações', exact: true })).toBeVisible({ timeout: 20_000 })
 }
@@ -215,11 +206,22 @@ test.describe.serial('Fila de mutações offline', () => {
   let context: BrowserContext
   let page: Page
   const identity = uniqueIdentity('outbox')
+  const browserErrors: string[] = []
 
   test.beforeAll(async ({ browser }) => {
     context = await browser.newContext({ locale: 'pt-BR' })
     page = await context.newPage()
+    recordBrowserErrors(context, page, browserErrors)
     await registerAndEnableVault(page, identity)
+  })
+
+  test.afterEach(async () => {
+    if (test.info().status === test.info().expectedStatus) return
+    const path = test.info().outputPath('browser-errors.txt')
+    // A report that cannot be written must not replace the failure it describes.
+    await writeFile(path, browserErrors.join('\n'))
+      .then(() => test.info().attach('browser-errors.txt', { path, contentType: 'text/plain' }))
+      .catch((reason) => console.warn('browser-errors.txt não foi anexado', reason))
   })
 
   test.afterAll(async () => {
