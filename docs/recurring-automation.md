@@ -83,14 +83,24 @@ Valor, nome, categoria, conta, cartão e um fim antecipado não o movem.
 
 - O que o automático ainda devia ter lançado antes de hoje (o app estava
   fechado) vira `FAILED` (`OCCURRENCE_OWED_BEFORE_CHANGE`), para lançar ou pular.
-  A que a pessoa moveu para hoje ou depois fica como está, sem lançamento
+  Só vale para datas que continuam dentro do início e do fim depois da mudança:
+  corrigir o início para frente ou antecipar o fim não cria dívida fora deles. A
+  que a pessoa moveu para hoje ou depois fica como está, sem lançamento
   automático.
-- Agenda nova na mesma cadência: a data nova, de 30 dias atrás até o fim da
-  semana ou do mês corrente (no anual, até ontem), nasce `SKIPPED` se o período
-  já tem ocorrência lançada, pulada, estornada, falha ou movida. Assim o mês pago
-  não aparece atrasado nem é lançado de novo, mesmo que o recorrente esteja
-  pausado ou encerrado no mesmo instante.
-- Cadência nova: as datas novas dos 30 dias antes de hoje nascem `SKIPPED`.
+- Deixar de rodar sozinho (pausar, pela ação ou pelo `PUT`, ou passar de
+  automático a manual) marca do mesmo jeito o que era devido antes de hoje. Não
+  move o horizonte nem pula nada.
+- Agenda nova na mesma cadência: a data nova, a partir de 30 dias atrás, nasce
+  `SKIPPED` se o período dela já tem ocorrência lançada, pulada, estornada, falha
+  ou movida, inclusive uma semana ou um mês que ainda vão chegar (no anual, só
+  datas até ontem). Assim o período pago não aparece atrasado nem é lançado de
+  novo, mesmo que o recorrente esteja pausado ou encerrado no mesmo instante.
+- Cadência nova em um recorrente com histórico (alguma ocorrência que permanece):
+  as datas novas dos 30 dias antes de hoje nascem `SKIPPED`. Sem histórico, nada
+  é criado e o recorrente continua podendo ser excluído.
+- Se a cadência nova é mensal, a data nova do mês corrente e de cada mês
+  posterior também nasce `SKIPPED` quando o mês já tem ocorrência lançada,
+  estornada, falha, devida ou movida. Uma pulada não conta.
 - As demais datas passadas seguem pendentes: a pessoa decide.
 
 Criar um recorrente automático com início no passado continua lançando desde o
@@ -327,9 +337,8 @@ não silencia. O ID continua usando a data agendada.
   cartão real e o mapeamento também avança `automation_from` (para hoje), o que
   impede qualquer retroativo: ocorrências históricas ficam intocadas. Ver
   [legacy-credit-conversion.md](legacy-credit-conversion.md).
-- Mudar a agenda só olha até o período corrente: uma ocorrência futura já
-  lançada ou movida (ou, no anual, o ano pago com a data nova ainda por vir) não
-  impede a data nova daquele período. Confira e pule.
+- No anual, um ano já pago cuja data nova ainda está por vir não impede essa
+  data. Confira e pule.
 - Uma falha cuja data saiu da agenda aparece no recorrente e em
   `failedOccurrences`, mas não nos próximos, na previsão nem nos avisos.
 - O valor da definição é único — sem valores variáveis por ocorrência.
