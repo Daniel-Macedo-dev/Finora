@@ -15,6 +15,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -121,16 +122,68 @@ class StatementImportBankIdColumnTest extends AbstractIntegrationTest {
         assertThat(transactionCount()).isEqualTo(1);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void theRepeatsOfABankLineAskWithTheRowAnotherImportSaved(boolean firstRowSkipped)
+            throws Exception {
+        editAndConfirm(uploadFare(false, "FARE-1"), false);
+        long second = upload(true, row("Passagem de onibus", "FARE-1")
+                + row("Passagem centro", "FARE-1"));
+        selectCategory(second, 0);
+        selectCategory(second, 1);
+        if (firstRowSkipped) {
+            patchItem(second, 0, "{\"included\": false}");
+        }
+
+        confirm(second);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertThat(item(second, 0).get("duplicateStatus").asString())
+                .isEqualTo("POSSIBLE_DUPLICATE");
+        assertThat(item(second, 1).get("duplicateStatus").asString())
+                .isEqualTo("POSSIBLE_DUPLICATE");
+        patchItem(second, 1, "{\"duplicateOverride\": true}");
+        confirm(second);
+        confirm(second);
+        assertThat(transactionCount()).isEqualTo(2);
+    }
+
+    @Test
+    void aRepeatedBankLineLeavesTheInvoicePaymentToTheRowThatIsIt() throws Exception {
+        editAndConfirm(uploadFare(false, "FARE-1"), false);
+        payCardInvoice("5.00");
+        long second = upload(true, row("Passagem de onibus", "FARE-1")
+                + row("Passagem centro", "FARE-1")
+                + row("Pagamento de fatura", "PAY-1"));
+        selectCategory(second, 0);
+        selectCategory(second, 1);
+        selectCategory(second, 2);
+
+        confirm(second);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertThat(item(second, 2).get("duplicateStatus").asString())
+                .isEqualTo("POSSIBLE_DUPLICATE");
+        assertThat(item(second, 2).hasNonNull("matchedInvoicePayment")).isTrue();
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────
 
     /** The same file both times; only the mapping says whether the id is read. */
     private long uploadFare(boolean withId, String bankId) throws Exception {
-        String row = "%s;Passagem de onibus;-5,00;%s\n".formatted(
-                date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")), bankId);
+        return upload(withId, row("Passagem de onibus", bankId));
+    }
+
+    private String row(String description, String bankId) {
+        return "%s;%s;-5,00;%s\n".formatted(
+                date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")), description, bankId);
+    }
+
+    private long upload(boolean withId, String rows) throws Exception {
         MvcResult uploaded = mockMvc.perform(multipart("/api/statement-imports")
                         .file(new MockMultipartFile("file", "extrato.csv",
                                 "application/octet-stream",
-                                row.getBytes(StandardCharsets.UTF_8)))
+                                rows.getBytes(StandardCharsets.UTF_8)))
                         .param("accountId", String.valueOf(accountId))
                         .cookie(user.session()).with(csrf()))
                 .andExpect(status().isCreated())
@@ -191,9 +244,17 @@ class StatementImportBankIdColumnTest extends AbstractIntegrationTest {
         patchItem(batch, "{\"duplicateOverride\": true}");
     }
 
+    private void selectCategory(long batch, int index) throws Exception {
+        patchItem(batch, index, "{\"selectedCategoryId\": %d}".formatted(category()));
+    }
+
     private void patchItem(long batch, String body) throws Exception {
+        patchItem(batch, 0, body);
+    }
+
+    private void patchItem(long batch, int index, String body) throws Exception {
         mockMvc.perform(patch("/api/statement-imports/%d/items/%d"
-                        .formatted(batch, item(batch).get("id").asLong()))
+                        .formatted(batch, item(batch, index).get("id").asLong()))
                         .cookie(user.session()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
@@ -206,12 +267,47 @@ class StatementImportBankIdColumnTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk());
     }
 
-    /** The only row of the file. */
+    /** The first row of the file. */
     private JsonNode item(long batch) throws Exception {
+        return item(batch, 0);
+    }
+
+    /** A row by its place in the file, from zero. */
+    private JsonNode item(long batch, int index) throws Exception {
         return json(mockMvc.perform(get("/api/statement-imports/" + batch)
                         .cookie(user.session()))
                 .andExpect(status().isOk())
-                .andReturn()).get("items").get(0);
+                .andReturn()).get("items").get(index);
+    }
+
+    /** A card purchase of 1,000 with part of its invoice paid from the account. */
+    private void payCardInvoice(String amount) throws Exception {
+        long card = create("/api/credit-cards", """
+                {"name": "Cartao", "brand": "VISA", "creditLimit": 5000,
+                 "closingDay": 10, "dueDay": 17}
+                """).get("id").asLong();
+        create("/api/credit-cards/%d/purchases".formatted(card), """
+                {"description": "Compra no cartao", "categoryId": %d,
+                 "purchaseDate": "%s", "totalAmount": 1000, "installmentCount": 1}
+                """.formatted(categoryId(user, "Compras", CategoryType.EXPENSE),
+                LocalDate.now(clock).minusDays(60)));
+        long invoice = json(mockMvc.perform(
+                        get("/api/credit-cards/%d/invoices".formatted(card))
+                                .cookie(user.session()))
+                .andExpect(status().isOk())
+                .andReturn()).get(0).get("id").asLong();
+        create("/api/credit-cards/%d/invoices/%d/payments".formatted(card, invoice), """
+                {"accountId": %d, "amount": %s, "paidOn": "%s"}
+                """.formatted(accountId, amount, date));
+    }
+
+    private JsonNode create(String path, String body) throws Exception {
+        return json(mockMvc.perform(post(path)
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andReturn());
     }
 
     private void assertClass(long batch, String expected) throws Exception {

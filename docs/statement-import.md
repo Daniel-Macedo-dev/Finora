@@ -252,7 +252,7 @@ Classificação por item:
 |---|---|
 | `UNIQUE` | Sem qualquer correspondência. |
 | `EXACT_DUPLICATE` | Identidade forte já importada nesta conta — **bloqueado** por padrão. |
-| `POSSIBLE_DUPLICATE` | Já existe algo igual salvo: uma transação (manual ou importada) com o mesmo tipo, valor e descrição dentro de uma janela de 3 dias ou, para linha sem ID forte, o mesmo fingerprint ou os mesmos valores originais do arquivo importados por outro lote — exige decisão explícita (pular ou importar mesmo assim). |
+| `POSSIBLE_DUPLICATE` | Já existe algo igual salvo: uma transação (manual ou importada) com o mesmo tipo, valor e descrição dentro de uma janela de 3 dias; para linha sem ID forte, o mesmo fingerprint importado por outro lote; ou, quando ao menos uma das duas linhas não tem ID forte, o mesmo que o arquivo disse (tipo, valor, data e descrição originais) numa linha importada por outro lote — exige decisão explícita (pular ou importar mesmo assim). |
 | `DUPLICATE_WITHIN_FILE` | Repetição da mesma identidade/fingerprint dentro do próprio arquivo, só quando nada igual está salvo. |
 
 **Linha repetida sem ID forte.** Duas linhas iguais no mesmo dia (duas passagens

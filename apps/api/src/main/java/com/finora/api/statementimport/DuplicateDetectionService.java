@@ -227,12 +227,17 @@ public class DuplicateDetectionService {
         }
         Map<Long, List<ImportedOriginal>> sameOriginals = findSameOriginals(userId, accountId,
                 batchItems.getFirst().getBatchId(), open);
-        sameOriginals.forEach((id, sources) -> {
-            // One saved on another account only dates an answer: it asks nothing.
-            if (sources.stream().anyMatch(source -> accountId.equals(source.getAccountId()))) {
-                classification.put(id, DuplicateStatus.POSSIBLE_DUPLICATE);
-            }
-        });
+        Set<String> savedLines = open.stream()
+                // One saved on another account only dates an answer: it asks nothing.
+                .filter(item -> sameOriginals.getOrDefault(item.getId(), List.of()).stream()
+                        .anyMatch(source -> accountId.equals(source.getAccountId())))
+                .map(DuplicateDetectionService::lineValues)
+                .collect(Collectors.toSet());
+        // The repeats of a bank line ask with it, before payments are given out.
+        open.stream()
+                .filter(item -> savedLines.contains(lineValues(item)))
+                .forEach(item -> classification.put(item.getId(),
+                        DuplicateStatus.POSSIBLE_DUPLICATE));
 
         LocalDate min = null;
         LocalDate max = null;
