@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { Button } from '../../components/ui/button'
-import { WRAPS } from '../../components/buttonClasses'
+import { BUSY, WRAPS } from '../../components/buttonClasses'
 import { browserPermission, requestBrowserPermission, type BrowserPermissionState } from './browserNotifications'
 import { useNotificationPreferences, useUpdateNotificationPreferences } from './api'
 import type { NotificationPreferences as Preferences } from './types'
@@ -28,7 +28,7 @@ export default function NotificationPreferences() {
     if (next === 'granted') setForm((current) => current && { ...current, browserEnabled: true })
   }
   return (
-    <form onSubmit={(event) => { event.preventDefault(); update.mutate(form) }}>
+    <form onSubmit={(event) => { event.preventDefault(); if (!update.isPending) update.mutate(form) }}>
       <p className="settings-note">As notificações do Windows só aparecem com o Finora aberto. Nenhum e-mail é enviado.</p>
       <div className="notification-preference-grid">
         {([
@@ -52,7 +52,7 @@ export default function NotificationPreferences() {
       {update.error && <p role="alert" className="field-error">{errorMessage(update.error)}</p>}
       {update.isSuccess && <p role="status" className="settings-saved">Preferências de notificação salvas.</p>}
       <span className="contents" data-kit="">
-        <Button type="submit" className={WRAPS} disabled={update.isPending || form.upcomingLeadDays < 1 || form.upcomingLeadDays > 14}>Salvar notificações</Button>
+        <Button type="submit" className={`${WRAPS} ${BUSY}`} aria-disabled={update.isPending || undefined} disabled={form.upcomingLeadDays < 1 || form.upcomingLeadDays > 14}>Salvar notificações</Button>
       </span>
     </form>
   )
