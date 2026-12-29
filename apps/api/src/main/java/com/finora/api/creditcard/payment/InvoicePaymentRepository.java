@@ -2,6 +2,7 @@ package com.finora.api.creditcard.payment;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -127,6 +128,14 @@ public interface InvoicePaymentRepository extends JpaRepository<InvoicePayment, 
                                                @Param("through") LocalDate through);
 
     boolean existsByAccountId(Long accountId);
+
+    /** Payments from one account in a period, to compare with its statement. */
+    List<InvoicePayment> findAllByUserIdAndAccountIdAndStatusAndPaidOnBetween(
+            Long userId, Long accountId, PaymentStatus status, LocalDate from, LocalDate to);
+
+    /** Payments matched by statement rows, with the card that names each one. */
+    @EntityGraph(attributePaths = {"invoice", "invoice.card"})
+    List<InvoicePayment> findAllByUserIdAndIdIn(Long userId, Collection<Long> ids);
 
     /** True when any invoice holding an active installment of this purchase has a completed payment. */
     @Query("""

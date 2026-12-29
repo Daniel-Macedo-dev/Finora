@@ -1,5 +1,8 @@
 package com.finora.api.statementimport;
 
+import com.finora.api.creditcard.payment.InvoicePayment;
+import com.finora.api.creditcard.payment.InvoicePaymentRepository;
+import com.finora.api.creditcard.payment.PaymentStatus;
 import com.finora.api.statementimport.parser.Fingerprints;
 import com.finora.api.statementimport.parser.TextNormalizer;
 import com.finora.api.transaction.Transaction;
@@ -11,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,7 +38,9 @@ import org.springframework.transaction.annotation.Transactional;
  *       {@value #DATE_WINDOW_DAYS}-day window of an existing live transaction,
  *       or, for a row without a strong id, the same content fingerprint imported
  *       by another batch, or the same original values (what the file said) as
- *       a row another batch has imported.</li>
+ *       a row another batch has imported. An expense is also one when a card
+ *       invoice payment of the same amount left the account within that
+ *       window: a payment is not a transaction.</li>
  *   <li><b>DUPLICATE_WITHIN_FILE</b>: repeats an earlier row of the same
  *       upload (same external id or same content fingerprint). A row without a
  *       strong id gets it only when nothing equal is saved: how many times the
@@ -53,11 +59,14 @@ public class DuplicateDetectionService {
 
     private final TransactionRepository transactions;
     private final StatementImportItemRepository items;
+    private final InvoicePaymentRepository payments;
 
     public DuplicateDetectionService(TransactionRepository transactions,
-                                     StatementImportItemRepository items) {
+                                     StatementImportItemRepository items,
+                                     InvoicePaymentRepository payments) {
         this.transactions = transactions;
         this.items = items;
+        this.payments = payments;
     }
 
     /**
@@ -85,7 +94,8 @@ public class DuplicateDetectionService {
      * confirmation). Imported and undone rows keep what they have. An explicit
      * override was decided about the row as it was, so it is cleared when the
      * fingerprint (account, date, type, amount or canonical description) or the
-     * classification changes, even if the same request also sent the override.
+     * classification changes, even if the same request also sent the override,
+     * and when the row matches an invoice payment it did not match before.
      */
     public void classify(Long userId, Long accountId, List<StatementImportItem> batchItems) {
         List<StatementImportItem> candidates = batchItems.stream()
@@ -111,11 +121,12 @@ public class DuplicateDetectionService {
 
         Map<Long, DuplicateStatus> classification = new HashMap<>();
         Map<Long, Long> matchedTransaction = new HashMap<>();
+        Map<Long, Long> matchedPayment = new HashMap<>();
 
         markWithinFile(batchItems, classification);
         markExactDuplicates(userId, accountId, candidates, classification);
         markPossibleDuplicates(userId, accountId, batchItems, candidates, classification,
-                matchedTransaction);
+                matchedTransaction, matchedPayment);
 
         for (StatementImportItem item : candidates) {
             DuplicateStatus status = classification.getOrDefault(item.getId(),
@@ -125,6 +136,11 @@ public class DuplicateDetectionService {
                 item.setDuplicateOverride(false);
             }
             item.setMatchedTransactionId(matchedTransaction.get(item.getId()));
+            Long payment = matchedPayment.get(item.getId());
+            if (payment != null && !payment.equals(item.getMatchedPaymentId())) {
+                item.setDuplicateOverride(false);
+            }
+            item.setMatchedPaymentId(payment);
         }
     }
 
@@ -178,7 +194,8 @@ public class DuplicateDetectionService {
                                         List<StatementImportItem> batchItems,
                                         List<StatementImportItem> candidates,
                                         Map<Long, DuplicateStatus> classification,
-                                        Map<Long, Long> matchedTransaction) {
+                                        Map<Long, Long> matchedTransaction,
+                                        Map<Long, Long> matchedPayment) {
         // A row without a strong id is compared with what is saved even when
         // it repeats an earlier row of the file.
         List<StatementImportItem> open = candidates.stream()
@@ -248,6 +265,93 @@ public class DuplicateDetectionService {
                 matchedTransaction.put(item.getId(), best.getId());
             }
         }
+
+        // An equal transaction wins: its row does not use up a payment.
+        List<StatementImportItem> unexplained = open.stream()
+                .filter(item -> item.getType() == TransactionType.EXPENSE
+                        && !matchedTransaction.containsKey(item.getId()))
+                .toList();
+        if (unexplained.isEmpty()) {
+            return;
+        }
+        // What a row of this batch was imported over stays answered for.
+        Set<Long> answered = batchItems.stream()
+                .filter(item -> item.getStatus() == StatementImportItemStatus.IMPORTED)
+                .map(StatementImportItem::getMatchedPaymentId)
+                .collect(Collectors.toSet());
+        List<InvoicePayment> paid = payments
+                .findAllByUserIdAndAccountIdAndStatusAndPaidOnBetween(userId, accountId,
+                        PaymentStatus.COMPLETED,
+                        min.minusDays(DATE_WINDOW_DAYS), max.plusDays(DATE_WINDOW_DAYS))
+                .stream()
+                .filter(payment -> !answered.contains(payment.getId()))
+                .toList();
+        matchPayments(unexplained, paid).forEach((itemId, paymentId) -> {
+            classification.put(itemId, DuplicateStatus.POSSIBLE_DUPLICATE);
+            matchedPayment.put(itemId, paymentId);
+        });
+    }
+
+    /** A payment a row can be: same amount, inside the date window. */
+    private record Reach(Long itemId, int sourceIndex, Long paymentId, long days) {
+    }
+
+    /**
+     * Gives each payment to at most one row, as {@code itemId -> paymentId}.
+     * The nearest dates go first (then file order). A row left without one
+     * then takes it where an earlier choice has another payment to move to, so
+     * no row goes unasked while there is a payment for it.
+     */
+    private static Map<Long, Long> matchPayments(List<StatementImportItem> rows,
+                                                 List<InvoicePayment> paid) {
+        List<Reach> reaches = new ArrayList<>();
+        for (StatementImportItem row : rows) {
+            for (InvoicePayment payment : paid) {
+                long days = Math.abs(
+                        payment.getPaidOn().toEpochDay() - row.getPostedDate().toEpochDay());
+                if (days <= DATE_WINDOW_DAYS
+                        && payment.getAmount().compareTo(row.getAmount()) == 0) {
+                    reaches.add(new Reach(row.getId(), row.getSourceIndex(), payment.getId(), days));
+                }
+            }
+        }
+        reaches.sort(Comparator.comparingLong(Reach::days)
+                .thenComparingInt(Reach::sourceIndex)
+                .thenComparing(Reach::paymentId));
+
+        Map<Long, Long> itemByPayment = new HashMap<>();
+        Set<Long> matched = new HashSet<>();
+        Map<Long, List<Long>> reachable = new LinkedHashMap<>();
+        for (Reach reach : reaches) {
+            reachable.computeIfAbsent(reach.itemId(), k -> new ArrayList<>()).add(reach.paymentId());
+            if (!matched.contains(reach.itemId())
+                    && itemByPayment.putIfAbsent(reach.paymentId(), reach.itemId()) == null) {
+                matched.add(reach.itemId());
+            }
+        }
+        for (Long itemId : reachable.keySet()) {
+            if (!matched.contains(itemId)) {
+                takePayment(itemId, reachable, itemByPayment, new HashSet<>());
+            }
+        }
+        return itemByPayment.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getValue, Map.Entry::getKey));
+    }
+
+    /** Augmenting path: holders move along to free a payment for this row. */
+    private static boolean takePayment(Long itemId, Map<Long, List<Long>> reachable,
+                                       Map<Long, Long> itemByPayment, Set<Long> tried) {
+        for (Long paymentId : reachable.get(itemId)) {
+            if (!tried.add(paymentId)) {
+                continue;
+            }
+            Long holder = itemByPayment.get(paymentId);
+            if (holder == null || takePayment(holder, reachable, itemByPayment, tried)) {
+                itemByPayment.put(paymentId, itemId);
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

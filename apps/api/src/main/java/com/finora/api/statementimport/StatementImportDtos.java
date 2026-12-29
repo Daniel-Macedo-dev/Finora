@@ -171,6 +171,19 @@ public final class StatementImportDtos {
             String categoryName) {
     }
 
+    /**
+     * Recorded card-invoice payment shown in duplicate review: cash that has
+     * already left the destination account.
+     *
+     * @param currency denomination of {@code amount}, from the paid card
+     */
+    public record MatchedInvoicePaymentSummary(
+            String cardName,
+            LocalDate date,
+            BigDecimal amount,
+            CurrencyCode currency) {
+    }
+
     public record ItemResponse(
             Long id,
             int sourceIndex,
@@ -203,6 +216,7 @@ public final class StatementImportDtos {
             DuplicateStatus duplicateStatus,
             boolean duplicateOverride,
             MatchedTransactionSummary matchedTransaction,
+            MatchedInvoicePaymentSummary matchedInvoicePayment,
             StatementImportItemStatus status,
             String validationCode,
             String validationMessage,
