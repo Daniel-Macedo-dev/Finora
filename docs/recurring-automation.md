@@ -69,9 +69,10 @@ nem apagadas pela nova agenda, com uma exceção: se o início volta a alcançar
 data pendente (falha ou movida inclusive) de um período que já tem data lançada,
 estornada ou ainda devida do início antigo em diante, ela fica `SKIPPED` (o
 período é o mês quando o recorrente passa a ser ou continua mensal; senão, o da
-frequência anterior à mudança). Das que só estavam agendadas, a mudança remove
-as que **ela mesma** tira da agenda. Ver [o que é devido espera a
-pessoa](#o-que-é-devido-espera-a-pessoa).
+frequência anterior à mudança; se a data pendente está na agenda nova, ela e a
+outra também precisam estar no mesmo período da frequência nova). Das que só
+estavam agendadas, a mudança remove as que **ela mesma** tira da agenda. Ver [o
+que é devido espera a pessoa](#o-que-é-devido-espera-a-pessoa).
 
 ### O que é devido espera a pessoa
 
@@ -85,7 +86,8 @@ início ou posterior ao fim do recorrente; volta a contar se o início ou o fim
 voltar a alcançá-la (pelo início, não em um período que já tem data lançada,
 estornada ou ainda devida do início antigo em diante; o período é o mês quando
 o recorrente passa a ser ou continua mensal, senão o da frequência anterior à
-mudança). Pausado, o recorrente não a mostra; retomado, mostra.
+mudança, e, para uma data da agenda nova, também o da frequência nova). Pausado,
+o recorrente não a mostra; retomado, mostra.
 
 - Salvar de novo o recorrente não a apaga. Pausar ou encerrar nunca remove uma
   data agendada: os dois podem ser desfeitos, então a agenda, para decidir o que
@@ -136,7 +138,8 @@ Valor, nome, categoria, conta, cartão e um fim antecipado não o movem.
 - Cadência nova em um recorrente com histórico (alguma ocorrência que permanece):
   as datas novas dos 30 dias antes de hoje nascem `SKIPPED`. Sem histórico, nada
   é criado e o recorrente continua podendo ser excluído. Uma data só agendada e
-  posterior ao fim não é histórico.
+  posterior ao fim não é histórico. Já uma data que a pessoa devolveu (desfazendo
+  o pulo ou o vínculo) fora da agenda antiga é histórico.
 - Se a cadência nova é mensal, a data nova do mês corrente e de cada mês
   posterior também nasce `SKIPPED` quando o mês já tem ocorrência lançada,
   estornada, falha, devida ou movida. Uma pulada não conta.
