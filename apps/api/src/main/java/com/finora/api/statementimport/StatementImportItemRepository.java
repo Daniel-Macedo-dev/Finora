@@ -3,6 +3,7 @@ package com.finora.api.statementimport;
 import com.finora.api.transaction.TransactionType;
 import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -67,18 +68,23 @@ public interface StatementImportItemRepository extends JpaRepository<StatementIm
                                           @Param("fingerprints") Collection<String> fingerprints);
 
     /**
-     * What the file said about the rows without a strong id that other batches
-     * have imported, within a range of original dates.
+     * What the file said about the rows that other batches have imported,
+     * within a range of original dates, each with the time its live
+     * transaction was saved or changed (null when it has none). Rows of
+     * another account come only when their transaction is now in this one.
      */
     @Query("""
             select i.originalType as originalType, i.originalAmount as originalAmount,
-                   i.originalDate as originalDate, i.originalDescription as originalDescription
+                   i.originalDate as originalDate, i.originalDescription as originalDescription,
+                   i.externalId as externalId, i.accountId as accountId, t.updatedAt as savedAt
             from StatementImportItem i
+            left join Transaction t on t.statementImportItemId = i.id
+              and t.userId = i.userId and t.financiallyActive = true
+            left join t.account a
             where i.userId = :userId
-              and i.accountId = :accountId
+              and (i.accountId = :accountId or a.id = :accountId)
               and i.batchId <> :batchId
               and i.status = com.finora.api.statementimport.StatementImportItemStatus.IMPORTED
-              and i.externalId is null
               and i.originalDate between :from and :to
             """)
     List<ImportedOriginal> findImportedOriginals(@Param("userId") Long userId,
@@ -95,6 +101,12 @@ public interface StatementImportItemRepository extends JpaRepository<StatementIm
         LocalDate getOriginalDate();
 
         String getOriginalDescription();
+
+        String getExternalId();
+
+        Long getAccountId();
+
+        Instant getSavedAt();
     }
 
     long countByBatchIdAndStatus(Long batchId, StatementImportItemStatus status);
