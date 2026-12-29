@@ -215,7 +215,7 @@ export default function DataExportSettings() {
           Abre em planilhas. Cada arquivo traz todos os registros do conjunto, com valor e moeda em
           colunas vizinhas.
         </p>
-        <div className="offline-actions">{CSV_JOBS.map((job) => renderButton(job))}</div>
+        <div className="offline-actions" data-kit="">{CSV_JOBS.map((job) => renderButton(job))}</div>
       </div>
 
       <div role="group" aria-labelledby={jsonTitleId} className="offline-settings">
@@ -229,7 +229,7 @@ export default function DataExportSettings() {
           </p>
           <p className="settings-note">Ainda não entram: {joinList(JSON_NOT_COVERED)}.</p>
         </div>
-        <div className="offline-actions">{renderButton(JSON_JOB, jsonScopeId)}</div>
+        <div className="offline-actions" data-kit="">{renderButton(JSON_JOB, jsonScopeId)}</div>
       </div>
 
       <div className="offline-settings">

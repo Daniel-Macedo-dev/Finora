@@ -185,7 +185,7 @@ function OfflineStatus() {
                 <Input id="confirm-offline-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
               </div>
             </div>
-            <div className="offline-actions">
+            <div className="offline-actions" data-kit="">
               <Button type="button" variant="outline" className={WRAPS} aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Ocultar senhas' : 'Mostrar senhas'}</Button>
               <Button type="submit" className={WRAPS} disabled={busy}>Ativar acesso offline neste computador</Button>
             </div>
@@ -197,7 +197,10 @@ function OfflineStatus() {
                 <FieldLabel htmlFor="refresh-offline-password" className="text-foreground">Senha offline para atualizar</FieldLabel>
                 <Input id="refresh-offline-password" type={showPassword ? 'text' : 'password'} autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} />
               </div>
-              <Button type="button" variant="outline" className={WRAPS} onClick={() => void refresh()} disabled={busy}>Atualizar dados offline</Button>
+              {/* A frame of its own, with no box: the button stays the grid's item. */}
+              <div className="contents" data-kit="">
+                <Button type="button" variant="outline" className={WRAPS} onClick={() => void refresh()} disabled={busy}>Atualizar dados offline</Button>
+              </div>
             </div>
             <label className="offline-autosync">
               <input
@@ -208,7 +211,7 @@ function OfflineStatus() {
               />
               Sincronizar automaticamente quando o Finora voltar a responder
             </label>
-            <div className="offline-actions">
+            <div className="offline-actions" data-kit="">
               <Link to="/offline-sync" className={cn(buttonVariants({ variant: 'outline' }), WRAPS, 'text-center no-underline')}>Abrir central de sincronização</Link>
               {/* Allowed offline: locking discards a key held in memory and touches
                   nothing on the server. Left to the blanket rule this button was

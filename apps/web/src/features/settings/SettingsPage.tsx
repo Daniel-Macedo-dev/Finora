@@ -397,7 +397,7 @@ export default function SettingsPage() {
                 title="Cópia de segurança"
                 lead="Um só arquivo com os dados de todas as contas de usuário, para restaurar neste computador ou em outro. É diferente de “Exportar dados”, que gera arquivos que o Finora não lê de volta."
               >
-                <div className="offline-actions">
+                <div className="offline-actions" data-kit="">
                   <Button
                     type="button"
                     variant="outline"
