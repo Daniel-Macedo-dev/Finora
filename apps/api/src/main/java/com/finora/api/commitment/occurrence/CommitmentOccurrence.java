@@ -1,6 +1,7 @@
 package com.finora.api.commitment.occurrence;
 
 import com.finora.api.commitment.Commitment;
+import com.finora.api.commitment.ExecutionMode;
 import com.finora.api.common.persistence.AuditableEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -100,13 +101,21 @@ public class CommitmentOccurrence extends AuditableEntity {
         this.linked = true;
     }
 
-    /** Back to pending; the entry itself stays as it is. */
+    /**
+     * Releases the link; the entry itself stays as it is. An automatic bill
+     * would post a pending date again, so there it waits for the person as a
+     * failure. The database triggers apply the same rule when the entry goes.
+     */
     public void unlink() {
         this.status = OccurrenceStatus.SCHEDULED;
         this.transactionId = null;
         this.cardPurchaseId = null;
         this.materializedAt = null;
         this.linked = false;
+        if (commitment.getExecutionMode() == ExecutionMode.AUTOMATIC) {
+            markFailed("OCCURRENCE_ENTRY_REMOVED",
+                    "O lançamento ligado a esta data foi retirado. Lance, pule ou ligue outro.");
+        }
     }
 
     public boolean isLinked() {
