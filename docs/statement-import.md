@@ -199,6 +199,11 @@ nunca o valor deles. A interface diz isso em texto.
 Em todos os casos a classificação de duplicidade, que é escopada por conta, é
 recalculada como já era, e a precisão da moeda é reavaliada nas duas direções.
 
+Com qualquer linha já importada (mesmo que uma confirmação interrompida tenha
+deixado o lote em `PREVIEW_READY`), a troca é recusada com
+`STATEMENT_BATCH_LOCKED` até a importação ser desfeita, e a checagem é feita com
+as linhas do lote travadas, para valer também contra uma confirmação simultânea.
+
 ### Precisão e moedas sem centavos
 
 `MoneyRules` é a autoridade única da regra e da mensagem. BRL, USD, EUR, GBP, CAD,

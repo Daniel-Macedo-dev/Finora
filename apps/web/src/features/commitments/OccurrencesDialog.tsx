@@ -8,6 +8,7 @@ import FormField from '../../components/FormField'
 import Money from '../../components/Money'
 import { ErrorState, errorMessage } from '../../components/states'
 import { formatDate } from '../../lib/format'
+import { formatMoney } from '../../lib/money'
 import { todayIso } from '../../lib/month'
 import { useConnection } from '../../offline/connection'
 import type { LateBill } from './billState'
@@ -261,13 +262,28 @@ export default function Occurrences({ commitment, late = null }: OccurrencesProp
     )
   }
 
+  // What running a date posts: the bill's amount today, whatever the date.
+  function materializeQuestion({ effectiveDate }: Occurrence) {
+    const question = `Executar "${commitment.description}" de ${formatDate(effectiveDate)}?`
+    // Planning only posts nothing (the API refuses it): there is no amount or place to name.
+    if (commitment.targetKind === 'PROJECTION_ONLY') {
+      return `${question} Um registro financeiro real será criado.`
+    }
+    const place =
+      commitment.targetKind === 'CREDIT_CARD_PURCHASE'
+        ? `no cartão ${commitment.creditCardName}`
+        : `em ${commitment.accountName}`
+    const posted = `${question} Serão lançados ${formatMoney(commitment.amount, commitment.currency)} ${place}.`
+    return effectiveDate < todayIso()
+      ? `${posted} É o valor atual do recorrente. Se o daquela data era outro, registre o lançamento e ligue-o a esta ocorrência.`
+      : posted
+  }
+
   const confirmCopy = confirming
     ? {
         materialize: {
           title: 'Executar ocorrência',
-          message: `Executar "${commitment.description}" de ${formatDate(
-            confirming.occurrence.effectiveDate,
-          )}? Um registro financeiro real será criado.`,
+          message: materializeQuestion(confirming.occurrence),
           label: 'Executar',
           danger: false,
         },
@@ -461,11 +477,7 @@ export default function Occurrences({ commitment, late = null }: OccurrencesProp
                               <button
                                 type="button"
                                 className="btn btn-secondary btn-small"
-                                onClick={() =>
-                                  occurrence.status === 'FAILED'
-                                    ? run(occurrence, 'retry')
-                                    : setConfirming({ occurrence, kind: 'materialize' })
-                                }
+                                onClick={() => setConfirming({ occurrence, kind: 'materialize' })}
                               >
                                 {occurrence.status === 'FAILED' ? 'Tentar de novo' : 'Executar'}
                               </button>
@@ -578,10 +590,12 @@ export default function Occurrences({ commitment, late = null }: OccurrencesProp
         confirmLabel={confirmCopy?.label ?? ''}
         danger={confirmCopy?.danger ?? false}
         busy={action.isPending}
-        onConfirm={() =>
-          confirming &&
-          run(confirming.occurrence, confirming.kind === 'materialize' ? 'materialize' : confirming.kind)
-        }
+        onConfirm={() => {
+          if (!confirming) return
+          const { occurrence, kind } = confirming
+          // A failed date is asked the same question, and runs as a retry.
+          run(occurrence, kind === 'materialize' && occurrence.status === 'FAILED' ? 'retry' : kind)
+        }}
         onCancel={() => setConfirming(null)}
       />
 

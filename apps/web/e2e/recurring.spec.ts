@@ -305,6 +305,7 @@ test.describe('Cenário — Recorrentes no cartão', () => {
       },
     })
     await occurrenceRow(page, start).getByRole('button', { name: 'Tentar de novo' }).click()
+    await page.getByRole('button', { name: 'Executar', exact: true }).last().click()
     await expect(occurrenceRow(page, start).getByText('Executada')).toBeVisible()
     const cardsAfterRetry = await (await pageGet(page, '/credit-cards')).json()
     expect(cardsAfterRetry[0].limit.usedLimit).toBe(750)
