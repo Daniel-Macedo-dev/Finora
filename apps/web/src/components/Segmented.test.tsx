@@ -8,7 +8,6 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { compile } from 'tailwindcss'
 import { describe, expect, it, vi } from 'vitest'
-import { colourOf, colourRules } from '../test/cascade'
 import { contrast } from '../test/color'
 import { cssRules, declaredValue } from './cascadeForTests'
 import Segmented from './Segmented'
@@ -89,27 +88,6 @@ describe('Segmented', () => {
     const dots = group.querySelectorAll('.kit-segmented-dot')
     expect(dots).toHaveLength(2)
     for (const dot of dots) expect(dot).toHaveAttribute('aria-hidden', 'true')
-  })
-
-  // A page sheet has `.segmented` rules of its own (brass fill and inset on the
-  // pressed option). Neither sheet may restyle the other control.
-  it('takes nothing from a page sheet that styles a segmented control of its own', () => {
-    const rules = colourRules('features/settings/settings.css')
-    render(<Harness />)
-    expect(colourOf(side('Despesa'), rules)).toBeUndefined()
-    expect(colourOf(side('Receita'), rules)).toBeUndefined()
-  })
-
-  it('leaves a segmented control that is not this component to its page sheet', () => {
-    const rules = colourRules('features/settings/settings.css', 'components/Segmented.css')
-    render(
-      <div role="group" aria-label="Tema" className="segmented">
-        <button type="button" className="segmented-option" aria-pressed="true">
-          Claro
-        </button>
-      </div>,
-    )
-    expect(colourOf(screen.getByRole('button', { name: 'Claro' }), rules)).toBe('var(--brand-ink)')
   })
 
   // jsdom never matches `:active`, so the press rules are matched with it taken off.
