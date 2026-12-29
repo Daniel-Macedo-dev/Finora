@@ -275,9 +275,15 @@ public class DuplicateDetectionService {
         List<InvoicePayment> paid = payments.findAllByUserIdAndAccountIdAndStatusAndPaidOnBetween(
                 userId, accountId, PaymentStatus.COMPLETED,
                 min.minusDays(DATE_WINDOW_DAYS), max.plusDays(DATE_WINDOW_DAYS));
-        // Before the payments are shared out: an outdated answer refuses none.
+        // Read before outdated answers are cleared: such a row asks again, and
+        // what it refused still goes on to the next equal row in this count.
+        Set<String> refusals = candidates.stream()
+                .filter(item -> item.isIncluded() && item.isDuplicateOverride()
+                        && item.getMatchedPaymentId() != null)
+                .map(item -> refusal(item, item.getMatchedPaymentId()))
+                .collect(Collectors.toSet());
         clearOutdatedAnswers(userId, accountId, open, ownItemIds, lineMatch, paid);
-        markInvoicePayments(candidates, open, paid, classification, matchedTransaction,
+        markInvoicePayments(refusals, open, paid, classification, matchedTransaction,
                 matchedPayment);
         markRepeatedBankLines(open, lineMatch, classification, matchedTransaction,
                 matchedPayment);
@@ -401,19 +407,15 @@ public class DuplicateDetectionService {
      * keeps it there without using it up, so the next equal row is asked about
      * it. A bank line already answered for spends none. The answer of a skipped
      * row refuses nothing. A row that asks about a payment goes on asking while
-     * it can be that payment and the person neither answers nor skips it.
+     * it can be that payment, the person does not answer it and its bank line
+     * has an included row without an answer.
      */
-    private static void markInvoicePayments(List<StatementImportItem> candidates,
+    private static void markInvoicePayments(Set<String> refusals,
                                             List<StatementImportItem> open,
                                             List<InvoicePayment> paid,
                                             Map<Long, DuplicateStatus> classification,
                                             Map<Long, Long> matchedTransaction,
                                             Map<Long, Long> matchedPayment) {
-        Set<String> refusals = candidates.stream()
-                .filter(item -> item.isIncluded() && item.isDuplicateOverride()
-                        && item.getMatchedPaymentId() != null)
-                .map(item -> refusal(item, item.getMatchedPaymentId()))
-                .collect(Collectors.toSet());
         List<StatementImportItem> payable = open.stream()
                 .filter(item -> item.getType() == TransactionType.EXPENSE
                         && item.getStatus() != StatementImportItemStatus.INVALID
@@ -477,9 +479,14 @@ public class DuplicateDetectionService {
                     .ifPresent(payment -> paymentByItem.putIfAbsent(item.getId(), payment.getId()));
         }
 
-        // What happens to another row never takes a question away.
+        // What happens to another row never takes a question away, a skipped
+        // row of the same bank line included.
+        Set<String> unanswered = payable.stream()
+                .filter(item -> item.isIncluded() && !item.isDuplicateOverride())
+                .map(DuplicateDetectionService::line)
+                .collect(Collectors.toSet());
         for (StatementImportItem item : payable) {
-            if (item.isIncluded() && !item.isDuplicateOverride()) {
+            if (!item.isDuplicateOverride() && unanswered.contains(line(item))) {
                 paid.stream()
                         .filter(payment -> payment.getId().equals(item.getMatchedPaymentId())
                                 && canBe(item, payment))

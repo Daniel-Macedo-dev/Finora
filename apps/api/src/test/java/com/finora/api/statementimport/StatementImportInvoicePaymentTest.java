@@ -19,6 +19,7 @@ import java.time.format.DateTimeFormatter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -767,6 +768,73 @@ class StatementImportInvoicePaymentTest extends AbstractIntegrationTest {
         confirm(batch);
 
         assertThat(transactionCount()).isEqualTo(3);
+    }
+
+    /** No edit between the answer and the new payment: no other row asked again yet. */
+    @ParameterizedTest
+    @CsvSource({"1, 5", "2, 2"})
+    void aRefusedPaymentStillCountsWhenItsAnswerIsOutdated(int second, int third)
+            throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        long batch = uploadCsv(row(paidOn, "Fatura um", "-400,00")
+                + row(paidOn.plusDays(second), "Fatura dois", "-400,00")
+                + row(paidOn.plusDays(third), "Fatura três", "-400,00"));
+        selectCategories(batch);
+        override(batch, 1);
+        pay(invoice, accountId, "400.00", paidOn.plusDays(2));
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isZero();
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isZero();
+        assertClasses(batch,
+                "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+
+        override(batch, 1);
+        confirm(batch);
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertThat(item(batch, 1).get("status").asString()).isEqualTo("IMPORTED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 4})
+    void aPartlySkippedBankLineKeepsAsking(int answered) throws Exception {
+        pay(invoice, accountId, "400.00", paidOn);
+        long batch = uploadCsvWithIds(
+                idRow(paidOn.minusDays(3), "Fatura zero", "-400,00", "F0")
+                        + idRow(paidOn, "Fatura dois", "-400,00", "F2")
+                        + idRow(paidOn.plusDays(1), "Fatura um", "-400,00", "F1")
+                        + idRow(paidOn.plusDays(5), "Fatura um", "-400,00", "F1"));
+        selectCategories(batch);
+        override(batch, 2);
+        patchItem(batch, 1, "{\"description\": \"Outro nome\"}");
+        assertMatchedPayment(item(batch, 3), paidOn, "400.00", "BRL");
+        assertMatchedPayment(item(batch, 4), paidOn, "400.00", "BRL");
+        patchItem(batch, 3, "{\"included\": false}");
+        pay(invoice, accountId, "400.00", paidOn.minusDays(3));
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isZero();
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isZero();
+        assertThat(item(batch, 4).get("duplicateStatus").asString())
+                .isEqualTo("POSSIBLE_DUPLICATE");
+        assertMatchedPayment(item(batch, 4), paidOn, "400.00", "BRL");
+
+        override(batch, answered);
+        confirm(batch);
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertThat(item(batch, answered).get("status").asString()).isEqualTo("IMPORTED");
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────

@@ -289,9 +289,11 @@ decisão, mas não o gasta: a próxima linha igual passa a perguntar por ele.
 "Pular" (tirar a linha da importação) apaga a decisão: incluída de novo, a linha
 volta a perguntar. A linha que pergunta por um pagamento continua perguntando
 enquanto ele existir e ela não for respondida, pulada nem editada para outro
-valor ou para fora da janela. A exceção: pular a linha respondida encerra a
-pergunta que outra linha fazia pelo mesmo pagamento por causa dessa resposta. A resposta traz `matchedInvoicePayment` (cartão, data, valor
-e moeda). Pular ou importar mesmo assim continua sendo decisão da pessoa; nada
+valor ou para fora da janela. Nas linhas com o mesmo ID do banco, pular uma não
+encerra a pergunta enquanto outra delas estiver incluída e sem resposta. A
+exceção: pular a linha respondida encerra a pergunta que outra linha fazia pelo
+mesmo pagamento por causa dessa resposta. A resposta traz
+`matchedInvoicePayment` (cartão, data, valor e moeda). Pular ou importar mesmo assim continua sendo decisão da pessoa; nada
 muda em pagamentos, saldos ou resultado do mês. O caso inverso (extrato
 importado antes de "Pagar fatura") não é detectado.
 
