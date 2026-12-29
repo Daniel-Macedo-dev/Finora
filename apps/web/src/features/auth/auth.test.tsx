@@ -1,3 +1,9 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { compile } from 'tailwindcss'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -1261,6 +1267,66 @@ describe.each(SECRET_FORMS.filter((form) => form.name !== 'login'))(
     })
   },
 )
+
+describe('o botão ocupado dos três formulários', () => {
+  const src = join(dirname(fileURLToPath(import.meta.url)), '../..')
+  const require = createRequire(join(src, '..', 'package.json'))
+  const read = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n')
+  const packages: Record<string, () => string> = {
+    'tailwindcss/theme.css': () => require.resolve('tailwindcss/theme.css'),
+    'tailwindcss/utilities.css': () => require.resolve('tailwindcss/utilities.css'),
+    'tw-animate-css': () => join(src, '..', 'node_modules/tw-animate-css/dist/tw-animate.css'),
+  }
+
+  /** The opacity and cursor that the element's `variant:` utilities give it. */
+  async function looks(element: Element, variant: 'disabled' | 'aria-disabled') {
+    const compiler = await compile(read(join(src, 'kit.css')), {
+      base: src,
+      loadStylesheet: async (id, base) => {
+        const path = packages[id]?.() ?? join(base, id)
+        return { path, base: dirname(path), content: read(path) }
+      },
+    })
+    const names = [...element.classList].filter(
+      (name) => name.startsWith(`${variant}:`) && name.split(':').length === 2,
+    )
+    const css = compiler.build(names)
+    const declared: Record<string, string> = {}
+    for (const name of names) {
+      const start = css.indexOf(`.${name.replace(/[^\w-]/g, (char) => `\\${char}`)}`)
+      if (start === -1) continue
+      let end = css.indexOf('{', start) + 1
+      for (let depth = 1; depth > 0 && end < css.length; end++) {
+        if (css[end] === '{') depth++
+        if (css[end] === '}') depth--
+      }
+      for (const [, property, value] of css.slice(start, end).matchAll(/(opacity|cursor):\s*([^;}]+)/g)) {
+        declared[property] = value.trim()
+      }
+    }
+    return declared
+  }
+
+  it.each(SECRET_FORMS)('o de $name parece um botão desativado do kit', async (form) => {
+    const user = userEvent.setup()
+    mockApi({
+      '/auth/me': () => jsonResponse(401, {}),
+      [form.endpoint]: () => new Promise<Response>(() => {}),
+    })
+    renderAuthRoutes(form.page)
+    for (const [label, value] of form.fields) {
+      await user.click(screen.getByLabelText(label))
+      await user.paste(value)
+    }
+    await user.keyboard('{Enter}')
+
+    const button = await screen.findByRole('button', { name: form.busy })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    const busy = await looks(button, 'aria-disabled')
+    expect(busy).toEqual({ opacity: '50%', cursor: 'not-allowed' })
+    expect(busy).toEqual(await looks(button, 'disabled'))
+  })
+})
 
 describe('o botão ocupado e o botão desativado', () => {
   const SHARED = cssRules('index.css')
