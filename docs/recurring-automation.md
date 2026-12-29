@@ -66,9 +66,11 @@ Registro auditável de cada instância da recorrência.
 Editar a definição afeta apenas ocorrências futuras não materializadas. Linhas já
 tratadas (lançadas, puladas, falhas, estornadas ou movidas) nunca são reescritas
 nem apagadas pela nova agenda, com uma exceção: se o início volta a alcançar uma
-data pendente (falha ou movida inclusive) de um período que já tem data lançada ou
-estornada, ela fica `SKIPPED`. Das que só estavam agendadas, a mudança remove as
-que **ela mesma** tira da agenda. Ver [o que é devido espera a
+data pendente (falha ou movida inclusive) de um período que já tem data lançada,
+estornada ou ainda devida do início antigo em diante, ela fica `SKIPPED` (se o
+recorrente passa a anual na mesma mudança, vale o período da frequência
+anterior). Das que só estavam agendadas, a mudança remove as que **ela mesma**
+tira da agenda. Ver [o que é devido espera a
 pessoa](#o-que-é-devido-espera-a-pessoa).
 
 ### O que é devido espera a pessoa
@@ -80,8 +82,10 @@ efetiva, uma vez, nos próximos, na previsão (inclusive no total em atraso), no
 avisos, na próxima data e na soma das contas do mês que vem, sempre dentro dos
 limites de dias de cada um. Só não é devida se a data agendada for anterior ao
 início ou posterior ao fim do recorrente; volta a contar se o início ou o fim
-voltar a alcançá-la (pelo início, não em um período que já tem data lançada ou
-estornada). Pausado, o recorrente não a mostra; retomado, mostra.
+voltar a alcançá-la (pelo início, não em um período que já tem data lançada,
+estornada ou ainda devida do início antigo em diante; se o recorrente passa a
+anual na mesma mudança, vale o período da frequência anterior). Pausado, o
+recorrente não a mostra; retomado, mostra.
 
 - Salvar de novo o recorrente não a apaga. Pausar ou encerrar nunca remove uma
   data agendada: os dois podem ser desfeitos, então a agenda, para decidir o que
