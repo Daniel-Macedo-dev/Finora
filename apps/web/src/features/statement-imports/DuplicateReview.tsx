@@ -21,9 +21,24 @@ function signedAmount(amount: number | null, type: string | null): number | null
   return type === 'EXPENSE' ? -amount : amount
 }
 
+/** Why a possible duplicate asks, from what it was matched with. */
+function possibleReason({ matchedInvoicePayment, matchedTransaction, postedDate }: StatementItem) {
+  if (matchedInvoicePayment) {
+    return 'Este valor já saiu desta conta como pagamento da fatura. Se for o mesmo, pule este lançamento; importar contaria a saída duas vezes.'
+  }
+  if (!matchedTransaction) {
+    return 'Um lançamento igual já foi importado nesta conta. Decida se este é outro.'
+  }
+  const shared =
+    matchedTransaction.date === postedDate
+      ? 'com a mesma data, valor e descrição equivalente'
+      : 'com data próxima, mesmo valor e descrição equivalente'
+  return `Encontramos uma transação existente ${shared}. Compare os dois lados e decida.`
+}
+
 /**
  * Side-by-side review of a possible duplicate: the statement row against
- * the existing Finora transaction that matched it. The user decides
+ * the Finora transaction or invoice payment that matched it. The user decides
  * explicitly — skip, or import anyway — and the decision is stored.
  * A row without a bank id that repeats inside the file imports as it is, so
  * the only decision left is to skip it. Exact duplicates, and repeats of a
@@ -44,6 +59,7 @@ export default function DuplicateReview({
     possible ||
     (repeatedRow && item.included && item.status !== 'IMPORTED' && item.status !== 'UNDONE')
   const match = item.matchedTransaction
+  const payment = item.matchedInvoicePayment
   const { held, unconfirmed } = useSaveHold(patchItem.isPending)
 
   function decide(patch: { included?: boolean; duplicateOverride?: boolean }) {
@@ -53,10 +69,7 @@ export default function DuplicateReview({
   return (
     <Dialog open busy={patchItem.isPending} title="Revisar duplicidade" onClose={onClose} wide>
       <p className="si-intro">
-        {possible &&
-          (match
-            ? 'Encontramos uma transação existente com a mesma data, valor e descrição equivalente. Compare os dois lados e decida.'
-            : 'Um lançamento igual já foi importado nesta conta. Decida se este é outro.')}
+        {possible && possibleReason(item)}
         {item.duplicateStatus === 'EXACT_DUPLICATE' &&
           'Este lançamento tem a mesma identidade de um lançamento já importado nesta conta e não pode ser importado de novo.'}
         {repeatedRow &&
@@ -137,6 +150,28 @@ export default function DuplicateReview({
                   <dd>{match.categoryName}</dd>
                 </div>
               )}
+            </dl>
+          </section>
+        )}
+
+        {payment && (
+          <section className="si-duplicate-side" aria-label="Pagamento de fatura já registrado">
+            <h3 className="si-subtitle">Pagamento de fatura já registrado</h3>
+            <dl className="si-duplicate-facts">
+              <div>
+                <dt>Data</dt>
+                <dd>{formatDate(payment.date)}</dd>
+              </div>
+              <div>
+                <dt>Cartão</dt>
+                <dd>{payment.cardName}</dd>
+              </div>
+              <div>
+                <dt>Valor</dt>
+                <dd>
+                  <Money value={-payment.amount} currency={payment.currency} />
+                </dd>
+              </div>
             </dl>
           </section>
         )}

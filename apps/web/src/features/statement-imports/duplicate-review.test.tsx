@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import DuplicateReview from './DuplicateReview'
@@ -117,5 +117,51 @@ describe('review of a possible duplicate', () => {
     expect(screen.queryByText(/Encontramos uma transação existente/)).not.toBeInTheDocument()
     expect(screen.queryByText('Transação existente no Finora')).not.toBeInTheDocument()
     expect(buttons()).toEqual(['Fechar', 'Pular este lançamento', 'Importar mesmo assim'])
+  })
+
+  it.each([
+    ['2026-06-05', 'com a mesma data, valor e descrição equivalente'],
+    ['2026-06-04', 'com data próxima, mesmo valor e descrição equivalente'],
+  ])('says what the dates share when the transaction is of %s', (date, shared) => {
+    open({ duplicateStatus: 'POSSIBLE_DUPLICATE', matchedTransaction: { ...MATCH, date } })
+
+    expect(
+      screen.getByText(
+        `Encontramos uma transação existente ${shared}. Compare os dois lados e decida.`,
+      ),
+    ).toBeInTheDocument()
+  })
+})
+
+describe('review of a row that matches an invoice payment', () => {
+  const PAYMENT = { cardName: 'Cartão da casa', date: '2026-06-04', amount: 5, currency: 'BRL' as const }
+  const paid = { duplicateStatus: 'POSSIBLE_DUPLICATE', matchedInvoicePayment: PAYMENT } as const
+
+  it('shows the payment as the second side and says the money already left', () => {
+    open(paid)
+
+    const side = screen.getByRole('region', { name: 'Pagamento de fatura já registrado' })
+    expect(within(side).getByText('Cartão da casa')).toBeInTheDocument()
+    expect(within(side).getByText('04/06/2026')).toBeInTheDocument()
+    expect(side).toHaveTextContent(/-R\$\s5,00/)
+    expect(
+      screen.getByText(
+        'Este valor já saiu desta conta como pagamento da fatura. Se for o mesmo, pule este lançamento; importar contaria a saída duas vezes.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Um lançamento igual já foi importado/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Transação existente no Finora')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['Pular este lançamento', { included: false }],
+    ['Importar mesmo assim', { duplicateOverride: true, included: true }],
+  ])('leaves the decision to the person: %s', async (name, patch) => {
+    const { patches, onClose } = open(paid)
+
+    expect(buttons()).toEqual(['Fechar', 'Pular este lançamento', 'Importar mesmo assim'])
+    await userEvent.click(screen.getByRole('button', { name }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(patches).toEqual([patch])
   })
 })
