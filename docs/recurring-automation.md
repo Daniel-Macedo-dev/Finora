@@ -80,7 +80,9 @@ limites de dias de cada um. Só não é devida se a data agendada for anterior a
 início ou posterior ao fim do recorrente; volta a contar se o início ou o fim
 voltar a alcançá-la. Pausado, o recorrente não a mostra; retomado, mostra.
 
-- Salvar de novo o recorrente não a apaga. Pausar nunca remove uma data agendada.
+- Salvar de novo o recorrente não a apaga. Pausar ou encerrar nunca remove uma
+  data agendada: os dois podem ser desfeitos, então a agenda, para decidir o que
+  sai dela, ignora a pausa e a data final.
 - Ela conta como período já tratado: a agenda nova não cria outra cobrança na
   mesma semana ou mês (no anual, vale o limite descrito nas
   [limitações](#limitações-conhecidas)), e a própria data não é marcada como
@@ -121,9 +123,12 @@ Valor, nome, categoria, conta, cartão e um fim antecipado não o movem.
   mesmo instante. Uma data que já estava na agenda, agendada e ainda por vir (um
   pulo desfeito), volta a ser pulada só se o período está pago ou devido em outra
   data; um pulo sozinho não basta.
+- Uma ocorrência agendada ou falha com data anterior ao início novo não é devida
+  e não conta como período tratado, mesmo que tenha sido movida.
 - Cadência nova em um recorrente com histórico (alguma ocorrência que permanece):
   as datas novas dos 30 dias antes de hoje nascem `SKIPPED`. Sem histórico, nada
-  é criado e o recorrente continua podendo ser excluído.
+  é criado e o recorrente continua podendo ser excluído. Uma data só agendada e
+  posterior ao fim não é histórico.
 - Se a cadência nova é mensal, a data nova do mês corrente e de cada mês
   posterior também nasce `SKIPPED` quando o mês já tem ocorrência lançada,
   estornada, falha, devida ou movida. Uma pulada não conta.
@@ -379,5 +384,7 @@ não silencia. O ID continua usando a data agendada.
   [legacy-credit-conversion.md](legacy-credit-conversion.md).
 - No anual, um ano já pago ou devido cuja data nova ainda está por vir não impede
   essa data. Confira e pule.
+- Ao pular uma data, mudar para semanal, voltar a mensal em outro dia e desfazer o
+  pulo, a data antiga e a nova contam as duas no mesmo mês. Confira e pule.
 - Datas devidas que uma gravação anterior já apagou não voltam.
 - O valor da definição é único — sem valores variáveis por ocorrência.
