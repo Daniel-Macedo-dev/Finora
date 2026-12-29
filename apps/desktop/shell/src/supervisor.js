@@ -136,8 +136,10 @@ class ApiSupervisor {
   async waitHealthy(timeoutMs = this.restored ? RESTORED_HEALTH_TIMEOUT_MS : config.HEALTH_TIMEOUT_MS) {
     const deadline = Date.now() + timeoutMs
     while (Date.now() < deadline) {
+      const answered = !this.exited && (await probeHealth())
+      // Looked at after the probe: its answer may arrive after the API ended.
       if (this.exited) throw new Error(`the API exited with code ${this.exitCode} before it was healthy`)
-      if (await probeHealth()) return
+      if (answered) return
       await sleep(config.HEALTH_POLL_MS)
     }
     throw new Error(`the API was not healthy after ${timeoutMs} ms`)

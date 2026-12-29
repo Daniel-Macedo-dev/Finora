@@ -89,6 +89,29 @@ test('the API over restored data gets 10 minutes to be healthy, the usual one 2'
   }
 })
 
+test('an API that ended is not healthy, also when its 204 arrives after the exit', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'finora-supervisor-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(dir, 'FinoraApi.exe'), '')
+
+  const child = Object.assign(new EventEmitter(), { pid: 4242 })
+  t.mock.method(childProcess, 'spawn', () => child)
+  t.mock.method(http, 'get', (url, options, onResponse) => {
+    process.nextTick(() => {
+      child.emit('exit', 1, null)
+      onResponse({ statusCode: 204, resume: () => {} })
+    })
+    return new EventEmitter()
+  })
+  delete require.cache[require.resolve('../src/supervisor')]
+  const { ApiSupervisor } = require('../src/supervisor')
+  const paths = { dataDir: dir, logsDir: path.join(dir, 'logs'), apiLog: path.join(dir, 'logs', 'api.log') }
+  const supervisor = new ApiSupervisor({ imageDir: dir, paths, token: 'token', log: () => {} })
+  supervisor.start()
+
+  await assert.rejects(supervisor.waitHealthy(5000), { message: 'the API exited with code 1 before it was healthy' })
+})
+
 test('an API that already ended has its postgres stopped once the data lock is free', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'finora-supervisor-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
