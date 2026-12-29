@@ -21,7 +21,7 @@
   gap: var(--space-md);
 }
 
-/* The reading column. Prose keeps its own measure (.settings-lead, .settings-note),
+/* The reading column. Prose keeps its own measure (the section lead, .settings-note),
    so the column itself may be wide enough for two short blocks side by side.
    It is a container too: what sits in two columns depends on its width, not on
    the window's. */
@@ -204,28 +204,6 @@
   }
 }
 
-.settings-section-head {
-  display: grid;
-  gap: var(--space-xs);
-}
-
-.settings-section-title {
-  font-size: var(--fs-title);
-}
-
-.settings-lead {
-  max-width: 60ch;
-  color: var(--ink-secondary);
-  font-size: var(--fs-body-md);
-  line-height: var(--lh-body-md);
-}
-
-.settings-section-body {
-  display: grid;
-  gap: var(--space-md);
-  min-width: 0;
-}
-
 /* The danger zone is set apart by a rule in the error colour and by its own
    words, so it does not depend on colour alone. */
 .settings-section-danger {
@@ -309,11 +287,10 @@
 
 /* ---------- notices ---------- */
 
-/* One language for every note on the page: a tinted box, an icon, a short text.
-   The lock note of the base currency is the model; the warning and info
-   variants only change the tint, and the words say the same thing as the colour. */
-.settings-notice,
-.base-currency-reason {
+/* The notes of the export and offline blocks: a tinted box, an icon, a short
+   text. The warning and info variants only change the tint, and the words say
+   the same thing as the colour. */
+.settings-notice {
   display: flex;
   align-items: flex-start;
   gap: var(--space-sm);
@@ -338,8 +315,7 @@
   font-weight: 600;
 }
 
-.settings-notice-icon,
-.base-currency-reason-icon {
+.settings-notice-icon {
   flex: none;
   margin-top: 0.125rem;
   color: var(--ink-muted);
@@ -386,6 +362,9 @@
 }
 
 /* ---------- appearance: segmented control ---------- */
+
+/* The theme choice is components/Segmented now, which these rules do not reach;
+   components/Segmented.test.tsx still reads them. */
 
 /* Concentric corners: the track's radius is the option's plus the track's padding. */
 .segmented {
@@ -441,11 +420,6 @@
 
 /* ---------- assumptions form ---------- */
 
-.settings-form {
-  display: grid;
-  gap: var(--space-md);
-}
-
 /* Four fields: one column, then two by two. Never three and one. */
 .settings-grid {
   display: grid;
@@ -457,57 +431,6 @@
   .settings-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
-
-.settings-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm) var(--space-md);
-}
-
-/* ---------- base currency ---------- */
-
-.base-currency {
-  display: grid;
-  gap: var(--space-md);
-  max-width: 30rem;
-}
-
-/* aria-disabled keeps the control in the tab order so its reason can be read;
-   the look has to say "unavailable" without dropping text contrast. */
-.base-currency-select[aria-disabled='true'] {
-  background: var(--bg-subtle);
-  border-style: dashed;
-  cursor: not-allowed;
-}
-
-/* The reason itself is styled with the shared notices above. */
-.base-currency-reason a {
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.base-currency-confirm {
-  display: grid;
-  gap: var(--space-md);
-  background: var(--warning-soft);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  padding: var(--space-md);
-  font-size: var(--fs-label);
-  color: var(--ink-primary);
-}
-
-.base-currency-confirm-title {
-  font-size: var(--fs-body-md);
-  font-weight: 600;
-}
-
-.base-currency-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
 }
 
 /* ---------- categories ---------- */

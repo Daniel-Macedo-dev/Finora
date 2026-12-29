@@ -2,13 +2,19 @@ import { useId, useRef, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Info, Lock } from 'lucide-react'
+import { WRAPS } from '../../components/buttonClasses'
 import { errorMessage } from '../../components/states'
+import { Button } from '../../components/ui/button'
+import { FieldDescription, FieldLabel } from '../../components/ui/field'
+import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select'
 import { ApiError, api } from '../../lib/api'
 import { invalidateFinancialData } from '../../lib/financialData'
 import { currencyOptions, isCurrencyCode, type CurrencyCode } from '../../lib/money'
 import type { DestructiveRisk } from '../../offline/destructiveRisk'
 import { useVault } from '../../offline/VaultProvider'
 import SettingsDisclosure from './SettingsDisclosure'
+import SettingsFeedback from './SettingsFeedback'
+import SettingsNotice from './SettingsNotice'
 
 /** What `GET /api/settings` returns. */
 export interface SettingsData {
@@ -162,50 +168,59 @@ export default function BaseCurrencySetting({ settings, onChanged }: BaseCurrenc
     selectRef.current?.focus()
   }
 
-  const Icon = refusal?.waiting ? Info : Lock
-
   return (
-    <div className="base-currency">
-      <div className="field">
-        <label htmlFor={`${id}-select`}>Moeda base</label>
-        <select
-          ref={selectRef}
-          id={`${id}-select`}
-          className="select base-currency-select"
-          value={chosen ?? settings.baseCurrency}
-          aria-disabled={refusal || mutation.isPending ? true : undefined}
-          aria-describedby={describedBy}
-          onChange={handleChange}
-        >
-          {currencyOptions.map((option) => (
-            <option key={option.code} value={option.code}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        <span id={hintId} className="field-hint">
+    <div className="grid max-w-120 gap-4">
+      <div className="field" data-kit="self">
+        <FieldLabel htmlFor={`${id}-select`} className="text-foreground">
+          Moeda base
+        </FieldLabel>
+        {/* aria-disabled keeps the control in the tab order so its reason can be
+            read; the look says "unavailable" without dropping text contrast. */}
+        {/* The kit reset gives the control the page's font and ink. */}
+        <div className="contents" data-kit="">
+          <NativeSelect
+            ref={selectRef}
+            id={`${id}-select`}
+            className="w-full [&>select[aria-disabled=true]]:cursor-not-allowed [&>select[aria-disabled=true]]:border-dashed [&>select[aria-disabled=true]]:bg-muted"
+            value={chosen ?? settings.baseCurrency}
+            aria-disabled={refusal || mutation.isPending ? true : undefined}
+            aria-describedby={describedBy}
+            onChange={handleChange}
+          >
+            {currencyOptions.map((option) => (
+              <NativeSelectOption key={option.code} value={option.code}>
+                {option.label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </div>
+        <FieldDescription id={hintId} className="field-hint">
           Trocar não converte valores.
-        </span>
+        </FieldDescription>
       </div>
 
       {refusal && (
-        <p id={reasonId} className="base-currency-reason">
-          <Icon className="base-currency-reason-icon" size={16} aria-hidden="true" />
-          <span>
-            {refusal.text}
-            {refusal.syncLink && (
-              <>
-                {' '}
-                <Link to="/offline-sync">Abrir central de sincronização</Link>
-              </>
-            )}
-          </span>
-        </p>
+        <SettingsNotice id={reasonId} icon={refusal.waiting ? Info : Lock}>
+          {refusal.text}
+          {refusal.syncLink && (
+            <>
+              {' '}
+              <Link to="/offline-sync" className="font-semibold whitespace-nowrap">
+                Abrir central de sincronização
+              </Link>
+            </>
+          )}
+        </SettingsNotice>
       )}
 
       {chosen && !refusal && (
-        <div role="group" aria-labelledby={titleId} className="base-currency-confirm">
-          <h3 id={titleId} className="base-currency-confirm-title">
+        <div
+          role="group"
+          aria-labelledby={titleId}
+          className="grid gap-4 rounded-lg border border-(--border-strong) bg-warning-soft p-4 text-sm"
+          data-kit=""
+        >
+          <h3 id={titleId} className="text-sm font-semibold">
             Confirmar troca da moeda base
           </h3>
           <p>
@@ -213,36 +228,33 @@ export default function BaseCurrencySetting({ settings, onChanged }: BaseCurrenc
             <strong>Nenhum valor é convertido.</strong> Os valores já registrados e os futuros
             mantêm os mesmos números; muda apenas a moeda em que a base é lida.
           </p>
-          <div className="base-currency-actions">
-            <button
+          <div className="flex flex-wrap gap-2">
+            <Button
               type="button"
-              className="btn btn-primary"
+              className={WRAPS}
               disabled={mutation.isPending}
               onClick={() => mutation.mutate(chosen)}
             >
               {mutation.isPending ? 'Trocando…' : 'Confirmar troca'}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-secondary"
+              variant="outline"
+              className={WRAPS}
               disabled={mutation.isPending}
               onClick={cancel}
             >
               Cancelar
-            </button>
+            </Button>
           </div>
         </div>
       )}
 
       {mutation.error && (
-        <div role="alert" className="field-error">
-          {errorMessage(mutation.error)}
-        </div>
+        <SettingsFeedback kind="error">{errorMessage(mutation.error)}</SettingsFeedback>
       )}
       {changedTo && !chosen && !mutation.error && (
-        <p role="status" className="settings-saved">
-          Moeda base alterada para {changedTo}.
-        </p>
+        <SettingsFeedback kind="saved">Moeda base alterada para {changedTo}.</SettingsFeedback>
       )}
 
       <SettingsDisclosure summary="Quando a moeda base pode mudar">
