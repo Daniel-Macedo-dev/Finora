@@ -220,11 +220,15 @@ ou `cardPurchaseId` e `linked = true`; o lançamento não recebe `commitment_id`
   a até 7 dias (3 na recorrência semanal).
 - `POST .../link` (`transactionId` ou `cardPurchaseId`): só `SCHEDULED` ou
   `FAILED`. Lançamento alheio ou inexistente responde 404.
-- `POST .../unlink`: volta a `SCHEDULED` e mantém o lançamento. `reverse`
+- `POST .../unlink`: desfaz o vínculo e mantém o lançamento. `reverse`
   recusa ocorrência vinculada, porque apagaria o lançamento da pessoa.
 
-Excluir o lançamento (inclusive ao desfazer importação ou no replay offline) ou
-cancelar a compra devolve a ocorrência a pendente, por gatilhos no banco.
+Excluir o lançamento (inclusive ao desfazer importação ou no replay offline),
+cancelar ou excluir a compra (por gatilhos no banco, V22) ou desvincular solta a
+data. Em recorrente `AUTOMATIC`, mesmo pausado ou encerrado, ela fica `FAILED`
+com `OCCURRENCE_ENTRY_REMOVED`, seja qual for o dia: o processamento automático
+não a lança de novo, e a pessoa lança, pula ou vincula outro. Nos demais volta a
+`SCHEDULED`. Datas soltas antes da V22 ficam como estavam.
 Editar o lançamento mantém o vínculo. Vincular exige que o Finora esteja respondendo.
 
 Um lançamento quita no máximo uma conta, em qualquer forma que tome: a compra de
