@@ -6,13 +6,17 @@ import com.finora.api.transaction.Transaction;
 import com.finora.api.transaction.TransactionRepository;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Classifies every item of a batch against the user's existing data and the
@@ -23,13 +27,20 @@ import org.springframework.stereotype.Service;
  *       (OFX FITID / mapped CSV id) — was already IMPORTED into the same
  *       account. Only strong identities block: content matches can be
  *       legitimate repetitions, so they never silently block.</li>
- *   <li><b>POSSIBLE_DUPLICATE</b> (user decides): same type, amount and
- *       canonical description within a {@value #DATE_WINDOW_DAYS}-day window
- *       of an existing live transaction, or the same content fingerprint
- *       already imported without a strong id.</li>
+ *   <li><b>POSSIBLE_DUPLICATE</b> (user decides): something equal is already
+ *       saved — same type, amount and canonical description within a
+ *       {@value #DATE_WINDOW_DAYS}-day window of an existing live transaction,
+ *       or the same content fingerprint imported by another batch (for a row
+ *       without a strong id).</li>
  *   <li><b>DUPLICATE_WITHIN_FILE</b>: repeats an earlier row of the same
- *       upload (same external id or same content fingerprint).</li>
+ *       upload (same external id or same content fingerprint). A row without a
+ *       strong id gets it only when nothing equal is saved: how many times the
+ *       file has it does not say how many are saved already.</li>
  * </ul>
+ *
+ * <p>What a batch has imported itself never counts as "already saved" for its
+ * own rows, so confirming one of two equal rows does not turn the other one
+ * into a question.
  */
 @Service
 public class DuplicateDetectionService {
@@ -47,16 +58,29 @@ public class DuplicateDetectionService {
     }
 
     /**
-     * Recomputes fingerprint and duplicate classification for every given
-     * item (typically a whole batch, after parse, reparse, account change or
-     * item edit). Resets previous classifications; explicit overrides are
-     * cleared only when the classification changed.
+     * Classifies a stored batch again against what is saved now. The rows stay
+     * locked until the new classes are committed, so another confirmation of
+     * the same batch cannot have a row it just imported written over.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void reclassify(Long userId, Long accountId, Long batchId) {
+        classify(userId, accountId, items.lockAllByBatchIdAndUserId(batchId, userId).stream()
+                .sorted(Comparator.comparingInt(StatementImportItem::getSourceIndex))
+                .toList());
+    }
+
+    /**
+     * Recomputes fingerprint and duplicate classification of a whole batch, in
+     * file order (after parse, reparse, account change, item edit or before a
+     * confirmation). Imported and undone rows keep what they have; explicit
+     * overrides are cleared only when the classification changed.
      */
     public void classify(Long userId, Long accountId, List<StatementImportItem> batchItems) {
         List<StatementImportItem> candidates = batchItems.stream()
                 .filter(item -> item.getStatus() == StatementImportItemStatus.READY
                         || item.getStatus() == StatementImportItemStatus.INVALID
-                        || item.getStatus() == StatementImportItemStatus.FAILED)
+                        || item.getStatus() == StatementImportItemStatus.FAILED
+                        || item.getStatus() == StatementImportItemStatus.SKIPPED)
                 .toList();
         for (StatementImportItem item : candidates) {
             if (item.getType() != null && item.getAmount() != null
@@ -72,9 +96,10 @@ public class DuplicateDetectionService {
         Map<Long, DuplicateStatus> classification = new HashMap<>();
         Map<Long, Long> matchedTransaction = new HashMap<>();
 
-        markWithinFile(candidates, classification);
+        markWithinFile(batchItems, classification);
         markExactDuplicates(userId, accountId, candidates, classification);
-        markPossibleDuplicates(userId, accountId, candidates, classification, matchedTransaction);
+        markPossibleDuplicates(userId, accountId, batchItems, candidates, classification,
+                matchedTransaction);
 
         for (StatementImportItem item : candidates) {
             DuplicateStatus status = classification.getOrDefault(item.getId(),
@@ -88,11 +113,11 @@ public class DuplicateDetectionService {
     }
 
     /** Later copies of an identity already seen in the same file. */
-    private void markWithinFile(List<StatementImportItem> candidates,
+    private void markWithinFile(List<StatementImportItem> batchItems,
                                 Map<Long, DuplicateStatus> classification) {
         Set<String> seenExternal = new HashSet<>();
         Set<String> seenFingerprint = new HashSet<>();
-        for (StatementImportItem item : candidates) {
+        for (StatementImportItem item : batchItems) {
             if (item.getExternalId() != null) {
                 if (!seenExternal.add(item.getExternalId())) {
                     classification.put(item.getId(), DuplicateStatus.DUPLICATE_WITHIN_FILE);
@@ -134,11 +159,15 @@ public class DuplicateDetectionService {
      * one query over the padded statement date range.
      */
     private void markPossibleDuplicates(Long userId, Long accountId,
+                                        List<StatementImportItem> batchItems,
                                         List<StatementImportItem> candidates,
                                         Map<Long, DuplicateStatus> classification,
                                         Map<Long, Long> matchedTransaction) {
+        // A row without a strong id is compared with what is saved even when
+        // it repeats an earlier row of the file.
         List<StatementImportItem> open = candidates.stream()
-                .filter(item -> !classification.containsKey(item.getId()))
+                .filter(item -> item.getExternalId() == null
+                        || !classification.containsKey(item.getId()))
                 .filter(item -> item.getFingerprint() != null)
                 .toList();
         if (open.isEmpty()) {
@@ -148,7 +177,7 @@ public class DuplicateDetectionService {
         // Fingerprints already imported without a strong id (e.g. overlapping
         // statement periods re-exported by the bank).
         Set<String> importedFingerprints = new HashSet<>(items.findImportedFingerprints(
-                userId, accountId,
+                userId, accountId, batchItems.getFirst().getBatchId(),
                 open.stream().map(StatementImportItem::getFingerprint).distinct().toList()));
         for (StatementImportItem item : open) {
             if (item.getExternalId() == null
@@ -168,29 +197,26 @@ public class DuplicateDetectionService {
                 transactions.findAllByUserIdAndAccountIdAndFinanciallyActiveTrueAndOccurredOnBetween(
                         userId, accountId,
                         min.minusDays(DATE_WINDOW_DAYS), max.plusDays(DATE_WINDOW_DAYS));
-        if (pool.isEmpty()) {
-            return;
-        }
-        // Group the pool by (type, amount, canonical description).
+        // Group the pool by (type, amount, canonical description), leaving out
+        // what this batch generated itself.
+        Set<Long> ownItemIds = batchItems.stream()
+                .map(StatementImportItem::getId)
+                .collect(Collectors.toCollection(HashSet::new));
         Map<String, List<Transaction>> byIdentity = new HashMap<>();
         for (Transaction transaction : pool) {
+            if (ownItemIds.contains(transaction.getStatementImportItemId())) {
+                continue;
+            }
             byIdentity.computeIfAbsent(identityKey(transaction), k -> new ArrayList<>())
                     .add(transaction);
         }
         for (StatementImportItem item : open) {
-            if (classification.containsKey(item.getId())) {
-                continue;
-            }
             List<Transaction> matches = byIdentity.get(identityKey(item));
             if (matches == null) {
                 continue;
             }
             Transaction best = null;
             for (Transaction match : matches) {
-                // Never match the item's own previously generated transaction.
-                if (Objects.equals(match.getStatementImportItemId(), item.getId())) {
-                    continue;
-                }
                 long distance = Math.abs(
                         match.getOccurredOn().toEpochDay() - item.getPostedDate().toEpochDay());
                 if (distance <= DATE_WINDOW_DAYS

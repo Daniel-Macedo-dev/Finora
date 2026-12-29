@@ -1,0 +1,521 @@
+package com.finora.api.statementimport;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.finora.api.AbstractIntegrationTest;
+import com.finora.api.category.CategoryType;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Importing a statement again never saves a row a second time without asking,
+ * through the public API. The rows here have no bank id, so only their content
+ * tells them apart: two equal bus fares on one day are two real expenses on a
+ * first import, and a question on every later one.
+ */
+@org.springframework.transaction.annotation.Transactional(
+        propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+class StatementImportRepeatedRowTest extends AbstractIntegrationTest {
+
+    private static final String TWO_FARES = """
+            05/06/2026;Passagem de onibus;-5,00
+            05/06/2026;Passagem de onibus;-5,00
+            """;
+
+    private TestUser user;
+    private long accountId;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        user = registerUser("Importadora");
+        accountId = createAccount("Conta Corrente");
+    }
+
+    // ── Importing again ─────────────────────────────────────────────────────
+
+    @Test
+    void theSameFileAgainAsksAboutEveryEqualRowAndSavesNothingAlone() throws Exception {
+        long first = uploadCsv(TWO_FARES);
+        assertClasses(first, "UNIQUE", "DUPLICATE_WITHIN_FILE");
+        confirmWithCategories(first);
+        assertThat(transactionCount()).isEqualTo(2);
+
+        long second = uploadCsv(TWO_FARES);
+        confirmWithCategories(second);
+        assertThat(transactionCount()).isEqualTo(2);
+        assertClasses(second, "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+        for (JsonNode item : detail(second).get("items")) {
+            assertThat(item.get("matchedTransaction").isNull()).isFalse();
+        }
+
+        // Importing one anyway saves exactly one more.
+        override(second, 1);
+        confirm(second);
+        assertThat(transactionCount()).isEqualTo(3);
+        confirm(second);
+        assertThat(transactionCount()).isEqualTo(3);
+    }
+
+    @Test
+    void theSameFileUploadedTwiceAndThenBothConfirmedIsSavedOnce() throws Exception {
+        long first = uploadCsv(TWO_FARES);
+        long second = uploadCsv(TWO_FARES);
+        confirmWithCategories(first);
+        JsonNode confirmed = confirmWithCategories(second);
+
+        assertThat(transactionCount()).isEqualTo(2);
+        assertThat(confirmed.get("results")).hasSize(2);
+        for (JsonNode result : confirmed.get("results")) {
+            assertThat(result.get("result").asString()).isEqualTo("SKIPPED");
+            assertThat(result.get("message").asString())
+                    .isEqualTo("Possível duplicidade: decida entre pular ou importar mesmo assim.");
+        }
+        assertClasses(second, "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+    }
+
+    @Test
+    void aFileThatOverlapsOneSavedFareAsksAboutBothOfItsTwo() throws Exception {
+        confirmWithCategories(uploadCsv("05/06/2026;Passagem de onibus;-5,00\n"));
+
+        long overlapping = uploadCsv(TWO_FARES + "06/06/2026;Padaria;-7,00\n");
+        assertClasses(overlapping, "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE", "UNIQUE");
+        confirmWithCategories(overlapping);
+
+        // Only the row nothing is equal to went in.
+        assertThat(transactionCount()).isEqualTo(2);
+    }
+
+    @Test
+    void aTypedTransactionEqualToTwoEqualRowsAsksAboutBoth() throws Exception {
+        mockMvc.perform(post("/api/transactions")
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(typedFare("Passagem de ônibus", "2026-06-04")))
+                .andExpect(status().isCreated());
+
+        long batch = uploadCsv(TWO_FARES);
+        assertClasses(batch, "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+        confirmWithCategories(batch);
+        assertThat(transactionCount()).isEqualTo(1);
+    }
+
+    @Test
+    void anImportedRowStillCountsAfterItsTransactionWasEdited() throws Exception {
+        long first = uploadCsv(TWO_FARES);
+        selectCategories(first);
+        JsonNode confirmed = confirm(first);
+        for (JsonNode result : confirmed.get("results")) {
+            mockMvc.perform(put("/api/transactions/" + result.get("transactionId").asLong())
+                            .cookie(user.session()).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(typedFare("Volta para casa", "2026-06-05")))
+                    .andExpect(status().isOk());
+        }
+
+        long second = uploadCsv(TWO_FARES);
+        assertClasses(second, "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+        for (JsonNode item : detail(second).get("items")) {
+            assertThat(item.get("matchedTransaction").isNull()).isTrue();
+        }
+        confirmWithCategories(second);
+        assertThat(transactionCount()).isEqualTo(2);
+    }
+
+    @Test
+    void threeEqualRowsGoInOnceAndAllAskTheNextTime() throws Exception {
+        String three = TWO_FARES + "05/06/2026;Passagem de onibus;-5,00\n";
+        long first = uploadCsv(three);
+        assertClasses(first, "UNIQUE", "DUPLICATE_WITHIN_FILE", "DUPLICATE_WITHIN_FILE");
+        confirmWithCategories(first);
+        assertThat(transactionCount()).isEqualTo(3);
+
+        long second = uploadCsv(three);
+        assertClasses(second,
+                "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+        confirmWithCategories(second);
+        assertThat(transactionCount()).isEqualTo(3);
+    }
+
+    @Test
+    void aRowAlreadySavedSinceTheUploadIsNotSavedByTheConfirmation() throws Exception {
+        long batch = uploadCsv(TWO_FARES);
+        selectCategories(batch);
+        // A decision on the repeated row does not survive the change of class.
+        override(batch, 2);
+        mockMvc.perform(post("/api/transactions")
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(typedFare("Passagem de onibus", "2026-06-05")))
+                .andExpect(status().isCreated());
+
+        confirm(batch);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertClasses(batch, "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+    }
+
+    // ── Confirming a batch in parts ─────────────────────────────────────────
+
+    @Test
+    void equalRowsConfirmedOneAtATimeBothGoInWithoutAQuestion() throws Exception {
+        long batch = uploadCsv(TWO_FARES);
+        selectCategories(batch);
+
+        confirm(batch, itemId(batch, 1));
+        JsonNode second = confirm(batch, itemId(batch, 2));
+
+        assertThat(second.get("results").get(0).get("result").asString()).isEqualTo("SUCCESS");
+        assertThat(second.get("batchStatus").asString()).isEqualTo("COMPLETED");
+        assertThat(transactionCount()).isEqualTo(2);
+    }
+
+    @Test
+    void theLaterOfTwoEqualRowsCanBeConfirmedFirst() throws Exception {
+        long batch = uploadCsv(TWO_FARES);
+        selectCategories(batch);
+
+        confirm(batch, itemId(batch, 2));
+        confirm(batch, itemId(batch, 1));
+
+        assertThat(transactionCount()).isEqualTo(2);
+        assertClasses(batch, "UNIQUE", "DUPLICATE_WITHIN_FILE");
+    }
+
+    @Test
+    void importAnywayDecidedBeforehandStillCountsForEachPart() throws Exception {
+        confirmWithCategories(uploadCsv(TWO_FARES));
+        long second = uploadCsv(TWO_FARES);
+        selectCategories(second);
+        override(second, 1);
+        override(second, 2);
+
+        confirm(second, itemId(second, 1));
+        confirm(second, itemId(second, 2));
+
+        assertThat(transactionCount()).isEqualTo(4);
+    }
+
+    @Test
+    void rowsWithDifferentBankIdsAndEqualContentAreStillSavedOneAtATime() throws Exception {
+        long batch = upload("extrato.ofx", """
+                OFXHEADER:100
+                DATA:OFXSGML
+
+                <OFX>
+                <BANKMSGSRSV1><STMTTRNRS><STMTRS>
+                <CURDEF>BRL
+                <BANKTRANLIST>
+                <STMTTRN>
+                <TRNTYPE>DEBIT
+                <DTPOSTED>20260605
+                <TRNAMT>-5.00
+                <FITID>FARE-1
+                <NAME>Passagem de onibus
+                </STMTTRN>
+                <STMTTRN>
+                <TRNTYPE>DEBIT
+                <DTPOSTED>20260605
+                <TRNAMT>-5.00
+                <FITID>FARE-2
+                <NAME>Passagem de onibus
+                </STMTTRN>
+                </BANKTRANLIST>
+                </STMTRS></STMTTRNRS></BANKMSGSRSV1>
+                </OFX>
+                """).get("id").asLong();
+        selectCategories(batch);
+
+        confirm(batch, itemId(batch, 1));
+        confirm(batch, itemId(batch, 2));
+
+        assertThat(transactionCount()).isEqualTo(2);
+        assertClasses(batch, "UNIQUE", "UNIQUE");
+    }
+
+    @Test
+    void simultaneousConfirmationsSaveEachEqualRowOnce() throws Exception {
+        long batch = uploadCsv(TWO_FARES);
+        selectCategories(batch);
+
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(4);
+        try {
+            List<Future<JsonNode>> attempts = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                attempts.add(executor.submit(() -> {
+                    start.await();
+                    return confirm(batch);
+                }));
+            }
+            start.countDown();
+            for (Future<JsonNode> attempt : attempts) {
+                for (JsonNode result : attempt.get().get("results")) {
+                    assertThat(result.get("result").asString())
+                            .isIn("SUCCESS", "ALREADY_IMPORTED");
+                }
+            }
+        } finally {
+            executor.shutdown();
+        }
+        assertThat(transactionCount()).isEqualTo(2);
+    }
+
+    // ── Editing, moving and undoing ─────────────────────────────────────────
+
+    @Test
+    void anEditThatMakesTwoRowsEqualAsksOnlyWhenOneIsAlreadySaved() throws Exception {
+        String different = """
+                05/06/2026;Passagem de onibus;-5,00
+                05/06/2026;Passagem de metro;-5,00
+                """;
+        long first = uploadCsv(different);
+        assertClasses(first, "UNIQUE", "UNIQUE");
+        patchItem(first, 2, "{\"description\": \"Passagem de onibus\"}");
+        assertClasses(first, "UNIQUE", "DUPLICATE_WITHIN_FILE");
+        confirmWithCategories(first);
+        assertThat(transactionCount()).isEqualTo(2);
+
+        long second = uploadCsv(different);
+        assertClasses(second, "POSSIBLE_DUPLICATE", "UNIQUE");
+        patchItem(second, 2, "{\"description\": \"Passagem de onibus\"}");
+        assertClasses(second, "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+        confirmWithCategories(second);
+        assertThat(transactionCount()).isEqualTo(2);
+    }
+
+    @Test
+    void anEditAfterAPartialConfirmationKeepsTheOtherFareWithoutAQuestion() throws Exception {
+        long batch = uploadCsv(TWO_FARES + "06/06/2026;Padaria;-7,00\n");
+        selectCategories(batch);
+        confirm(batch, itemId(batch, 1));
+
+        patchItem(batch, 3, "{\"description\": \"Mercado\"}");
+
+        assertClasses(batch, "UNIQUE", "DUPLICATE_WITHIN_FILE", "UNIQUE");
+        confirm(batch);
+        assertThat(transactionCount()).isEqualTo(3);
+    }
+
+    @Test
+    void movingToAnotherAccountAndBackAsksAgain() throws Exception {
+        confirmWithCategories(uploadCsv(TWO_FARES));
+        long otherAccount = createAccount("Conta Reserva");
+        long batch = uploadCsv(TWO_FARES);
+        selectCategories(batch);
+        override(batch, 1);
+
+        changeAccount(batch, otherAccount);
+        assertClasses(batch, "UNIQUE", "DUPLICATE_WITHIN_FILE");
+        changeAccount(batch, accountId);
+        assertClasses(batch, "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+        for (JsonNode item : detail(batch).get("items")) {
+            assertThat(item.get("duplicateOverride").asBoolean()).isFalse();
+        }
+
+        confirm(batch);
+        assertThat(transactionCount()).isEqualTo(2);
+    }
+
+    @Test
+    void anUndoneImportCanBeDoneAgainAndIsThenSavedAgain() throws Exception {
+        long first = uploadCsv(TWO_FARES);
+        confirmWithCategories(first);
+        undo("/api/statement-imports/%d/undo".formatted(first));
+        assertThat(transactionCount()).isZero();
+
+        long again = uploadCsv(TWO_FARES);
+        assertClasses(again, "UNIQUE", "DUPLICATE_WITHIN_FILE");
+        confirmWithCategories(again);
+        assertThat(transactionCount()).isEqualTo(2);
+
+        confirmWithCategories(uploadCsv(TWO_FARES));
+        assertThat(transactionCount()).isEqualTo(2);
+    }
+
+    @Test
+    void undoingOneOfTwoEqualRowsLeavesBothAskingInTheNextImport() throws Exception {
+        long first = uploadCsv(TWO_FARES);
+        confirmWithCategories(first);
+        undo("/api/statement-imports/%d/items/%d/undo".formatted(first, itemId(first, 1)));
+
+        long again = uploadCsv(TWO_FARES);
+        assertClasses(again, "POSSIBLE_DUPLICATE", "POSSIBLE_DUPLICATE");
+        confirmWithCategories(again);
+        assertThat(transactionCount()).isEqualTo(1);
+    }
+
+    @Test
+    void aSkippedRowIsClassifiedAgainWhenConfirmedLater() throws Exception {
+        long first = uploadCsv(TWO_FARES);
+        long second = uploadCsv(TWO_FARES);
+        confirmWithCategories(first);
+        confirmWithCategories(second);
+        undo("/api/statement-imports/%d/undo".formatted(first));
+
+        // Nothing equal is saved any more, so the two real fares go in.
+        confirm(second);
+
+        assertThat(transactionCount()).isEqualTo(2);
+        assertClasses(second, "UNIQUE", "DUPLICATE_WITHIN_FILE");
+    }
+
+    // ── Helpers ─────────────────────────────────────────────────────────────
+
+    private String typedFare(String description, String date) throws Exception {
+        return """
+                {"type": "EXPENSE", "amount": 5.00, "description": "%s",
+                 "date": "%s", "categoryId": %d, "accountId": %d}
+                """.formatted(description, date,
+                categoryId(user, "Alimentação", CategoryType.EXPENSE), accountId);
+    }
+
+    private void changeAccount(long batchId, long account) throws Exception {
+        mockMvc.perform(patch("/api/statement-imports/" + batchId)
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accountId\": %d}".formatted(account)))
+                .andExpect(status().isOk());
+    }
+
+    private void undo(String path) throws Exception {
+        mockMvc.perform(post(path).cookie(user.session()).with(csrf()))
+                .andExpect(status().isOk());
+    }
+
+    private long createAccount(String name) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/accounts")
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "%s", "type": "CHECKING", "openingBalance": 1000}
+                                """.formatted(name)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return json(result).get("id").asLong();
+    }
+
+    private JsonNode json(MvcResult result) throws Exception {
+        return objectMapper.readTree(
+                result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    private JsonNode upload(String filename, String content) throws Exception {
+        MvcResult result = mockMvc.perform(multipart("/api/statement-imports")
+                        .file(new MockMultipartFile("file", filename,
+                                "application/octet-stream",
+                                content.getBytes(StandardCharsets.UTF_8)))
+                        .param("accountId", String.valueOf(accountId))
+                        .cookie(user.session()).with(csrf()))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return json(result);
+    }
+
+    /** Uploads a headerless date;description;amount CSV and parses it into a preview. */
+    private long uploadCsv(String rows) throws Exception {
+        long batchId = upload("extrato.csv", rows).get("id").asLong();
+        mockMvc.perform(put("/api/statement-imports/%d/csv-mapping".formatted(batchId))
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"encoding": "UTF_8", "delimiter": "SEMICOLON",
+                                 "hasHeader": false, "datePattern": "dd/MM/yyyy",
+                                 "decimalSeparator": "COMMA", "thousandsSeparator": "DOT",
+                                 "dateColumn": 0, "descriptionColumn": 1, "amountColumn": 2}
+                                """))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/statement-imports/%d/reparse".formatted(batchId))
+                        .cookie(user.session()).with(csrf()))
+                .andExpect(status().isOk());
+        return batchId;
+    }
+
+    private JsonNode detail(long batchId) throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/statement-imports/" + batchId)
+                        .cookie(user.session()))
+                .andExpect(status().isOk())
+                .andReturn();
+        return json(result);
+    }
+
+    private long itemId(long batchId, int sourceIndex) throws Exception {
+        for (JsonNode item : detail(batchId).get("items")) {
+            if (item.get("sourceIndex").asInt() == sourceIndex) {
+                return item.get("id").asLong();
+            }
+        }
+        throw new AssertionError("item %d não encontrado".formatted(sourceIndex));
+    }
+
+    private void assertClasses(long batchId, String... expected) throws Exception {
+        assertThat(detail(batchId).get("items"))
+                .extracting(item -> item.get("duplicateStatus").asString())
+                .containsExactly(expected);
+    }
+
+    private JsonNode patchItem(long batchId, int sourceIndex, String body) throws Exception {
+        MvcResult result = mockMvc.perform(patch("/api/statement-imports/%d/items/%d"
+                        .formatted(batchId, itemId(batchId, sourceIndex)))
+                        .cookie(user.session()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andReturn();
+        return json(result);
+    }
+
+    private void override(long batchId, int sourceIndex) throws Exception {
+        patchItem(batchId, sourceIndex, "{\"duplicateOverride\": true}");
+    }
+
+    private JsonNode confirm(long batchId, long... itemIds) throws Exception {
+        var request = post("/api/statement-imports/%d/confirm".formatted(batchId))
+                .cookie(user.session()).with(csrf());
+        if (itemIds.length > 0) {
+            request.contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"itemIds\": %s}".formatted(java.util.Arrays.toString(itemIds)));
+        }
+        return json(mockMvc.perform(request).andExpect(status().isOk()).andReturn());
+    }
+
+    private void selectCategories(long batchId) throws Exception {
+        long category = categoryId(user, "Alimentação", CategoryType.EXPENSE);
+        for (JsonNode item : detail(batchId).get("items")) {
+            String state = item.get("status").asString();
+            if (item.get("selectedCategoryId").isNull()
+                    && (state.equals("READY") || state.equals("SKIPPED"))) {
+                patchItem(batchId, item.get("sourceIndex").asInt(),
+                        "{\"selectedCategoryId\": %d}".formatted(category));
+            }
+        }
+    }
+
+    private JsonNode confirmWithCategories(long batchId) throws Exception {
+        selectCategories(batchId);
+        return confirm(batchId);
+    }
+
+    private long transactionCount() throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/transactions").cookie(user.session()))
+                .andExpect(status().isOk())
+                .andReturn();
+        return json(result).get("totalElements").asLong();
+    }
+}
