@@ -98,6 +98,51 @@ async function asWindowsApp(page: Page) {
   await page.reload()
 }
 
+/** One state of Configurações, shot with its section at the top of the window. */
+function settingsState(
+  state: string,
+  section: string,
+  requires: string | RegExp,
+  steps?: (page: Page) => Promise<void>,
+  replies?: Replies,
+): ScreenState {
+  return {
+    page: 'settings',
+    state,
+    path: '/settings',
+    replies,
+    steps: async (page) => {
+      await steps?.(page)
+      // What the state shows, and what stands above its section, in place before scrolling.
+      await page.getByText(requires).first().waitFor()
+      await page.getByText('Alimentação').first().waitFor()
+      await toTop(page, `#settings-${section}`)
+    },
+    requires,
+  }
+}
+
+const changeableBase = {
+  'GET /settings': { body: { ...(answer('/settings') as object), baseCurrencyChangeable: true } },
+}
+
+async function chooseBase(page: Page) {
+  await page.getByRole('combobox', { name: 'Moeda base' }).selectOption('USD')
+}
+
+/** Sends a made-up offline password, which starts the copy. */
+async function sendOfflinePassword(page: Page) {
+  const password = 'senha-offline-inventada'
+  await fill(page, { 'Senha offline (mínimo de 12 caracteres)': password, 'Confirmar senha offline': password })
+  await press('Ativar acesso offline neste computador')(page)
+}
+
+async function turnOfflineOn(page: Page) {
+  await sendOfflinePassword(page)
+  // The key derivation is slow on purpose.
+  await page.getByText('Acesso offline ativado neste computador.').waitFor({ timeout: 30_000 })
+}
+
 const noRecoveryCode = { 'GET /auth/me': { body: { ...person, hasRecoveryCode: false } } }
 
 /** A side or a result with no entry. */
@@ -308,6 +353,81 @@ const CLICKED: ScreenState[] = [
     },
     requires: 'Fazer cópia de segurança…',
   },
+  settingsState('base-confirm', 'moeda-base', 'Confirmar troca da moeda base', chooseBase, changeableBase),
+  settingsState(
+    'base-blocked',
+    'moeda-base',
+    /cópia offline bloqueada, que pode guardar/,
+    async (page) => {
+      await turnOfflineOn(page)
+      // A copy is locked again when the page starts anew.
+      await page.reload()
+    },
+    changeableBase,
+  ),
+  settingsState('assumptions-refused', 'premissas', 'A reserva mínima não pode ser negativa.', async (page) => {
+    await fill(page, { 'Reserva mínima de caixa (BRL)': '-1' })
+    await press('Salvar premissas')(page)
+  }),
+  settingsState('assumptions-saved', 'premissas', 'Configurações salvas.', press('Salvar premissas'), {
+    'PUT /settings': { body: answer('/settings') },
+  }),
+  settingsState('category-rename', 'categorias', 'Salvar nome', press('Renomear Alimentação')),
+  settingsState('category-delete', 'categorias', 'Excluir a categoria “Alimentação”?', press('Excluir Alimentação')),
+  settingsState(
+    'category-blocked',
+    'categorias',
+    'Esta categoria inventada tem transações.',
+    press('Excluir Alimentação', 'Confirmar exclusão'),
+    {
+      'DELETE /categories/1': {
+        status: 409,
+        body: { status: 409, code: 'CATEGORY_HAS_TRANSACTIONS', detail: 'Esta categoria inventada tem transações.' },
+      },
+    },
+  ),
+  settingsState(
+    'category-refused',
+    'categorias',
+    'Este nome inventado já existe.',
+    async (page) => {
+      await press('Renomear Alimentação')(page)
+      await fill(page, { 'Novo nome de Alimentação': 'Mercado' })
+      await press('Salvar nome')(page)
+    },
+    { 'PUT /categories/1': refused('Este nome inventado já existe.') },
+  ),
+  settingsState(
+    'export-running',
+    'exportar',
+    'Gerando o arquivo…',
+    async (page) => {
+      await press('Baixar tudo (JSON)')(page)
+      // The capture waits for nothing marked busy, and this request never ends.
+      await page.locator('#settings-exportar [aria-busy="true"]').evaluate((element) => element.removeAttribute('aria-busy'))
+    },
+    { 'POST /exports/all.json': { hold: true } },
+  ),
+  settingsState('export-done', 'exportar', 'Arquivo baixado: all.json', press('Baixar tudo (JSON)'), {
+    'POST /exports/all.json': { body: {} },
+  }),
+  settingsState('export-refused', 'exportar', 'Não foi possível gerar o arquivo. Tente novamente.', press('Baixar tudo (JSON)'), {
+    'POST /exports/all.json': failed,
+  }),
+  settingsState('offline-inactive', 'offline', 'Ativar acesso offline neste computador'),
+  settingsState('offline-active', 'offline', 'Acesso offline ativado neste computador.', turnOfflineOn),
+  settingsState(
+    'offline-busy',
+    'offline',
+    'Ativar acesso offline neste computador',
+    async (page) => {
+      await sendOfflinePassword(page)
+      await page.getByRole('button', { name: 'Ativar acesso offline neste computador', disabled: true }).waitFor()
+    },
+    // One of the reads the copy is made of, so that it is never finished.
+    { 'GET /goals': { hold: true } },
+  ),
+  settingsState('danger-zone', 'risco', 'Desativar e excluir cópia local', turnOfflineOn),
   {
     page: 'register',
     state: 'validation',
