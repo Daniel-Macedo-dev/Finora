@@ -4,6 +4,7 @@ import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -70,6 +71,13 @@ public interface CommitmentOccurrenceRepository extends JpaRepository<Commitment
     List<CommitmentOccurrence> findAllByUserTouchingWindow(@Param("userId") Long userId,
                                                            @Param("from") LocalDate from,
                                                            @Param("to") LocalDate to);
+
+    /** The owner's entries that no longer count: a card purchase replaced them. */
+    @Query("""
+            select t.id from Transaction t
+            where t.userId = :userId and t.financiallyActive = false
+            """)
+    Set<Long> findInactiveTransactionIds(@Param("userId") Long userId);
 
     /** All persisted occurrences of one user's definition (any window). */
     List<CommitmentOccurrence> findAllByCommitmentIdAndUserId(Long commitmentId, Long userId);
