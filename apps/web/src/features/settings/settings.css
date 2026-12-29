@@ -485,15 +485,6 @@
   min-width: 0;
 }
 
-/* A message sits next to what it is about: under the add form, inside the row
-   that was acted on, or under the heading of a list whose row is gone. */
-.category-feedback {
-  margin: 0;
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
-  overflow-wrap: anywhere;
-}
-
 .category-group {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -554,36 +545,6 @@
   margin-left: auto;
 }
 
-.category-action {
-  min-width: var(--target-min);
-  min-height: var(--target-min);
-}
-
-/* Delete is quiet until it is about to happen: ink-muted at rest, the error
-   colour only on hover, on focus and while its confirmation is open. */
-.btn.category-action-danger {
-  color: var(--ink-muted);
-}
-
-.btn.category-action-danger:hover:not(:disabled):not([aria-disabled='true']),
-.btn.category-action-danger:focus-visible:not([aria-disabled='true']),
-.btn.category-action-danger.is-confirming {
-  background: var(--negative-soft);
-  color: var(--negative);
-}
-
-/* Blocked: the button stays in the tab order so its reason can be read, but it
-   is plainly not an action any more. */
-.btn.category-action-danger[aria-disabled='true'] {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.btn.category-action-danger[aria-disabled='true']:hover {
-  background: transparent;
-  color: var(--ink-muted);
-}
-
 .category-empty {
   padding: var(--space-md) 0;
   border-block: 1px solid var(--border);
@@ -607,18 +568,9 @@
   min-width: 0;
 }
 
-.category-rename .btn {
-  flex: none;
-  min-height: var(--target-min);
-}
-
 @container settings (max-width: 35.99rem) {
   .category-rename {
     gap: var(--space-xs);
-  }
-
-  .category-rename .btn {
-    padding-inline: var(--space-sm);
   }
 }
 
@@ -648,14 +600,6 @@
 }
 
 @media (max-width: 639.98px) {
-  .category-form .input,
-  .category-form .select,
-  .category-form .btn,
-  .category-rename .input,
-  .category-confirm .btn {
-    min-height: var(--target-min);
-  }
-
   /* The name takes a line; the type and the button share the next one. */
   .category-form-type {
     flex: 1 1 7rem;

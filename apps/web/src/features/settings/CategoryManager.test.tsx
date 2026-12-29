@@ -544,6 +544,94 @@ describe('CategoryManager: renaming', () => {
   })
 })
 
+describe('CategoryManager: the words and places of each state', () => {
+  it('offers Despesa first, then Receita, under "Tipo"', async () => {
+    renderManager()
+    await screen.findByText('Mercado')
+
+    const options = within(screen.getByRole('combobox', { name: 'Tipo' })).getAllByRole('option')
+    expect(options.map((option) => option.textContent)).toEqual(['Despesa', 'Receita'])
+  })
+
+  it('returns focus to the name after a refused create', async () => {
+    apiPost.mockRejectedValue(new ApiError(422, 'Regra de negócio', 'Nome em uso.', 'CATEGORY_NAME_TAKEN'))
+    renderManager()
+    await screen.findByText('Mercado')
+
+    await userEvent.type(screen.getByLabelText('Nome da nova categoria'), 'Mercado')
+    await userEvent.click(screen.getByRole('button', { name: 'Adicionar categoria' }))
+
+    await screen.findByRole('alert')
+    expect(screen.getByLabelText('Nome da nova categoria')).toHaveFocus()
+  })
+
+  it('says it is saving a new name, then puts focus on the rename button', async () => {
+    const pending = deferred<Category>()
+    apiPut.mockReturnValue(pending.promise)
+    renderManager()
+    await screen.findByText('Mercado')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Renomear Mercado' }))
+    await userEvent.type(screen.getByLabelText('Novo nome de Mercado'), '2{Enter}')
+    expect(await screen.findByRole('button', { name: 'Salvando…' })).toBeDisabled()
+
+    pending.resolve({ ...GROCERIES, name: 'Mercado2' })
+    await screen.findByRole('status')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Renomear Mercado' })).toHaveFocus())
+  })
+
+  it('shows a blank new name inside the row, and Cancel returns focus to the row', async () => {
+    renderManager()
+    await screen.findByText('Mercado')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Renomear Mercado' }))
+    const field = screen.getByLabelText('Novo nome de Mercado')
+    await userEvent.clear(field)
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar nome' }))
+    expect((await screen.findByRole('alert')).closest('li')).toContainElement(field)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar renomeação' }))
+    expect(screen.getByRole('button', { name: 'Renomear Mercado' })).toHaveFocus()
+  })
+
+  it('does nothing on Enter or Space over a blocked delete', async () => {
+    apiDelete.mockRejectedValue(
+      new ApiError(422, 'Regra de negócio', 'Possui transações.', 'CATEGORY_HAS_TRANSACTIONS'),
+    )
+    renderManager()
+    await screen.findByText('Mercado')
+    await userEvent.click(screen.getByRole('button', { name: 'Excluir Mercado' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }))
+    await screen.findByRole('alert')
+
+    expect(screen.getByRole('button', { name: 'Excluir Mercado' })).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard(' ')
+
+    expect(screen.queryByRole('group', { name: /Excluir a categoria/ })).toBeNull()
+    expect(apiDelete).toHaveBeenCalledTimes(1)
+  })
+
+  it('counts a list of several own, and of several default categories', async () => {
+    renderManager([SALARY, { ...SALARY, id: 6, name: 'Renda' }, GROCERIES, OLD])
+    await screen.findByText('Mercado')
+
+    expect(within(group('Receitas')).getByText('2 categorias · todas padrão')).toBeInTheDocument()
+    expect(within(group('Despesas')).getByText('2 categorias')).toBeInTheDocument()
+  })
+
+  it('says in full what to do with an empty list, of either type', async () => {
+    renderManager([])
+
+    expect(
+      await screen.findByText('Nenhuma categoria de receita. Use o formulário acima para criar a primeira.'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Nenhuma categoria de despesa. Use o formulário acima para criar a primeira.'),
+    ).toBeInTheDocument()
+  })
+})
+
 describe('CategoryManager: the default marker', () => {
   it('says "padrão" once per list, in the caption, instead of on every row', async () => {
     renderManager()

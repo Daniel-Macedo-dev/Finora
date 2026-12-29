@@ -1,15 +1,31 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { cn } from 'cn'
 import { Pencil, Trash2 } from 'lucide-react'
+import { WRAPS } from '../../components/buttonClasses'
+import FormField from '../../components/FormField'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
+import { Badge } from '../../components/ui/badge'
+import { Button } from '../../components/ui/button'
+import { Input } from '../../components/ui/input'
+import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select'
 import { ApiError, OfflineMutationError } from '../../lib/api'
 import { useCategories } from '../shared/api'
 import type { Category, TransactionType } from '../shared/types'
 import { useCreateCategory, useDeleteCategory, useRenameCategory } from './categoryApi'
+import SettingsFeedback from './SettingsFeedback'
 
 const MAX_NAME_LENGTH = 60
 
 const BLOCKED_REASON = 'Não pode ser excluída: a categoria tem transações.'
+
+/** Delete is quiet at rest; the error tone only when it is about to happen. */
+const DELETE_QUIET = 'text-(--ink-muted)'
+const DELETE_ARMED =
+  'not-disabled:hover:bg-destructive-soft not-disabled:hover:text-destructive dark:not-disabled:hover:bg-destructive-soft focus-visible:bg-destructive-soft focus-visible:text-destructive'
+/** Unavailable but still focusable: the look of a disabled button, and no hover. */
+const DELETE_BLOCKED =
+  'not-disabled:hover:bg-transparent not-disabled:hover:text-(--ink-muted) dark:not-disabled:hover:bg-transparent aria-disabled:cursor-not-allowed aria-disabled:opacity-50 active:not-aria-[haspopup]:translate-y-0'
 
 /** What the group caption says about the default categories (said once per list). */
 function captionOf(total: number, defaults: number): string {
@@ -39,18 +55,6 @@ type Anchor =
   | { at: 'group'; type: TransactionType }
 
 type Feedback = { kind: 'error' | 'saved'; text: string; anchor: Anchor }
-
-function FeedbackMessage({ feedback }: { feedback: Feedback }) {
-  return feedback.kind === 'error' ? (
-    <div role="alert" className="field-error category-feedback">
-      {feedback.text}
-    </div>
-  ) : (
-    <p role="status" className="settings-saved category-feedback">
-      {feedback.text}
-    </p>
-  )
-}
 
 /** The server's own pt-BR text, field by field when it sent them. */
 function messageOf(error: unknown): string {
@@ -136,9 +140,9 @@ function CategoryRow({
           <label htmlFor={`${id}-name`} className="visually-hidden">
             Novo nome de {category.name}
           </label>
-          <input
+          <Input
             id={`${id}-name`}
-            className="input category-rename-input"
+            className="category-rename-input"
             value={draft}
             maxLength={MAX_NAME_LENGTH}
             autoComplete="off"
@@ -146,18 +150,18 @@ function CategoryRow({
             onChange={(event) => onDraftChange(event.target.value)}
             onKeyDown={handleKeyDown}
           />
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <Button type="submit" disabled={busy}>
             {renaming ? 'Salvando…' : 'Salvar nome'}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn-secondary"
+            variant="outline"
             disabled={busy}
             aria-label="Cancelar renomeação"
             onClick={onCancelRename}
           >
             Cancelar
-          </button>
+          </Button>
         </form>
       ) : (
         <>
@@ -165,26 +169,29 @@ function CategoryRow({
           {/* "Padrão" is said once, in the group caption; a row only repeats it
               for screen readers, and shows a chip when it is the odd one out. */}
           {category.isDefault && <span className="visually-hidden">Padrão</span>}
-          {markOwn && !category.isDefault && <span className="badge badge-neutral">Personalizada</span>}
-          {!category.active && <span className="badge badge-warning">Inativa</span>}
+          {markOwn && !category.isDefault && <Badge variant="secondary">Personalizada</Badge>}
+          {!category.active && <Badge className="bg-warning-soft text-warning">Inativa</Badge>}
           <span className="category-actions">
-            <button
+            <Button
               type="button"
-              className="btn btn-ghost btn-icon category-action"
+              variant="ghost"
+              size="icon"
               aria-label={`Renomear ${category.name}`}
               data-focus={`rename-${category.id}`}
               disabled={busy}
               onClick={onStartRename}
             >
               <Pencil size={16} aria-hidden="true" />
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className={
-                confirming
-                  ? 'btn btn-ghost btn-icon category-action category-action-danger is-confirming'
-                  : 'btn btn-ghost btn-icon category-action category-action-danger'
-              }
+              variant="ghost"
+              size="icon"
+              className={cn(
+                DELETE_QUIET,
+                deleteBlockedReason ? DELETE_BLOCKED : DELETE_ARMED,
+                confirming && 'bg-destructive-soft text-destructive',
+              )}
               aria-label={`Excluir ${category.name}`}
               aria-disabled={deleteBlockedReason ? true : undefined}
               aria-describedby={deleteBlockedReason ? reasonId : undefined}
@@ -194,7 +201,7 @@ function CategoryRow({
               onClick={deleteBlockedReason ? undefined : onStartDelete}
             >
               <Trash2 size={16} aria-hidden="true" />
-            </button>
+            </Button>
             {deleteBlockedReason && (
               <span id={reasonId} className="visually-hidden">
                 {deleteBlockedReason}
@@ -211,29 +218,35 @@ function CategoryRow({
           </h4>
           <p>Esta ação não pode ser desfeita.</p>
           <div className="category-confirm-actions">
-            <button
+            <Button
               type="button"
-              className="btn btn-danger"
+              variant="destructive"
+              className={WRAPS}
               disabled={busy}
               onClick={onConfirmDelete}
             >
               {deleting ? 'Excluindo…' : 'Confirmar exclusão'}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-secondary"
+              variant="outline"
+              className={WRAPS}
               disabled={busy}
               aria-label="Cancelar exclusão"
               data-focus={`cancel-${category.id}`}
               onClick={onCancelDelete}
             >
               Cancelar
-            </button>
+            </Button>
           </div>
         </div>
       )}
 
-      {feedback && <FeedbackMessage feedback={feedback} />}
+      {feedback && (
+        <div className="category-feedback">
+          <SettingsFeedback kind={feedback.kind}>{feedback.text}</SettingsFeedback>
+        </div>
+      )}
     </li>
   )
 }
@@ -418,7 +431,7 @@ export default function CategoryManager() {
   const formFeedback = placed?.anchor.at === 'form' ? placed : null
 
   return (
-    <div className="category-manager" ref={rootRef}>
+    <div className="category-manager" ref={rootRef} data-kit="">
       {categories.isError ? (
         <ErrorState error={categories.error} onRetry={() => categories.refetch()} />
       ) : categories.isPending ? (
@@ -427,35 +440,36 @@ export default function CategoryManager() {
         <>
           <div className="category-add">
             <form className="category-form" onSubmit={handleCreate} noValidate>
-              <div className="field category-form-name">
-                <label htmlFor={`${id}-name`}>Nome da nova categoria</label>
-                <input
-                  id={`${id}-name`}
-                  className="input"
-                  value={name}
-                  maxLength={MAX_NAME_LENGTH}
-                  autoComplete="off"
-                  data-focus="add-name"
-                  onChange={(event) => setName(event.target.value)}
-                />
+              <div className="category-form-name">
+                <FormField label="Nome da nova categoria">
+                  <Input
+                    value={name}
+                    maxLength={MAX_NAME_LENGTH}
+                    autoComplete="off"
+                    data-focus="add-name"
+                    onChange={(event) => setName(event.target.value)}
+                  />
+                </FormField>
               </div>
-              <div className="field category-form-type">
-                <label htmlFor={`${id}-type`}>Tipo</label>
-                <select
-                  id={`${id}-type`}
-                  className="select"
-                  value={type}
-                  onChange={(event) => setType(event.target.value as TransactionType)}
-                >
-                  <option value="EXPENSE">Despesa</option>
-                  <option value="INCOME">Receita</option>
-                </select>
+              <div className="category-form-type">
+                <FormField label="Tipo">
+                  <NativeSelect
+                    className="w-full"
+                    value={type}
+                    onChange={(event) => setType(event.target.value as TransactionType)}
+                  >
+                    <NativeSelectOption value="EXPENSE">Despesa</NativeSelectOption>
+                    <NativeSelectOption value="INCOME">Receita</NativeSelectOption>
+                  </NativeSelect>
+                </FormField>
               </div>
-              <button type="submit" className="btn btn-primary category-form-submit" disabled={busy}>
+              <Button type="submit" className={cn(WRAPS, 'category-form-submit')} disabled={busy}>
                 {create.isPending ? 'Adicionando…' : 'Adicionar categoria'}
-              </button>
+              </Button>
             </form>
-            {formFeedback && <FeedbackMessage feedback={formFeedback} />}
+            {formFeedback && (
+              <SettingsFeedback kind={formFeedback.kind}>{formFeedback.text}</SettingsFeedback>
+            )}
           </div>
 
           {GROUPS.map((group) => {
@@ -477,7 +491,9 @@ export default function CategoryManager() {
                   </h3>
                   <span className="category-count">{captionOf(items.length, defaults)}</span>
                 </div>
-                {groupFeedback && <FeedbackMessage feedback={groupFeedback} />}
+                {groupFeedback && (
+                  <SettingsFeedback kind={groupFeedback.kind}>{groupFeedback.text}</SettingsFeedback>
+                )}
                 {items.length === 0 ? (
                   <p className="category-empty">
                     Nenhuma categoria de {group.noun}. Use o formulário acima para criar a primeira.
