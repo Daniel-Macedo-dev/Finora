@@ -266,9 +266,11 @@ linhas: confirmar uma das duas não transforma a outra em pergunta.
 
 **Linha editada na pré-visualização.** A linha importada e a transação dela
 ficam com os valores editados, que o arquivo reenviado não traz. Por isso a
-linha sem ID forte também é comparada pelo que o **arquivo** disse: tipo, valor,
-data e descrição (na forma canônica) originais, contra os originais das linhas
-sem ID forte que o mesmo usuário já importou de outro lote para a mesma conta.
+linha também é comparada pelo que o **arquivo** disse: tipo, valor, data e
+descrição (na forma canônica) originais, contra os originais das linhas que o
+mesmo usuário já importou de outro lote para a mesma conta, desde que ao menos
+uma das duas não tenha ID forte (o mesmo CSV mapeado com e sem a coluna do ID);
+duas linhas com ID são comparadas só pelo ID.
 Os quatro iguais: `POSSIBLE_DUPLICATE`. A comparação se soma às demais; editar a
 linha nova não a torna única, porque os originais dela não mudam. Linha
 desfeita não conta, e linha com algum original ausente não é comparada assim.
@@ -315,8 +317,8 @@ apagada e a linha que continua `POSSIBLE_DUPLICATE` pergunta de novo. Também é
 apagada quando a linha passa a bater com uma transação ou um pagamento que não
 era o dela. Entre as transações iguais, a da linha é a salva ou alterada por
 último. A resposta vale para o que existia quando foi dada: uma transação igual,
-um pagamento de fatura de mesmo valor na janela ou, sem ID forte, o que outra
-importação salvou dos mesmos valores originais (mesmo editado antes de salvar),
+um pagamento de fatura de mesmo valor na janela ou o que outra importação salvou
+dos mesmos valores originais, pela regra acima (mesmo editado antes de salvar),
 se salvos ou alterados depois, fazem a linha perguntar de novo. Nas linhas com o
 mesmo ID do banco, conta o que é igual a qualquer uma delas.
 A trava é por lote: dois lotes diferentes confirmados no mesmo instante não se

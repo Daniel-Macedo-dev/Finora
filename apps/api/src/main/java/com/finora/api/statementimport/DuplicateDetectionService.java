@@ -3,6 +3,7 @@ package com.finora.api.statementimport;
 import com.finora.api.creditcard.payment.InvoicePayment;
 import com.finora.api.creditcard.payment.InvoicePaymentRepository;
 import com.finora.api.creditcard.payment.PaymentStatus;
+import com.finora.api.statementimport.StatementImportItemRepository.ImportedOriginal;
 import com.finora.api.statementimport.parser.Fingerprints;
 import com.finora.api.statementimport.parser.TextNormalizer;
 import com.finora.api.transaction.Transaction;
@@ -40,9 +41,10 @@ import org.springframework.transaction.annotation.Transactional;
  *       {@value #DATE_WINDOW_DAYS}-day window of an existing live transaction,
  *       or, for a row without a strong id, the same content fingerprint imported
  *       by another batch, or the same original values (what the file said) as
- *       a row another batch has imported. An expense is also one when a card
- *       invoice payment of the same amount left the account within that
- *       window: a payment is not a transaction.</li>
+ *       a row another batch has imported, when at least one of the two has no
+ *       strong id. An expense is also one when a card invoice payment of the
+ *       same amount left the account within that window: a payment is not a
+ *       transaction.</li>
  *   <li><b>DUPLICATE_WITHIN_FILE</b>: repeats an earlier row of the same
  *       upload (same external id or same content fingerprint), only when nothing
  *       equal is saved: how many times the file has it does not say how many
@@ -223,8 +225,14 @@ public class DuplicateDetectionService {
                 classification.put(item.getId(), DuplicateStatus.POSSIBLE_DUPLICATE);
             }
         }
-        markImportedOriginals(userId, accountId, batchItems.getFirst().getBatchId(), open,
-                classification);
+        Map<Long, List<ImportedOriginal>> sameOriginals = findSameOriginals(userId, accountId,
+                batchItems.getFirst().getBatchId(), open);
+        sameOriginals.forEach((id, sources) -> {
+            // One saved on another account only dates an answer: it asks nothing.
+            if (sources.stream().anyMatch(source -> accountId.equals(source.getAccountId()))) {
+                classification.put(id, DuplicateStatus.POSSIBLE_DUPLICATE);
+            }
+        });
 
         LocalDate min = null;
         LocalDate max = null;
@@ -282,7 +290,7 @@ public class DuplicateDetectionService {
                         && item.getMatchedPaymentId() != null)
                 .map(item -> refusal(item, item.getMatchedPaymentId()))
                 .collect(Collectors.toSet());
-        clearOutdatedAnswers(userId, accountId, open, ownItemIds, lineMatch, paid);
+        clearOutdatedAnswers(open, lineMatch, paid, sameOriginals);
         markInvoicePayments(refusals, open, paid, classification, matchedTransaction,
                 matchedPayment);
         markRepeatedBankLines(open, lineMatch, classification, matchedTransaction,
@@ -293,13 +301,13 @@ public class DuplicateDetectionService {
      * An answer is outdated when something equal to its row was saved or
      * changed after the row was last written. What counts is what equals any
      * open row of its bank line, whatever that row's values: a transaction, an
-     * invoice payment or, without a strong id, what another import saved from
-     * the same original values.
+     * invoice payment or what another import saved from the same original
+     * values, wherever an edit moved it.
      */
-    private void clearOutdatedAnswers(Long userId, Long accountId,
-                                      List<StatementImportItem> open, Set<Long> ownItemIds,
-                                      Map<String, Transaction> lineMatch,
-                                      List<InvoicePayment> paid) {
+    private static void clearOutdatedAnswers(List<StatementImportItem> open,
+                                             Map<String, Transaction> lineMatch,
+                                             List<InvoicePayment> paid,
+                                             Map<Long, List<ImportedOriginal>> sameOriginals) {
         Map<String, Instant> savedAt = new HashMap<>();
         for (StatementImportItem item : open) {
             Transaction match = lineMatch.get(lineValues(item));
@@ -311,48 +319,15 @@ public class DuplicateDetectionService {
                         .filter(payment -> canBe(item, payment))
                         .forEach(payment -> keepLatest(savedAt, item, payment.getUpdatedAt()));
             }
+            sameOriginals.getOrDefault(item.getId(), List.of()).stream()
+                    .map(ImportedOriginal::getSavedAt)
+                    .filter(Objects::nonNull)
+                    .forEach(saved -> keepLatest(savedAt, item, saved));
         }
-        addSavedFromSameOriginals(userId, accountId, open, ownItemIds, savedAt);
         for (StatementImportItem item : open) {
             Instant saved = savedAt.get(line(item));
             if (saved != null && saved.isAfter(item.getUpdatedAt())) {
                 item.setDuplicateOverride(false);
-            }
-        }
-    }
-
-    /**
-     * For answered rows without a strong id: what other imports saved from what
-     * the file said here, whatever was edited before it was saved.
-     */
-    private void addSavedFromSameOriginals(Long userId, Long accountId,
-                                           List<StatementImportItem> open,
-                                           Set<Long> ownItemIds,
-                                           Map<String, Instant> savedAt) {
-        Map<String, List<StatementImportItem>> answered = new HashMap<>();
-        for (StatementImportItem item : open) {
-            String key = originalKey(item);
-            if (item.isDuplicateOverride() && key != null) {
-                answered.computeIfAbsent(key, k -> new ArrayList<>()).add(item);
-            }
-        }
-        if (answered.isEmpty()) {
-            return;
-        }
-        // Any date: the edit may have moved it.
-        Map<Long, Transaction> imported = transactions
-                .findAllByUserIdAndAccountIdAndFinanciallyActiveTrueAndOccurredOnBetween(
-                        userId, accountId, LocalDate.of(1, 1, 1), LocalDate.of(9999, 12, 31))
-                .stream()
-                .filter(transaction -> transaction.getStatementImportItemId() != null
-                        && !ownItemIds.contains(transaction.getStatementImportItemId()))
-                .collect(Collectors.toMap(Transaction::getStatementImportItemId,
-                        transaction -> transaction));
-        for (StatementImportItem source : items.findAllByUserIdAndIdIn(userId,
-                imported.keySet())) {
-            for (StatementImportItem item : answered.getOrDefault(originalKey(source),
-                    List.of())) {
-                keepLatest(savedAt, item, imported.get(source.getId()).getUpdatedAt());
             }
         }
     }
@@ -589,17 +564,19 @@ public class DuplicateDetectionService {
 
     /**
      * A row edited before it was imported is saved with the edited values, so
-     * rows without a strong id are also compared by what the files said:
-     * original type, amount, date and canonical description.
+     * rows are also compared by what the files said: original type, amount,
+     * date and canonical description. Gives each row the rows other batches
+     * imported that are the same line. Two rows that both have a strong id are
+     * told apart by the id only.
      */
-    private void markImportedOriginals(Long userId, Long accountId, Long batchId,
-                                       List<StatementImportItem> open,
-                                       Map<Long, DuplicateStatus> classification) {
+    private Map<Long, List<ImportedOriginal>> findSameOriginals(Long userId, Long accountId,
+            Long batchId, List<StatementImportItem> open) {
         Map<Long, String> keys = new HashMap<>();
         LocalDate min = null;
         LocalDate max = null;
         for (StatementImportItem item : open) {
-            String key = originalKey(item);
+            String key = originalKey(item.getOriginalType(), item.getOriginalAmount(),
+                    item.getOriginalDate(), item.getOriginalDescription());
             if (key == null) {
                 continue;
             }
@@ -609,25 +586,29 @@ public class DuplicateDetectionService {
             max = max == null || date.isAfter(max) ? date : max;
         }
         if (keys.isEmpty()) {
-            return;
+            return Map.of();
         }
-        Set<String> imported = items.findImportedOriginals(userId, accountId, batchId, min, max)
-                .stream()
-                .map(row -> originalKey(row.getOriginalType(), row.getOriginalAmount(),
-                        row.getOriginalDate(), row.getOriginalDescription()))
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        keys.forEach((id, key) -> {
-            if (imported.contains(key)) {
-                classification.put(id, DuplicateStatus.POSSIBLE_DUPLICATE);
+        Map<String, List<ImportedOriginal>> imported = new HashMap<>();
+        for (ImportedOriginal row : items.findImportedOriginals(userId, accountId, batchId,
+                min, max)) {
+            String key = originalKey(row.getOriginalType(), row.getOriginalAmount(),
+                    row.getOriginalDate(), row.getOriginalDescription());
+            if (key != null) {
+                imported.computeIfAbsent(key, k -> new ArrayList<>()).add(row);
             }
-        });
-    }
-
-    /** {@code null} for a row with a strong id: it is not compared this way. */
-    private static String originalKey(StatementImportItem item) {
-        return item.getExternalId() != null ? null : originalKey(item.getOriginalType(),
-                item.getOriginalAmount(), item.getOriginalDate(), item.getOriginalDescription());
+        }
+        Map<Long, List<ImportedOriginal>> same = new HashMap<>();
+        for (StatementImportItem item : open) {
+            List<ImportedOriginal> sources = imported
+                    .getOrDefault(keys.get(item.getId()), List.of()).stream()
+                    .filter(source -> item.getExternalId() == null
+                            || source.getExternalId() == null)
+                    .toList();
+            if (!sources.isEmpty()) {
+                same.put(item.getId(), sources);
+            }
+        }
+        return same;
     }
 
     /** {@code null} when the originals are incomplete: nothing to compare. */
