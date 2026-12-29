@@ -1,6 +1,11 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Info, TriangleAlert } from 'lucide-react'
+import { cn } from 'cn'
+import { WRAPS } from '../../components/buttonClasses'
+import { Badge } from '../../components/ui/badge'
+import { Button, buttonVariants } from '../../components/ui/button'
+import { FieldLabel } from '../../components/ui/field'
+import { Input } from '../../components/ui/input'
 import { isDesktopApp } from '../../lib/desktop'
 import { useCurrentUser } from '../auth/api'
 import { useVault } from '../../offline/VaultProvider'
@@ -9,12 +14,23 @@ import { useVaultRemoval } from '../../offline/useVaultRemoval'
 import { usePwa } from '../../pwa/PwaProvider'
 import { hasLocalCopy } from './hasLocalCopy'
 import SettingsDisclosure from './SettingsDisclosure'
+import SettingsNotice from './SettingsNotice'
 
-type Tone = 'positive' | 'warning' | 'negative' | 'info' | 'neutral'
+const TONES = {
+  positive: 'bg-success-soft text-success',
+  warning: 'bg-warning-soft text-warning',
+  negative: 'bg-destructive-soft text-destructive',
+  info: 'bg-(--info-soft) text-(--info)',
+  neutral: 'bg-secondary text-secondary-foreground',
+}
 
 /** A short state, in words: the colour only repeats what the text already says. */
-function Status({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return <span className={`badge badge-${tone}`}>{children}</span>
+function Status({ tone, children }: { tone: keyof typeof TONES; children: ReactNode }) {
+  return (
+    <Badge className={TONES[tone]} data-kit="self">
+      {children}
+    </Badge>
+  )
 }
 
 /** One fact: the label in the left column of the grid, its value in the right. */
@@ -125,27 +141,21 @@ function OfflineStatus() {
       {/* Never claim "tudo sincronizado" while a conflict or a failure is
           waiting: that is exactly when the user most needs to look. */}
       {vault.counts.total > 0 && (
-        <p className="settings-notice settings-notice-info">
-          <Info className="settings-notice-icon" size={16} aria-hidden="true" />
-          <span>
-            {vault.counts.conflicts + vault.counts.permanent > 0
-              ? 'Há alterações offline que precisam da sua decisão.'
-              : 'Há alterações offline aguardando envio.'}{' '}
-            <Link to="/offline-sync">Abrir central de sincronização</Link>
-          </span>
-        </p>
+        <SettingsNotice tone="info">
+          {vault.counts.conflicts + vault.counts.permanent > 0
+            ? 'Há alterações offline que precisam da sua decisão.'
+            : 'Há alterações offline aguardando envio.'}{' '}
+          <Link to="/offline-sync">Abrir central de sincronização</Link>
+        </SettingsNotice>
       )}
 
       {windowsApp && pwa.registrationError && (
-        <p className="settings-notice settings-notice-warning">
-          <TriangleAlert className="settings-notice-icon" size={16} aria-hidden="true" />
-          <span>O acesso offline não pôde ser preparado.</span>
-        </p>
+        <SettingsNotice tone="warning">O acesso offline não pôde ser preparado.</SettingsNotice>
       )}
 
       {!windowsApp && pwa.installState === 'available' && (
         <div className="offline-install">
-          <button type="button" className="btn btn-primary" onClick={() => void pwa.install()}>Instalar Finora</button>
+          <Button type="button" className={WRAPS} onClick={() => void pwa.install()}>Instalar Finora</Button>
         </div>
       )}
       {!windowsApp && pwa.installState === 'unsupported' && (
@@ -158,36 +168,39 @@ function OfflineStatus() {
           {hasVault ? 'Cópia offline neste computador' : 'Ativar acesso offline'}
         </h3>
 
-        <p className="settings-notice settings-notice-warning">
-          <TriangleAlert className="settings-notice-icon" size={16} aria-hidden="true" />
-          <span><strong>A senha offline é separada da senha da conta e não pode ser recuperada pelo Finora.</strong> Se perdê-la, exclua e recrie a cópia local. Sair da conta também exclui a cópia.</span>
-        </p>
+        {/* As wide as the block it sits in. */}
+        <SettingsNotice tone="warning" className="settings-notice-warning max-w-none">
+          <strong>A senha offline é separada da senha da conta e não pode ser recuperada pelo Finora.</strong> Se perdê-la, exclua e recrie a cópia local. Sair da conta também exclui a cópia.
+        </SettingsNotice>
 
         {!hasVault ? (
           <form onSubmit={(event) => void enable(event)} className="offline-form">
             <div className="offline-form-fields">
-              <div className="field">
-                <label htmlFor="enable-offline-password">Senha offline (mínimo de 12 caracteres)</label>
-                <input id="enable-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+              <div className="field" data-kit="">
+                <FieldLabel htmlFor="enable-offline-password" className="text-foreground">Senha offline (mínimo de 12 caracteres)</FieldLabel>
+                <Input id="enable-offline-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
               </div>
-              <div className="field">
-                <label htmlFor="confirm-offline-password">Confirmar senha offline</label>
-                <input id="confirm-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+              <div className="field" data-kit="">
+                <FieldLabel htmlFor="confirm-offline-password" className="text-foreground">Confirmar senha offline</FieldLabel>
+                <Input id="confirm-offline-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
               </div>
             </div>
-            <div className="offline-actions">
-              <button type="button" className="btn btn-secondary" aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Ocultar senhas' : 'Mostrar senhas'}</button>
-              <button type="submit" className="btn btn-primary" disabled={busy}>Ativar acesso offline neste computador</button>
+            <div className="offline-actions" data-kit="">
+              <Button type="button" variant="outline" className={WRAPS} aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Ocultar senhas' : 'Mostrar senhas'}</Button>
+              <Button type="submit" className={WRAPS} disabled={busy}>Ativar acesso offline neste computador</Button>
             </div>
           </form>
         ) : (
           <div className="offline-form">
             <div className="offline-refresh">
-              <div className="field">
-                <label htmlFor="refresh-offline-password">Senha offline para atualizar</label>
-                <input id="refresh-offline-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} />
+              <div className="field" data-kit="">
+                <FieldLabel htmlFor="refresh-offline-password" className="text-foreground">Senha offline para atualizar</FieldLabel>
+                <Input id="refresh-offline-password" type={showPassword ? 'text' : 'password'} autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} />
               </div>
-              <button type="button" className="btn btn-secondary" onClick={() => void refresh()} disabled={busy}>Atualizar dados offline</button>
+              {/* A frame of its own, with no box: the button stays the grid's item. */}
+              <div className="contents" data-kit="">
+                <Button type="button" variant="outline" className={WRAPS} onClick={() => void refresh()} disabled={busy}>Atualizar dados offline</Button>
+              </div>
             </div>
             <label className="offline-autosync">
               <input
@@ -198,18 +211,19 @@ function OfflineStatus() {
               />
               Sincronizar automaticamente quando o Finora voltar a responder
             </label>
-            <div className="offline-actions">
-              <Link to="/offline-sync" className="btn btn-secondary">Abrir central de sincronização</Link>
+            <div className="offline-actions" data-kit="">
+              <Link to="/offline-sync" className={cn(buttonVariants({ variant: 'outline' }), WRAPS, 'text-center no-underline')}>Abrir central de sincronização</Link>
               {/* Allowed offline: locking discards a key held in memory and touches
                   nothing on the server. Left to the blanket rule this button was
                   disabled with a tooltip saying the action needs a connection —
                   which is false, and contradicted by the shell offering the very
                   same action a few pixels away. */}
-              <button data-offline-allowed="true" type="button" className="btn btn-secondary" onClick={vault.lock}>Bloquear dados offline</button>
+              <Button data-offline-allowed="true" type="button" variant="outline" className={WRAPS} onClick={vault.lock}>Bloquear dados offline</Button>
             </div>
           </div>
         )}
-        {feedback && <p role="status" className="settings-feedback">{feedback}</p>}
+        {/* Refusals and successes share one polite message, in the page's ink. */}
+        {feedback && <p role="status" className="text-sm wrap-anywhere">{feedback}</p>}
       </div>
 
       <SettingsDisclosure summary="Como o acesso offline funciona">
@@ -247,15 +261,16 @@ function OfflineDanger() {
           </p>
           {/* Same guard as signing out, for the same reason: this button deletes
               the same record, and a locked copy is no more inspectable here. */}
-          <button
+          <Button
             type="button"
-            className="btn btn-danger"
+            variant="destructive"
+            className={WRAPS}
             disabled={removal.settling || removal.removing}
             aria-describedby={removal.settling ? 'disable-offline-settling' : undefined}
             onClick={removal.ask}
           >
             Desativar e excluir cópia local
-          </button>
+          </Button>
           {removal.settling && (
             <span id="disable-offline-settling" role="status" className="settings-note settings-danger-wait">
               Verificando a cópia offline deste computador…
