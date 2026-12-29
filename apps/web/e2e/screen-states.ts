@@ -89,6 +89,15 @@ async function tabTo(page: Page, control: Locator) {
   throw new Error('Tab never reached the control')
 }
 
+/** Starts the page again as the Windows app with its bridge: a capture runs in a plain browser. */
+async function asWindowsApp(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: `${navigator.userAgent} Electron/38.0.0`, configurable: true })
+    Object.assign(window, { finoraDesktop: { requestBackup: () => {}, requestRestore: () => {} } })
+  })
+  await page.reload()
+}
+
 const noRecoveryCode = { 'GET /auth/me': { body: { ...person, hasRecoveryCode: false } } }
 
 /** A side or a result with no entry. */
@@ -260,6 +269,27 @@ const CLICKED: ScreenState[] = [
     signedIn: false,
     steps: (page) => tabTo(page, button(page, 'Entrar')),
     requires: 'Entrar no Finora',
+  },
+  {
+    page: 'login',
+    state: 'backup-copy',
+    path: '/login',
+    signedIn: false,
+    steps: asWindowsApp,
+    requires: 'Restaurar cópia de segurança',
+  },
+  {
+    page: 'settings',
+    state: 'backup-copy',
+    path: '/settings',
+    steps: async (page) => {
+      await asWindowsApp(page)
+      // What stands above the section has to be in place before scrolling to it.
+      for (const name of ['Salvar premissas', 'Salvar notificações']) await button(page, name).waitFor()
+      await page.getByText('Alimentação').first().waitFor()
+      await toTop(page, '#settings-copia')
+    },
+    requires: 'Fazer cópia de segurança…',
   },
   {
     page: 'register',
