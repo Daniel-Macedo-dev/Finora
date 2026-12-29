@@ -260,6 +260,14 @@ async function startShell(t, { refuse = {}, api = null, dir = tempDir(t), machin
   for (const key of Object.keys(require.cache)) if (key.startsWith(source)) delete require.cache[key]
   require('../src/main')
   onProcess.mock.restore()
+  // The retries of a read that fails move this clock instead of waiting.
+  const clock = { waited: 0 }
+  Object.assign(require('../src/state').blockingClock, {
+    now: () => clock.waited,
+    sleep: (ms) => {
+      clock.waited += ms
+    },
+  })
   // Read at call time by the supervisor: do not wait the real times.
   const config = require('../src/config')
   config.STOP_TIMEOUT_MS = 1
@@ -270,8 +278,32 @@ async function startShell(t, { refuse = {}, api = null, dir = tempDir(t), machin
   await done
   await new Promise((resolve) => setImmediate(resolve))
   const apiExits = () => child.emit('exit', 1, null)
-  return { events, probed, requested, loaded, spawned, machine, close, apiExits }
+  return { events, probed, requested, loaded, spawned, machine, close, apiExits, clock }
 }
+
+/** Fails the first `times` reads of the files of this name with `code`. */
+function failReads(t, name, code, times = Infinity) {
+  const { readFileSync } = fs
+  let left = times
+  return t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+    if (path.basename(String(file)) === name && left > 0) {
+      left -= 1
+      throw Object.assign(new Error(code), { code })
+    }
+    return readFileSync(file, ...rest)
+  })
+}
+
+/** Every file of a data folder but the logs, with its content. */
+const dataFiles = (dir) =>
+  fs
+    .readdirSync(dir, { recursive: true })
+    .filter((name) => name !== 'logs' && !name.startsWith(`logs${path.sep}`) && name !== 'FinoraApi.exe')
+    .sort()
+    .map((name) => {
+      const target = path.join(dir, name)
+      return [name, fs.statSync(target).isDirectory() ? null : fs.readFileSync(target, 'utf8')]
+    })
 
 const errorText = (loaded) => decodeURIComponent(loaded.at(-1))
 
@@ -486,6 +518,51 @@ test('a postgres that cannot be stopped stops the start before the API', async (
       assert.equal(shell.spawned.length, 0)
       assert.equal(fs.existsSync(path.join(dir, 'backups')), false)
       assert.equal(recordedVersion(dir), lastRunVersion)
+    })
+  }
+})
+
+test('a shell-state.json that is busy for a moment is read before anything is decided', async (t) => {
+  for (const code of ['EBUSY', 'EPERM']) {
+    await t.test(`${code}, an update`, async (t) => {
+      const dir = usedDataFolder(t, '0.9.0')
+      failReads(t, 'shell-state.json', code, 1)
+      const shell = await startShell(t, { dir, machine: withPostgres() })
+
+      assert.equal(shell.loaded.at(-1), APP_URL)
+      assert.match(fs.readFileSync(path.join(dir, 'logs', 'shell.log'), 'utf8'), /STARTUP verdict=upgrade/)
+      assert.equal(backupNames(dir).length, 1)
+      assert.match(backupNames(dir)[0], /^pgdata-0\.9\.0-/)
+      assert.equal(recordedVersion(dir), '1.0.0')
+    })
+
+    await t.test(`${code}, an older Finora`, async (t) => {
+      const dir = usedDataFolder(t, '2.0.0')
+      failReads(t, 'shell-state.json', code, 1)
+      const shell = await startShell(t, { dir, machine: withPostgres() })
+
+      assert.match(fs.readFileSync(path.join(dir, 'logs', 'shell.log'), 'utf8'), /DOWNGRADE REFUSED/)
+      assert.deepEqual(shell.machine.actions, [])
+      assert.equal(recordedVersion(dir), '2.0.0')
+    })
+  }
+})
+
+test('a shell-state.json that cannot be read ends the start without touching the data', async (t) => {
+  for (const code of ['EBUSY', 'EPERM']) {
+    await t.test(code, async (t) => {
+      const dir = usedDataFolder(t, '0.9.0')
+      const before = dataFiles(dir)
+      const reads = failReads(t, 'shell-state.json', code)
+      const shell = await startShell(t, { dir, machine: withPostgres() })
+
+      assertStartFailed(shell)
+      assert.equal(shell.clock.waited, 10_000)
+      await shell.close() // the quit handlers have no API and no PostgreSQL of ours to end
+      assert.deepEqual(shell.machine.actions, [])
+      assert.equal(shell.spawned.length, 0)
+      reads.mock.restore()
+      assert.deepEqual(dataFiles(dir), before)
     })
   }
 })

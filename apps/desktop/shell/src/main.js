@@ -123,7 +123,13 @@ async function start() {
   windows.showLoading()
 
   // 1. Downgrade guard: an older build must not open data a newer one has migrated.
-  const state = readState(paths.stateFile)
+  let state
+  try {
+    state = readState(paths.stateFile)
+  } catch (error) {
+    // Which version ran last is not known: nothing of the data folder is touched.
+    return refuse(`STATE NOT READ ${error.message}`, messages.startFailed(paths.logsDir))
+  }
   const verdict = decideStartup(state.lastRunVersion, version)
   log(`STARTUP verdict=${verdict} lastRunVersion=${state.lastRunVersion ?? 'none'}`)
   if (verdict === 'downgrade') {
