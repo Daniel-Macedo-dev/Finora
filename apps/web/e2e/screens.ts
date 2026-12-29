@@ -769,6 +769,7 @@ export interface Findings {
   sideways: { page: number; dialog: number | null }
   cut: string[]
   outside: string[]
+  spills: string[]
   /** Null when nothing has the focus. */
   focus: { element: string; ring: boolean } | null
   /** Only in the long-names tests, where `cut` leaves out what ends in "…". */
@@ -785,6 +786,7 @@ function lines(found: Findings): string[] {
     `sideways scroll: page ${sideways.page}px, dialog ${sideways.dialog === null ? 'not open' : `${sideways.dialog}px`}`,
     `cut text: ${list(found.cut)}`,
     `outside the window: ${list(found.outside)}`,
+    `spills: ${list(found.spills)}`,
     `focus: ${focus ? `${focus.element}, ${focus.ring ? 'visible ring' : 'NO visible ring'}` : 'nothing focused'}`,
     ...(before === undefined
       ? []
@@ -801,6 +803,7 @@ function flags(found: Findings): string {
     sideways.page || sideways.dialog ? 'sideways scroll' : '',
     found.cut.length ? `${found.cut.length} cut` : '',
     found.outside.length ? `${found.outside.length} outside` : '',
+    found.spills.length ? `${found.spills.length} spills` : '',
     focus && !focus.ring ? 'focus without ring' : '',
     before && 'missing' in before ? 'no before' : '',
     before && 'pixels' in before && before.pixels ? `${before.pixels} pixels differ` : '',
@@ -853,6 +856,7 @@ export default class ScreenReport implements Reporter {
       `- sideways scroll: ${titles(({ found }) => found && (found.sideways.page || found.sideways.dialog))}`,
       `- cut text: ${titles(({ found }) => found?.cut.length)}`,
       `- outside the window: ${titles(({ found }) => found?.outside.length)}`,
+      `- spills: ${titles(({ found }) => found?.spills.length)}`,
       `- focus without a visible ring: ${titles(({ found }) => found?.focus && !found.focus.ring)}`,
       ...(before
         ? [
@@ -893,12 +897,13 @@ function longReport(all: Array<[string, { found?: Findings; failure?: string }]>
       : [],
     cut: found?.cut ?? [],
     outside: found?.outside ?? [],
+    spills: found?.spills ?? [],
     ellipsis: found?.long?.ellipsis ?? [],
   }))
   type State = (typeof states)[number]
   const count = (keep: (state: State) => unknown) => `${states.filter(keep).length} of ${states.length} states`
   const names = (keep: (state: State) => unknown) => states.filter(keep).map((state) => state.state).join('; ') || 'none'
-  const section = (title: string, key: 'sideways' | 'cut' | 'outside' | 'ellipsis') => [
+  const section = (title: string, key: 'sideways' | 'cut' | 'outside' | 'spills' | 'ellipsis') => [
     '',
     `## ${title}: ${count((state) => state[key].length)}`,
     ...states.filter((state) => state[key].length).flatMap((state) => [
@@ -910,10 +915,11 @@ function longReport(all: Array<[string, { found?: Findings; failure?: string }]>
   return [
     '# Long names, 1000x700 light',
     '',
-    `- fail (sideways, hard cut or outside): ${count((state) => state.sideways.length || state.cut.length || state.outside.length)}`,
+    `- fail (sideways, hard cut, outside or spills): ${count((state) => state.sideways.length || state.cut.length || state.outside.length || state.spills.length)}`,
     `- sideways scroll: ${count((state) => state.sideways.length)}`,
     `- text cut without "…": ${count((state) => state.cut.length)}`,
     `- outside the window: ${count((state) => state.outside.length)}`,
+    `- spills: ${count((state) => state.spills.length)}`,
     `- cut with "…" (fails only on an element that is not listed): ${count((state) => state.ellipsis.length)}`,
     `- did not reach the state: ${names((state) => state.failure && !state.found)}`,
     `- no long text on the screen: ${names((state) => state.found && !state.found.long?.onScreen)}`,
@@ -921,6 +927,7 @@ function longReport(all: Array<[string, { found?: Findings; failure?: string }]>
     ...section('Sideways scroll', 'sideways'),
     ...section('Text cut without "…"', 'cut'),
     ...section('Outside the window', 'outside'),
+    ...section('Spills', 'spills'),
     ...section('Cut with "…"', 'ellipsis'),
     '',
   ].join('\n')
