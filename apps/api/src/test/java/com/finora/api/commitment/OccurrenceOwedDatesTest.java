@@ -601,9 +601,108 @@ class OccurrenceOwedDatesTest extends AbstractIntegrationTest {
         assertOpenFailures(bill, 0);
         assertThat(statusOf(bill, due)).isEqualTo("SKIPPED");
         assertNotLate(bill);
+        assertThat(notices(bill)).as("notices").doesNotContain(due.toString());
         goTo(today.withDayOfMonth(31));
         assertThat(processDue()).isZero();
         assertThat(postedDates(bill)).containsExactly(thirtieth.toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"MANUAL", "AUTOMATIC"})
+    void aStartGoingBackOwesTheMonthOnceBesideADateMovedSinceTheOldStart(String mode)
+            throws Exception {
+        LocalDate sixteenth = fifteenth.plusDays(1);
+        Bill bill = movedBeforeANewStart(mode);
+        act(bill, fifteenth, "reschedule", "{\"newDate\": \"%s\"}".formatted(sixteenth));
+
+        bill.start = today;
+        bill.save();
+
+        assertThat(upcoming(bill)).containsExactly(sixteenth.toString());
+        assertThat(bills()).isEqualTo("BRL 99.90");
+        goTo(first.plusDays(29));
+        assertThat(processDue()).isEqualTo(mode.equals("AUTOMATIC") ? 1 : 0);
+        assertThat(postedDates(bill)).isEqualTo(
+                mode.equals("AUTOMATIC") ? List.of(sixteenth.toString()) : List.of());
+    }
+
+    /** The automatic run leaves the late date failed; by hand it is a skip taken back. */
+    @ParameterizedTest
+    @ValueSource(strings = {"AUTOMATIC", "MANUAL"})
+    void aStartGoingBackOwesTheMonthOnceBesideALateDateSinceTheOldStart(String mode)
+            throws Exception {
+        Bill bill = movedBeforeANewStart(mode);
+        if (mode.equals("MANUAL")) {
+            leaveUntouched(bill, fifteenth, Untouched.SKIP_TAKEN_BACK);
+        }
+        goTo(fifteenth.plusDays(1));
+
+        bill.start = today;
+        bill.save();
+
+        assertLate(bill, fifteenth);
+        assertThat(processDue()).isZero();
+    }
+
+    @Test
+    void aBillTurningYearlyDoesNotSettleTheYearByOnePaidMonth() throws Exception {
+        LocalDate newYear = today.withDayOfYear(1);
+        Bill bill = new Bill();
+        bill.start = newYear;
+        bill.create();
+        act(bill, newYear, "materialize", null);
+        act(bill, first, "reschedule", "{\"newDate\": \"%s\"}".formatted(first.plusDays(1)));
+        bill.start = first.plusDays(4);
+        bill.save();
+
+        bill.cadence = "YEARLY";
+        bill.start = first;
+        bill.save();
+
+        assertThat(upcoming(bill)).containsExactly(first.plusDays(1).toString());
+        assertThat(bills()).isEqualTo("BRL 99.90");
+    }
+
+    @Test
+    void aBillTurningYearlyStillSettlesThePaidMonth() throws Exception {
+        Bill bill = movedBeforeANewStart("MANUAL");
+        act(bill, fifteenth, "materialize", null);
+
+        bill.cadence = "YEARLY";
+        bill.start = first;
+        bill.save();
+
+        assertThat(upcoming(bill)).isEmpty();
+        assertThat(bills()).isEqualTo("BRL 99.90");
+    }
+
+    @Test
+    void aDateRemovedByTheSameChangeDoesNotSettleAMovedOne() throws Exception {
+        Bill bill = movedBeforeANewStart("MANUAL");
+        leaveUntouched(bill, fifteenth, Untouched.SKIP_TAKEN_BACK);
+
+        bill.start = today;
+        bill.cadence = "WEEKLY";
+        bill.save();
+
+        // The moved date, then the weekly calendar of the new start.
+        assertThat(upcoming(bill)).containsExactly(first.plusDays(1).toString(),
+                today.plusWeeks(1).toString(), today.plusWeeks(2).toString(),
+                today.plusWeeks(3).toString(), today.plusWeeks(4).toString());
+        assertThat(bills()).isEqualTo("BRL 499.50");
+    }
+
+    @Test
+    void aDateTakenOffTheCalendarDoesNotSettleAMovedOne() throws Exception {
+        Bill bill = movedBeforeANewStart("MANUAL");
+        leaveUntouched(bill, fifteenth, Untouched.SKIP_TAKEN_BACK);
+
+        bill.start = today;
+        bill.dueDay = 1;
+        bill.save();
+
+        assertThat(upcoming(bill)).containsExactly(first.plusDays(1).toString());
+        assertThat(bills()).isEqualTo("BRL 99.90");
     }
 
     @ParameterizedTest
@@ -732,6 +831,16 @@ class OccurrenceOwedDatesTest extends AbstractIntegrationTest {
         Bill bill = new Bill();
         bill.mode = mode;
         return bill.create();
+    }
+
+    /** Day 1 of next month is moved a day; then the start passes it, with due day 15. */
+    private Bill movedBeforeANewStart(String mode) throws Exception {
+        Bill bill = monthly(mode);
+        act(bill, first, "reschedule", "{\"newDate\": \"%s\"}".formatted(first.plusDays(1)));
+        bill.start = first.plusDays(4);
+        bill.dueDay = 15;
+        bill.save();
+        return bill;
     }
 
     /**

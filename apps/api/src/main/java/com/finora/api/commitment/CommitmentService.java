@@ -570,15 +570,24 @@ public class CommitmentService {
     }
 
     /**
-     * A start that goes back reaches pending dates again. One in a period with a
-     * posted or reversed date is skipped: that period is not owed twice.
+     * A start that goes back reaches pending dates again. One is skipped in a
+     * period with a posted or reversed date, or with a date from the old start
+     * on that stays owed: that period is not owed twice. A bill that turns
+     * yearly keeps its old period, so one month does not settle the year.
      */
     private void settleForNewStart(Commitment commitment, Before before,
                                    Map<LocalDate, CommitmentOccurrence> rows) {
-        CommitmentCadence cadence = commitment.getCadence();
-        Set<LocalDate> posted = rows.values().stream()
+        CommitmentCadence cadence = commitment.getCadence() == CommitmentCadence.YEARLY
+                ? before.cadence() : commitment.getCadence();
+        Commitment calendar = calendarOf(commitment);
+        Set<LocalDate> settled = rows.values().stream()
                 .filter(row -> row.getStatus() == OccurrenceStatus.MATERIALIZED
-                        || row.getStatus() == OccurrenceStatus.REVERSED)
+                        || row.getStatus() == OccurrenceStatus.REVERSED
+                        || row.getStatus() != OccurrenceStatus.SKIPPED
+                        && !row.getScheduledDate().isBefore(before.startDate())
+                        && (settledOrOwed(commitment, before, row)
+                        || row.getScheduledDate().isBefore(before.today())
+                        && onCalendar(calendar, row.getScheduledDate())))
                 .map(row -> periodStart(cadence, row.getScheduledDate()))
                 .collect(Collectors.toSet());
         rows.values().stream()
@@ -586,7 +595,7 @@ public class CommitmentService {
                         || row.getStatus() == OccurrenceStatus.FAILED)
                 .filter(row -> row.getScheduledDate().isBefore(before.startDate())
                         && !row.getScheduledDate().isBefore(commitment.getStartDate())
-                        && posted.contains(periodStart(cadence, row.getScheduledDate())))
+                        && settled.contains(periodStart(cadence, row.getScheduledDate())))
                 .forEach(row -> {
                     row.markSkipped();
                     occurrences.save(row);
