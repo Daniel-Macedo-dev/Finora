@@ -167,6 +167,27 @@ class StatementImportBankIdColumnTest extends AbstractIntegrationTest {
         assertThat(item(second, 2).hasNonNull("matchedInvoicePayment")).isTrue();
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aBankLineWithAnAskedRowTakesOnlyOneInvoicePayment(boolean fiveFirst) throws Exception {
+        editAndConfirm(uploadFare(false, "FARE-1"), false);
+        payCardInvoice("5.00", "7.00");
+        String five = row("Passagem de onibus", "FARE-1");
+        String seven = row("Passagem centro", "7,00", "FARE-1");
+        long second = upload(true, (fiveFirst ? five + seven : seven + five)
+                + row("Pagamento de fatura", "7,00", "PAY-1"));
+        selectCategory(second, 0);
+        selectCategory(second, 1);
+        selectCategory(second, 2);
+
+        confirm(second);
+
+        assertThat(transactionCount()).isEqualTo(1);
+        assertThat(item(second, 2).get("duplicateStatus").asString())
+                .isEqualTo("POSSIBLE_DUPLICATE");
+        assertThat(item(second, 2).hasNonNull("matchedInvoicePayment")).isTrue();
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────
 
     /** The same file both times; only the mapping says whether the id is read. */
@@ -175,8 +196,12 @@ class StatementImportBankIdColumnTest extends AbstractIntegrationTest {
     }
 
     private String row(String description, String bankId) {
-        return "%s;%s;-5,00;%s\n".formatted(
-                date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")), description, bankId);
+        return row(description, "5,00", bankId);
+    }
+
+    private String row(String description, String amount, String bankId) {
+        return "%s;%s;-%s;%s\n".formatted(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
+                description, amount, bankId);
     }
 
     private long upload(boolean withId, String rows) throws Exception {
@@ -280,8 +305,8 @@ class StatementImportBankIdColumnTest extends AbstractIntegrationTest {
                 .andReturn()).get("items").get(index);
     }
 
-    /** A card purchase of 1,000 with part of its invoice paid from the account. */
-    private void payCardInvoice(String amount) throws Exception {
+    /** A card purchase of 1,000 with parts of its invoice paid from the account. */
+    private void payCardInvoice(String... amounts) throws Exception {
         long card = create("/api/credit-cards", """
                 {"name": "Cartao", "brand": "VISA", "creditLimit": 5000,
                  "closingDay": 10, "dueDay": 17}
@@ -296,9 +321,11 @@ class StatementImportBankIdColumnTest extends AbstractIntegrationTest {
                                 .cookie(user.session()))
                 .andExpect(status().isOk())
                 .andReturn()).get(0).get("id").asLong();
-        create("/api/credit-cards/%d/invoices/%d/payments".formatted(card, invoice), """
-                {"accountId": %d, "amount": %s, "paidOn": "%s"}
-                """.formatted(accountId, amount, date));
+        for (String amount : amounts) {
+            create("/api/credit-cards/%d/invoices/%d/payments".formatted(card, invoice), """
+                    {"accountId": %d, "amount": %s, "paidOn": "%s"}
+                    """.formatted(accountId, amount, date));
+        }
     }
 
     private JsonNode create(String path, String body) throws Exception {

@@ -438,8 +438,8 @@ public class DuplicateDetectionService {
 
         Map<String, List<Long>> reachable = new HashMap<>();
         Map<Long, String> lineByPayment = new HashMap<>();
-        givePayments(unasked, paid, reachable, lineByPayment);
-        givePayments(asked, paid, reachable, lineByPayment);
+        givePayments(unasked, asked, paid, reachable, lineByPayment);
+        givePayments(asked, unasked, paid, reachable, lineByPayment);
         // Each row of a line that took a payment, or is covered, asks: about the
         // one taken where it can be it, otherwise about one it can be, which
         // stays unspent.
@@ -512,12 +512,15 @@ public class DuplicateDetectionService {
     }
 
     /**
-     * Gives the lines of these rows payments nobody has, one each. The nearest
-     * dates go first (then file order). A line left without one then takes it
-     * where an earlier choice has another payment to move to, so no line goes
-     * unasked while there is a payment for it, and no line loses its place.
+     * Gives the lines of these rows payments nobody has, one each, none to a
+     * line that already has one. The nearest dates go first (then file order).
+     * A line left without one then takes it where an earlier choice has another
+     * payment to move to, so no line goes unasked while there is a payment for
+     * it, and no line loses its place. In that move a line can use what any of
+     * its rows can be, the rows of the other call included.
      */
     private static void givePayments(List<StatementImportItem> rows,
+                                     List<StatementImportItem> otherRows,
                                      List<InvoicePayment> paid,
                                      Map<String, List<Long>> reachable,
                                      Map<Long, String> lineByPayment) {
@@ -534,13 +537,20 @@ public class DuplicateDetectionService {
                 .thenComparingInt(Reach::sourceIndex)
                 .thenComparing(Reach::paymentId));
 
-        Set<String> matched = new HashSet<>();
+        Set<String> matched = new HashSet<>(lineByPayment.values());
         Map<String, List<Long>> inReach = new LinkedHashMap<>();
         for (Reach reach : reaches) {
             inReach.computeIfAbsent(reach.line(), k -> new ArrayList<>()).add(reach.paymentId());
             if (!matched.contains(reach.line())
                     && lineByPayment.putIfAbsent(reach.paymentId(), reach.line()) == null) {
                 matched.add(reach.line());
+            }
+        }
+        for (StatementImportItem row : otherRows) {
+            List<Long> reach = inReach.get(line(row));
+            if (reach != null) {
+                paid.stream().filter(payment -> canBe(row, payment))
+                        .map(InvoicePayment::getId).sorted().forEach(reach::add);
             }
         }
         reachable.putAll(inReach);
