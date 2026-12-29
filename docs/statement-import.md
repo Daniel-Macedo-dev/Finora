@@ -247,8 +247,28 @@ Classificação por item:
 |---|---|
 | `UNIQUE` | Sem qualquer correspondência. |
 | `EXACT_DUPLICATE` | Identidade forte já importada nesta conta — **bloqueado** por padrão. |
-| `POSSIBLE_DUPLICATE` | Fingerprint de conteúdo bate com uma transação existente (manual ou importada sem ID forte) dentro de uma janela de 3 dias — exige decisão explícita (pular ou importar mesmo assim). |
-| `DUPLICATE_WITHIN_FILE` | Repetição da mesma identidade/fingerprint dentro do próprio arquivo. |
+| `POSSIBLE_DUPLICATE` | Já existe algo igual salvo: uma transação (manual ou importada) com o mesmo tipo, valor e descrição dentro de uma janela de 3 dias ou, para linha sem ID forte, o mesmo fingerprint importado por outro lote — exige decisão explícita (pular ou importar mesmo assim). |
+| `DUPLICATE_WITHIN_FILE` | Repetição da mesma identidade/fingerprint dentro do próprio arquivo. Sem ID forte, só quando nada igual está salvo. |
+
+**Linha repetida sem ID forte.** Duas linhas iguais no mesmo dia (duas passagens
+de ônibus) podem ser dois gastos de verdade. Por isso a repetida também é
+comparada com o que já está salvo, como qualquer outra: se há algo igual, ela é
+`POSSIBLE_DUPLICATE` (o arquivo ter duas não diz quantas já estão salvas); se
+não há, é `DUPLICATE_WITHIN_FILE` e entra, de modo que as duas de uma primeira
+importação são criadas. O que o próprio lote já importou (os fingerprints dos
+seus itens e as transações que eles geraram) não conta como salvo para as suas
+linhas: confirmar uma das duas não transforma a outra em pergunta.
+
+**A confirmação classifica de novo.** A pré-visualização pode ser antiga (o mesmo
+arquivo enviado duas vezes, um gasto anotado depois do envio). Antes de salvar a
+primeira linha, a confirmação reclassifica o lote numa transação própria, com as
+linhas do lote travadas. A linha que passou a `POSSIBLE_DUPLICATE` não é salva e
+pede decisão; uma decisão tomada sobre uma linha e uma classe que não mudaram
+continua valendo. O "importar mesmo assim" vale para a linha como ela era: se
+conta, data, tipo, valor ou descrição (na forma canônica) mudam, a decisão é
+apagada e a linha que continua `POSSIBLE_DUPLICATE` pergunta de novo.
+A trava é por lote: dois lotes diferentes confirmados no mesmo instante não se
+enxergam (com ID forte, o índice único parcial ainda barra a repetição).
 
 Toda a classificação roda em consultas em lote (nunca uma consulta por linha):
 IDs externos já importados, fingerprints já importados e o pool de transações
@@ -353,6 +373,9 @@ permanece `IMPORTED`.
 - `StatementImportConcurrencyTest` roda contra PostgreSQL real: confirmações
   concorrentes do mesmo item produzem uma única transação; reenvio do mesmo
   arquivo e uploads concorrentes permanecem consistentes.
+- `StatementImportRepeatedRowTest` prova pela API que importar de novo nunca
+  salva sem perguntar uma linha sem ID forte que já está salva, e que duas
+  linhas iguais de verdade continuam entrando.
 
 ## API
 
@@ -406,7 +429,9 @@ próprios desta etapa: `STATEMENT_CURRENCY_MISMATCH`, `CURRENCY_UNSUPPORTED`,
 - **Pré-visualização**: totais, filtro por situação, busca por descrição,
   inclusão/exclusão em lote e por linha, edição por item, revisão de
   duplicata lado a lado (lançamento do extrato vs. transação existente) com
-  ações explícitas "Pular" / "Importar mesmo assim".
+  ações explícitas "Pular" / "Importar mesmo assim". A linha repetida no
+  arquivo e sem ID forte oferece só "Pular", enquanto está incluída: ela já
+  entra na importação.
 - **Salvamentos e recusas**: a importação espera a resposta de todo salvamento
   de linha e de conta. Uma linha recusada continua na tela, pelo nome, até ser
   salva de novo. Uma regra de categoria recusada (criar, salvar, ativar,

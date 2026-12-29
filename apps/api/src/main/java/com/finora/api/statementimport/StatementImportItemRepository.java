@@ -27,6 +27,16 @@ public interface StatementImportItemRepository extends JpaRepository<StatementIm
     Optional<StatementImportItem> lockByIdAndUserId(@Param("id") Long id,
                                                     @Param("userId") Long userId);
 
+    /** Claims every row of one batch, always in id order, to classify it again. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select i from StatementImportItem i
+            where i.batchId = :batchId and i.userId = :userId
+            order by i.id
+            """)
+    List<StatementImportItem> lockAllByBatchIdAndUserId(@Param("batchId") Long batchId,
+                                                        @Param("userId") Long userId);
+
     /** Already-imported external ids among the given ones (strong identity). */
     @Query("""
             select i.externalId from StatementImportItem i
@@ -39,16 +49,18 @@ public interface StatementImportItemRepository extends JpaRepository<StatementIm
                                          @Param("accountId") Long accountId,
                                          @Param("externalIds") Collection<String> externalIds);
 
-    /** Already-imported content fingerprints among the given ones. */
+    /** Content fingerprints among the given ones that another batch has imported. */
     @Query("""
             select i.fingerprint from StatementImportItem i
             where i.userId = :userId
               and i.accountId = :accountId
+              and i.batchId <> :batchId
               and i.status = com.finora.api.statementimport.StatementImportItemStatus.IMPORTED
               and i.fingerprint in :fingerprints
             """)
     List<String> findImportedFingerprints(@Param("userId") Long userId,
                                           @Param("accountId") Long accountId,
+                                          @Param("batchId") Long batchId,
                                           @Param("fingerprints") Collection<String> fingerprints);
 
     long countByBatchIdAndStatus(Long batchId, StatementImportItemStatus status);
