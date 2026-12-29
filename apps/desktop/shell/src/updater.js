@@ -46,6 +46,7 @@ function createUpdater({ log, getWindow, beforeInstall, operation }) {
   let busy = false
   let manual = false
   let offeredVersion = null
+  // The app window may open more than once in a run; the updater is prepared once.
   let initialised = false
   let autoCheckScheduled = false
   let release = null // releases the operation lock, while an update holds it

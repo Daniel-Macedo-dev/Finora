@@ -167,10 +167,14 @@ async function startShell(
     }
     removeMenu() {}
     close() {}
+    destroy() {
+      this.destroyed = true
+      this.emit('closed')
+    }
     hide() {}
     show() {}
     isDestroyed() {
-      return false
+      return this.destroyed === true
     }
     loadURL(url) {
       this.url = url
@@ -335,7 +339,7 @@ async function startShell(
   }
   return {
     ...{ events, probed, requested, loaded, spawned, machine, close, apiExits, clock },
-    ...{ opened, menus, boxes, userData, ipcMain, mainWindow, loadPage, dir },
+    ...{ opened, menus, boxes, userData, ipcMain, mainWindow, loadPage, dir, main },
   }
 }
 
@@ -759,6 +763,14 @@ const WAYS_IN = {
   'menu data of before': (shell) => click(shell, BEFORE_ITEM),
 }
 
+test('main.js gives the place for the flows and openMain from the same require', async (t) => {
+  const { main } = await startShell(t)
+
+  assert.deepEqual(Object.keys(main), ['flows', 'openMain'])
+  assert.deepEqual(main.flows, { backup: null, restore: null })
+  assert.equal(typeof main.openMain, 'function')
+})
+
 test('without both flows the menu, the windows and the page are as today', async (t) => {
   const { flows } = fakeFlows()
   for (const [name, given] of [
@@ -1062,6 +1074,33 @@ test('a flow that ends before the app window is shown leaves the menu to its sho
   assert.deepEqual(labels(shell), WITH_BEFORE)
 })
 
+test('a flow that opens the app window again under its progress window sets the menu only when it ends', async (t) => {
+  const dir = tempDir(t)
+  const { running, flows } = fakeFlows()
+  const shell = await startShell(t, { dir, flows })
+  shell.mainWindow.emit('ready-to-show')
+  click(shell, RESTORE_ITEM)
+  const windows = require('../src/windows')
+  windows.showProgress('Restaurando…')
+  windows.closeMain()
+  const set = shell.menus.length
+
+  shell.main.openMain()
+  const reopened = shell.opened.at(-1)
+  reopened.emit('ready-to-show')
+
+  assert.equal(shell.menus.length, set, 'Windows would put the menu on the progress window too')
+  assert.deepEqual(reopened.options.webPreferences, { ...SECURE, preload: PRELOAD })
+
+  writeSafetyCopy(dir)
+  windows.closeProgress()
+  running[0].resolve()
+  await settle()
+
+  assert.equal(shell.menus.length, set + 1)
+  assert.deepEqual(labels(shell), WITH_BEFORE)
+})
+
 test('without both flows the menu is set exactly once', async (t) => {
   const { flows } = fakeFlows()
   for (const [name, given] of [
@@ -1095,7 +1134,8 @@ test('a manual check for updates while a flow runs says one is in progress', asy
   )
 })
 
-test('while an update downloads no flow starts, and after it fails they do', async (t) => {
+/** An electron-updater that finds 2.0.0; its download stays running until `download.reject`. */
+function fakeUpdates() {
   const download = {}
   const updates = Object.assign(new EventEmitter(), {
     updateInfoAndProvider: {
@@ -1107,6 +1147,38 @@ test('while an update downloads no flow starts, and after it fails they do', asy
     },
     downloadUpdate: () => new Promise((resolve, reject) => Object.assign(download, { reject })),
   })
+  return { updates, download }
+}
+
+test('without both flows a check during an update says what it says today', async (t) => {
+  const { flows } = fakeFlows()
+  for (const [name, given] of [
+    ['no flow', null],
+    ['only the copy', { backup: flows.backup }],
+    ['only the restore', { restore: flows.restore }],
+  ]) {
+    await t.test(name, async (t) => {
+      const shell = await startShell(t, { flows: given, updates: fakeUpdates().updates })
+      shell.mainWindow.emit('ready-to-show')
+
+      click(shell, CHECK_UPDATES)
+      await settle()
+      click(shell, CHECK_UPDATES)
+      await settle()
+
+      assert.deepEqual(
+        shell.boxes.map((box) => box.message),
+        [
+          'Há uma nova versão (2.0.0). Baixar e instalar agora?',
+          'Já existe uma verificação ou um download de atualização em andamento.',
+        ],
+      )
+    })
+  }
+})
+
+test('while an update downloads no flow starts, and after it fails they do', async (t) => {
+  const { updates, download } = fakeUpdates()
   const { calls, flows } = fakeFlows()
   const shell = await startShell(t, { flows, updates })
   shell.mainWindow.emit('ready-to-show')

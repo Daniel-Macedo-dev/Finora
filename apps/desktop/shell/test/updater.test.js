@@ -290,7 +290,7 @@ test('an error event frees the lock of the update', async (t) => {
 })
 
 test('a failure of the update never frees the lock of a copy', async (t) => {
-  const { updater, autoUpdater, lock } = setup(t)
+  const { updater, autoUpdater, lock, calls } = setup(t, { gate: { refuses: true } })
   updater.init()
   lock.begin()
 
@@ -298,7 +298,32 @@ test('a failure of the update never frees the lock of a copy', async (t) => {
   autoUpdater.emit('update-downloaded', { version: '2.0.0' })
   await settle()
 
+  assert.equal(calls.installs, 0)
   assert.equal(lock.isBusy(), true)
+})
+
+test('after an update fails the updater is free to check again', async (t) => {
+  const downloaded = ({ autoUpdater }) => autoUpdater.emit('update-downloaded', { version: '2.0.0' })
+  const stopFails = async () => {
+    throw new Error('stop failed')
+  }
+  for (const [name, options, fail] of [
+    ['the download failed', {}, ({ download }) => download.reject(new Error('net'))],
+    ['an error event', {}, ({ autoUpdater }) => autoUpdater.emit('error', new Error('boom'))],
+    ['the downloaded installer was refused', { gate: { refuses: true } }, downloaded],
+    ['the install failed', { beforeInstall: stopFails }, downloaded],
+  ]) {
+    await t.test(name, async (t) => {
+      const shell = await accepted(t, options)
+
+      fail(shell)
+      await settle()
+      await shell.updater.check(true)
+      await settle()
+
+      assert.equal(shell.calls.checks, 2, shell.boxes.at(-1).message)
+    })
+  }
 })
 
 test('an install that fails frees the lock', async (t) => {
@@ -327,8 +352,8 @@ test('an install that fails frees the lock', async (t) => {
   })
 })
 
-test('a download that throws at once frees the lock', async (t) => {
-  const { updater, autoUpdater, lock, log } = setup(t)
+test('a download that throws at once frees the lock and the updater', async (t) => {
+  const { updater, autoUpdater, lock, log, calls } = setup(t)
   autoUpdater.downloadUpdate = () => {
     throw new Error('no provider')
   }
@@ -339,6 +364,10 @@ test('a download that throws at once frees the lock', async (t) => {
 
   assert.equal(lock.isBusy(), false)
   assert.ok(log.includes('UPDATE available handler failed no provider'), log.join('\n'))
+
+  await updater.check(true)
+  await settle()
+  assert.equal(calls.checks, 2)
 })
 
 test('a handler that throws while dealing with a failure still frees the lock', async (t) => {

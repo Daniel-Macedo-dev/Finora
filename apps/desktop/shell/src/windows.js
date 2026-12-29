@@ -1,7 +1,7 @@
 'use strict'
 
 const path = require('node:path')
-const { app, BrowserWindow, nativeTheme, shell } = require('electron')
+const { app, BrowserWindow, dialog, nativeTheme, shell } = require('electron')
 
 const config = require('./config')
 const messages = require('./messages')
@@ -30,6 +30,8 @@ function variables(colours) {
 let loading = null
 let errorWindow = null
 let main = null
+let progress = null
+let waitBox = null // aborts the "wait" box, while it is up
 
 function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
@@ -79,8 +81,9 @@ function alive(win) {
   return win !== null && !win.isDestroyed()
 }
 
-function showLoading() {
-  loading = new BrowserWindow({
+/** The small window of the loading and progress pages. */
+function spinnerWindow() {
+  const win = new BrowserWindow({
     width: 420,
     height: 220,
     resizable: false,
@@ -90,16 +93,71 @@ function showLoading() {
     backgroundColor: background(),
     webPreferences: SECURE,
   })
-  loading.removeMenu()
-  lockDown(loading)
+  win.removeMenu()
+  lockDown(win)
+  return win
+}
+
+/** A spinner over the text, one paragraph per line. */
+function spinnerPage(text) {
+  const lines = text.split('\n').map((line) => `<p>${escapeHtml(line)}</p>`)
+  return dataUrl(`<main><div class="spin"></div>${lines.join('')}</main>`)
+}
+
+function showLoading() {
+  loading = spinnerWindow()
   loading.on('closed', () => {
     loading = null
   })
-  loading.loadURL(dataUrl(`<main><div class="spin"></div><p>${escapeHtml(messages.loading)}</p></main>`))
+  loading.loadURL(spinnerPage(messages.loading))
 }
 
 function closeLoading() {
   if (alive(loading)) loading.close()
+}
+
+/** True while a progress window is open: nothing may close then, and the person is told to wait. */
+function refuseWhileBusy() {
+  if (!alive(progress)) return false
+  if (!waitBox) {
+    const box = new AbortController()
+    waitBox = box
+    dialog
+      .showMessageBox(progress, { type: 'warning', title: 'Finora', message: messages.waitToClose, signal: box.signal })
+      .catch(() => {})
+      .finally(() => {
+        if (waitBox === box) waitBox = null
+      })
+  }
+  return true
+}
+
+/**
+ * Opens the progress window, or changes its text (one of messages.progress). Until closeProgress(),
+ * it, the app window and the quit are refused.
+ */
+function showProgress(text) {
+  if (alive(errorWindow)) return // nothing that cannot be closed may sit behind the error
+  if (!alive(progress)) {
+    progress = spinnerWindow()
+    progress.on('close', (event) => {
+      if (refuseWhileBusy()) event.preventDefault()
+    })
+    progress.on('closed', () => {
+      progress = null
+    })
+  }
+  progress.loadURL(spinnerPage(text)).catch(() => {}) // a next text may abort this load
+}
+
+function hasProgress() {
+  return alive(progress)
+}
+
+function closeProgress() {
+  waitBox?.abort()
+  waitBox = null
+  if (alive(progress)) progress.destroy() // no 'close' event: this one is not refused
 }
 
 /** The error window replaces every other window; closing it ends the app. */
@@ -127,12 +185,13 @@ function showError(text) {
     ),
   )
   // Created first, so the window count never drops to zero in between.
+  closeProgress() // before the app window: while open, it refuses that closing
   for (const other of [loading, main]) if (alive(other)) other.close()
 }
 
 /** The app window: the web build served by the API, on the fixed origin. Only it gets a preload. */
 function showMain({ onShown, onLoadFailed, preload }) {
-  main = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 1280,
     height: 800,
     minWidth: 1000,
@@ -144,19 +203,23 @@ function showMain({ onShown, onLoadFailed, preload }) {
     backgroundColor: background(),
     webPreferences: preload ? { ...SECURE, preload } : SECURE,
   })
-  const contents = main.webContents
-  main.on('page-title-updated', (event) => event.preventDefault()) // the title stays "Finora"
-  main.on('closed', () => {
-    main = null
+  main = win
+  const contents = win.webContents
+  win.on('page-title-updated', (event) => event.preventDefault()) // the title stays "Finora"
+  win.on('close', (event) => {
+    if (refuseWhileBusy()) event.preventDefault()
   })
-  main.once('ready-to-show', () => {
-    main.show()
+  win.on('closed', () => {
+    if (main === win) main = null
+  })
+  win.once('ready-to-show', () => {
+    win.show()
     closeLoading()
     if (onShown) onShown()
   })
   // target=_blank and window.open: same origin stays in this window, the rest goes to the browser.
   contents.setWindowOpenHandler(({ url }) => {
-    if (navigationVerdict(url) === 'stay') main.loadURL(url)
+    if (navigationVerdict(url) === 'stay') win.loadURL(url)
     else openExternal(url)
     return { action: 'deny' }
   })
@@ -173,20 +236,28 @@ function showMain({ onShown, onLoadFailed, preload }) {
   // error page in the window: the shell's pt-BR error window takes over. ERR_ABORTED is not a failure.
   let reported = false
   const reportFailure = (error) => {
-    if (reported || !onLoadFailed) return
+    if (reported || !onLoadFailed || win.isDestroyed()) return // closeMain() may cut a load short
     reported = true
     onLoadFailed(error)
   }
   contents.on('did-fail-load', (_event, errorCode, errorDescription, _url, isMainFrame) => {
     if (isLoadFailure({ errorCode, isMainFrame })) reportFailure(new Error(`${errorDescription} (${errorCode})`))
   })
-  main.loadURL(config.ORIGIN).catch((error) => {
+  win.loadURL(config.ORIGIN).catch((error) => {
     if (!isAbortedLoad(error)) reportFailure(error)
   })
 }
 
+/**
+ * A flow's own closing of the app window: neither refused nor held by the page's beforeunload.
+ * Keep a progress window open meanwhile, or the app quits for lack of windows.
+ */
+function closeMain() {
+  if (alive(main)) main.destroy()
+}
+
 function focusAny() {
-  const win = [main, errorWindow, loading].find(alive)
+  const win = [progress, main, errorWindow, loading].find(alive)
   if (!win) return
   if (win.isMinimized()) win.restore()
   win.show()
@@ -201,4 +272,16 @@ function getMain() {
   return alive(main) ? main : null
 }
 
-module.exports = { showLoading, showError, showMain, focusAny, hideAll, getMain }
+module.exports = {
+  showLoading,
+  showError,
+  showMain,
+  closeMain,
+  showProgress,
+  closeProgress,
+  hasProgress,
+  refuseWhileBusy,
+  focusAny,
+  hideAll,
+  getMain,
+}

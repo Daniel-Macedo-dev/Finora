@@ -43,7 +43,6 @@ let updater = null
 // function whose promise settles when its operation is over (its result closed, or cancelled);
 // `restore` gets { startDir }. Nothing of them is offered until both are here.
 const flows = { backup: null, restore: null }
-module.exports = { flows }
 const hasFlows = () => typeof flows.backup === 'function' && typeof flows.restore === 'function'
 const operation = createOperationLock()
 const PAGE_CHANNEL = 'finora:operation' // also in preload.js
@@ -71,11 +70,11 @@ let errorShown = false // the error window replaced the others, until the app en
 
 /**
  * Windows puts the application menu on every open window, also on those that removed theirs: after
- * the start it is set only while the app window is the one up.
+ * the start it is set only while the app window is the one up, with no progress window over it.
  */
 function rebuildMenu() {
   const win = windows.getMain()
-  if (errorShown || !win || win !== shownMain) return
+  if (errorShown || windows.hasProgress() || !win || win !== shownMain) return
   Menu.setApplicationMenu(buildMenu())
 }
 
@@ -126,9 +125,10 @@ function killLeftovers() {
 
 /** The API stops (gracefully) before any quit goes through. */
 function onBeforeQuit(event) {
-  if (shutdownDone) return
+  if (shutdownDone) return windows.closeProgress() // the API is gone: nothing may hold a window open
   event.preventDefault()
   if (shuttingDown) return
+  if (windows.refuseWhileBusy()) return
   shuttingDown = true
   windows.hideAll()
   stopApi().finally(() => {
@@ -313,6 +313,12 @@ async function startData({ version, verdict, lastRunVersion, started }) {
   }
   if (supervisor.exited) return supervisor.onUnexpectedExit()
 
+  openMain(started)
+}
+
+/** The app window: at the end of the start, and again for a flow that closed it (windows.closeMain). */
+function openMain(started = Date.now()) {
+  const version = app.getVersion()
   windows.showMain({
     preload: hasFlows() ? path.join(__dirname, 'preload.js') : undefined,
     onShown: () => {
@@ -351,3 +357,5 @@ if (app.requestSingleInstanceLock()) {
 } else {
   app.exit(0) // a second launch ends at once; the first window is focused by 'second-instance'
 }
+
+module.exports = { flows, openMain }
