@@ -119,7 +119,8 @@ function closeLoading() {
 /** True while a progress window is open: nothing may close then, and the person is told to wait. */
 function refuseWhileBusy() {
   if (!alive(progress)) return false
-  if (!waitBox) {
+  if (waitBox) focusAny() // asked again with the box up: show where the work is
+  else {
     const box = new AbortController()
     waitBox = box
     dialog
