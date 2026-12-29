@@ -7,9 +7,15 @@ const path = require('node:path')
 
 const config = require('./config')
 const { truncateIfOver } = require('./logger')
-const { killTreeSync, killPostgresFromPidFile, waitForDataLock } = require('./processes')
+const { killTreeSync, stopPostgresFromPidFile, waitForDataLock } = require('./processes')
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// The first start over restored data may have much to migrate.
+const RESTORED_HEALTH_TIMEOUT_MS = 10 * 60_000
+
+/** A clock for `retry` (state.js) that is past its deadline at once: one try, no wait. */
+const NO_WAIT = { now: () => Infinity, sleep: () => {} }
 
 // The embedded PostgreSQL library (io.zonky) logs this free text when another
 // process holds pgdata; the API itself exits with the generic code 1.
@@ -52,11 +58,14 @@ function postShutdown(token) {
 }
 
 class ApiSupervisor {
-  constructor({ imageDir, paths, token, log }) {
+  /** `restored`: the data folder was just restored from a copy, and the API is told so. */
+  constructor({ imageDir, paths, token, log, restored = false }) {
     this.imageDir = imageDir
     this.paths = paths
     this.token = token // never logged
     this.log = log
+    this.restored = restored
+    this.postmasterUnread = false // the last stop failed because postmaster.pid could not be read
     this.child = null
     this.exited = false
     this.exitCode = null
@@ -74,20 +83,23 @@ class ApiSupervisor {
     fs.mkdirSync(this.paths.logsDir, { recursive: true })
     truncateIfOver(this.paths.apiLog, config.LOG_MAX_BYTES)
     const out = fs.openSync(this.paths.apiLog, 'a')
+    const env = {
+      ...process.env,
+      FINORA_DESKTOP_DATA_DIR: this.paths.dataDir,
+      FINORA_DESKTOP_SHUTDOWN_TOKEN: this.token,
+      FINORA_DESKTOP_PORT: String(config.LISTEN_PORT),
+      // The window's requests say Host: <origin port>; the API accepts that one too.
+      FINORA_DESKTOP_ORIGIN_PORT: String(config.ORIGIN_PORT),
+    }
+    delete env.FINORA_DESKTOP_RESTORED // only this launch may say it, never an inherited value
+    if (this.restored) env.FINORA_DESKTOP_RESTORED = '1'
     try {
       this.logStart = fs.fstatSync(out).size
       this.child = spawn(launcher, [], {
         cwd: this.imageDir,
         windowsHide: true,
         stdio: ['ignore', out, out],
-        env: {
-          ...process.env,
-          FINORA_DESKTOP_DATA_DIR: this.paths.dataDir,
-          FINORA_DESKTOP_SHUTDOWN_TOKEN: this.token,
-          FINORA_DESKTOP_PORT: String(config.LISTEN_PORT),
-          // The window's requests say Host: <origin port>; the API accepts that one too.
-          FINORA_DESKTOP_ORIGIN_PORT: String(config.ORIGIN_PORT),
-        },
+        env,
       })
     } finally {
       fs.closeSync(out) // the child keeps its own copy of the handle
@@ -121,7 +133,7 @@ class ApiSupervisor {
   }
 
   /** Resolves when healthy; rejects when the API exits first or the time runs out. */
-  async waitHealthy(timeoutMs = config.HEALTH_TIMEOUT_MS) {
+  async waitHealthy(timeoutMs = this.restored ? RESTORED_HEALTH_TIMEOUT_MS : config.HEALTH_TIMEOUT_MS) {
     const deadline = Date.now() + timeoutMs
     while (Date.now() < deadline) {
       if (this.exited) throw new Error(`the API exited with code ${this.exitCode} before it was healthy`)
@@ -159,14 +171,36 @@ class ApiSupervisor {
    * Kills the API tree only while the API has not exited (a finished pid may
    * belong to someone else now), then the PostgreSQL a hard kill leaves behind.
    * That PostgreSQL stays when another live API holds the data lock.
+   *
+   * `atExit` is for the exit handlers: after a stop that could not read postmaster.pid for the whole
+   * wait, they look once and do not wait for it again, with every window already hidden.
    */
-  killLeftoversSync() {
+  killLeftoversSync({ atExit = false } = {}) {
     if (this.child && !this.exited && this.child.pid) {
       this.log(`API TREE KILL pid=${this.child.pid} ok=${killTreeSync(this.child.pid)}`)
     }
     // The lock of our API, just killed or just ended, can take a moment to be released.
     if (this.child) waitForDataLock(this.paths.pgdata)
-    killPostgresFromPidFile(this.paths.pgdata, this.log)
+    let unread = false
+    const deps = {
+      readFileSync: (file, encoding) => {
+        unread = false
+        try {
+          return fs.readFileSync(file, encoding)
+        } catch (error) {
+          unread = error.code !== 'ENOENT'
+          throw error
+        }
+      },
+      ...(atExit && this.postmasterUnread ? { clock: NO_WAIT } : {}),
+    }
+    let state = null
+    try {
+      state = stopPostgresFromPidFile(this.paths.pgdata, this.log, deps).state
+    } catch {
+      // best effort: this also runs from an exit handler, which must not throw
+    }
+    if (!atExit) this.postmasterUnread = state === 'failed' && unread
   }
 }
 
