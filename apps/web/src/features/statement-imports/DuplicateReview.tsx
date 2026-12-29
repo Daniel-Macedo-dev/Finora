@@ -39,8 +39,10 @@ export default function DuplicateReview({
   const possible = item.duplicateStatus === 'POSSIBLE_DUPLICATE'
   const withinFile = item.duplicateStatus === 'DUPLICATE_WITHIN_FILE'
   const repeatedRow = withinFile && !item.externalId
-  // An imported or undone row can no longer be skipped.
-  const canSkip = possible || (repeatedRow && item.status !== 'IMPORTED' && item.status !== 'UNDONE')
+  // A repeated row already left out, imported or undone has nothing to skip.
+  const canSkip =
+    possible ||
+    (repeatedRow && item.included && item.status !== 'IMPORTED' && item.status !== 'UNDONE')
   const match = item.matchedTransaction
   const { held, unconfirmed } = useSaveHold(patchItem.isPending)
 

@@ -79,6 +79,12 @@ describe('review of a repeated row without a bank id', () => {
 
     expect(buttons()).toEqual(['Fechar'])
   })
+
+  it('offers nothing to skip once the row is already left out', () => {
+    open({ included: false })
+
+    expect(buttons()).toEqual(['Fechar'])
+  })
 })
 
 it('keeps the text and the single button for a repeated bank id', () => {
