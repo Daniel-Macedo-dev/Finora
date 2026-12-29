@@ -3,7 +3,7 @@
  * state here; its sizes and themes come with it.
  */
 import type { Locator, Page } from '@playwright/test'
-import { answer, paged, person, PUBLIC, SIGNED_IN, TODAY, totals, type Replies } from './screens.ts'
+import { answer, named, paged, person, PUBLIC, SIGNED_IN, TODAY, totals, type Replies } from './screens.ts'
 
 export interface ScreenState {
   page: string
@@ -25,7 +25,7 @@ const failed = { status: 400, body: { status: 400, detail: 'Falha inventada para
 
 const refused = (detail: string) => ({ status: 409, body: { status: 409, detail } })
 
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).first()
+const button = (page: Page, name: string) => page.getByRole('button', { name: named(page, name), exact: true }).first()
 
 const press = (...names: string[]) => async (page: Page) => {
   for (const name of names) await button(page, name).click()
@@ -114,7 +114,7 @@ function settingsState(
     steps: async (page) => {
       await steps?.(page)
       // What the state shows, and what stands above its section, in place before scrolling.
-      await page.getByText(requires).first().waitFor()
+      await page.getByText(typeof requires === 'string' ? named(page, requires) : requires).first().waitFor()
       await page.getByText('Alimentação').first().waitFor()
       await toTop(page, `#settings-${section}`)
     },
@@ -498,7 +498,7 @@ const CLICKED: ScreenState[] = [
     'Este nome inventado já existe.',
     async (page) => {
       await press('Renomear Alimentação')(page)
-      await fill(page, { 'Novo nome de Alimentação': 'Mercado' })
+      await fill(page, { [named(page, 'Novo nome de Alimentação')]: 'Mercado' })
       await press('Salvar nome')(page)
     },
     { 'PUT /categories/1': refused('Este nome inventado já existe.') },

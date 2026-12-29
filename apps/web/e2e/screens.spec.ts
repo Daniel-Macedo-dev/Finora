@@ -8,6 +8,8 @@ import {
   BUILD_ORIGIN,
   differingPixels,
   inFlight,
+  LONG_STARTS,
+  named,
   openPage,
   OUTPUT,
   settled,
@@ -89,6 +91,35 @@ if (process.env.VISUAL_QA) {
       }
     }
   }
+
+  // The same states with every typed text as long as the API takes it: measured
+  // and reported, nothing fails over what is found.
+  for (const state of STATES.filter(showsTypedText)) {
+    const size = SIZES[0]
+    const viewport = `${size.width}x${size.height}`
+    test(`${state.page} ${state.state} ${viewport} light long-names`, async ({ browser }, info) => {
+      const unknown = new Set<string>()
+      const errors: string[] = []
+      const contexts: BrowserContext[] = []
+      try {
+        const { page, png } = await capture(browser, state, size, 'light', BUILD, contexts, unknown, errors, true)
+        const name = `${state.page}-${state.state}-${viewport}-light-long-names`
+        mkdirSync(join(OUTPUT, 'after'), { recursive: true })
+        writeFileSync(join(OUTPUT, 'after', `${name}.png`), png)
+        const found: Findings = { image: `../after/${name}.png`, ...(await measure(page, LONG_STARTS)) }
+        await info.attach('screen', { body: JSON.stringify(found), contentType: 'application/json' })
+      } finally {
+        await Promise.all(contexts.map((context) => context.close()))
+        expect.soft([...unknown], `API calls without made-up data: ${[...unknown].join(', ')}`).toEqual([])
+        expect.soft(errors, `page errors: ${errors.map((error) => error.split('\n')[0]).join(' | ')}`).toEqual([])
+      }
+    })
+  }
+}
+
+/** Signed in, with data: not a whole page that failed, is empty or is still loading. */
+function showsTypedText({ state, signedIn }: ScreenState) {
+  return (signedIn ?? true) && !/^(error|loading|first-use)$|(^|-)empty/.test(state)
 }
 
 /** Takes a state of one build to the screen and shoots it once it is still. */
@@ -101,9 +132,10 @@ async function capture(
   contexts: BrowserContext[],
   unknown: Set<string>,
   errors: string[],
+  long = false,
 ) {
   const signedIn = state.signedIn ?? true
-  const page = await openPage(browser, { size, scheme, signedIn, replies: state.replies, build }, unknown)
+  const page = await openPage(browser, { size, scheme, signedIn, replies: state.replies, build, long }, unknown)
   contexts.push(page.context())
   page.on('pageerror', (error) => errors.push(error.message))
   // The fixed clock runs the timers itself and only logs what they throw. This
@@ -139,18 +171,21 @@ async function capture(
     // No step until the page it starts from is done, so that a click never
     // races data that is still arriving.
     const start = STATES.find((other) => other.state === 'loaded' && other.path === state.path)!
-    await settled(page, `${start.page} loaded`, start.requires, waiting, shoot)
+    await settled(page, `${start.page} loaded`, shown(page, start.requires), waiting, shoot)
     await state.steps(page)
     // A whole page is shot from its top, or the sticky header lands in the middle of it.
     if (state.whole) await page.evaluate(() => window.scrollTo(0, 0))
   }
-  const png = await settled(page, `${state.page} ${state.state}`, state.requires, waiting, shoot)
+  const png = await settled(page, `${state.page} ${state.state}`, shown(page, state.requires), waiting, shoot)
   return { page, png }
 }
 
+/** The text that proves a state drew, as this page shows it. */
+const shown = (page: Page, proof: string | RegExp) => (typeof proof === 'string' ? named(page, proof) : proof)
+
 /** What a person would otherwise have to look for in the picture. */
-function measure(page: Page): Promise<Omit<Findings, 'image' | 'before'>> {
-  return page.evaluate(() => {
+function measure(page: Page, longStarts?: string[]): Promise<Omit<Findings, 'image' | 'before'>> {
+  return page.evaluate((longStarts) => {
     const root = document.documentElement
     const name = (element: Element) => {
       const classes = [...element.classList].slice(0, 2).map((part) => `.${part}`).join('')
@@ -159,7 +194,7 @@ function measure(page: Page): Promise<Omit<Findings, 'image' | 'before'>> {
     }
     /** Ten names at most: past that the picture has to be opened anyway. */
     const shortened = (names: string[]) =>
-      names.length > 10 ? [...names.slice(0, 10), `and ${names.length - 10} more`] : names
+      !longStarts && names.length > 10 ? [...names.slice(0, 10), `and ${names.length - 10} more`] : names
     const sideways = (element: Element) => Math.max(0, element.scrollWidth - element.clientWidth)
 
     const dialog = [...document.querySelectorAll('dialog[open]')].at(-1)
@@ -170,6 +205,9 @@ function measure(page: Page): Promise<Omit<Findings, 'image' | 'before'>> {
 
     const cut: Element[] = []
     const outside: Element[] = []
+    const ellipsis: Element[] = []
+    // What a hard cut hides, to tell a lost line from a few stray pixels.
+    const hidden = new Map<Element, string>()
     for (const element of document.body.querySelectorAll('*')) {
       if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
       if (element.closest('.visually-hidden')) continue
@@ -177,13 +215,22 @@ function measure(page: Page): Promise<Omit<Findings, 'image' | 'before'>> {
       // A pixel or less is text kept for screen readers.
       if (box.width <= 1 || box.height <= 1) continue
       const style = getComputedStyle(element)
-      if (
-        ['hidden', 'clip'].includes(style.overflowX)
+      const wide = ['hidden', 'clip'].includes(style.overflowX)
         && element.clientWidth > 1
         && element.scrollWidth > element.clientWidth
-        && element.textContent?.trim()
-      ) {
-        cut.push(element)
+      // With long names, lines lost below count too; a pixel is rounding.
+      const tall = longStarts !== undefined
+        && ['hidden', 'clip'].includes(style.overflowY)
+        && element.clientHeight > 1
+        && element.scrollHeight > element.clientHeight + 1
+      if ((wide || tall) && element.textContent?.trim()) {
+        const meant = longStarts !== undefined
+          && (style.getPropertyValue('-webkit-line-clamp') !== 'none' || (!tall && style.textOverflow === 'ellipsis'))
+        ;(meant ? ellipsis : cut).push(element)
+        if (longStarts) {
+          const beyond = [wide ? `${sideways(element)}px at the side` : '', tall ? `${element.scrollHeight - element.clientHeight}px below` : '']
+          hidden.set(element, ` (${beyond.filter(Boolean).join(', ')})`)
+        }
       }
 
       // Parked past the top or the left on purpose, as the skip link is.
@@ -278,9 +325,15 @@ function measure(page: Page): Promise<Omit<Findings, 'image' | 'before'>> {
         page: sideways(root),
         dialog: dialog ? Math.max(0, ...scrollers.map(sideways), sideways(dialog)) : null,
       },
-      cut: shortened(cut.map(name)),
+      cut: shortened(cut.map((element) => `${name(element)}${hidden.get(element) ?? ''}`)),
       outside: shortened(outermost.map(name)),
       focus,
+      ...(longStarts && {
+        long: {
+          ellipsis: ellipsis.map(name),
+          onScreen: longStarts.some((start) => document.body.innerText.toLowerCase().includes(start.toLowerCase())),
+        },
+      }),
     }
-  })
+  }, longStarts)
 }
