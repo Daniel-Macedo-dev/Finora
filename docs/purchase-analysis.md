@@ -33,7 +33,8 @@ está em dólares.
 - `monthlyCommitments` — recorrentes ativos do próximo mês, pela moeda do
   compromisso, sem as datas puladas ou estornadas nem as de cartão que já são
   uma compra (as parcelas estão no cartão), e com cada data reagendada no mês
-  para onde foi;
+  para onde foi. Um recorrente de cartão parcelado conta, em cada data, uma
+  parcela (a primeira), e fica de fora se o valor não dá para dividir;
 - `cardOutstanding` — obrigações de cartão, com cobranças e pagamentos
   compensados **dentro** de cada moeda;
 - `nextMonthCardInstallments` — parcelas da fatura do próximo mês, pela moeda do

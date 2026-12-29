@@ -20,6 +20,7 @@ import com.finora.api.common.money.CurrencyTotals;
 import com.finora.api.common.money.MoneyRules;
 import com.finora.api.creditcard.CreditCard;
 import com.finora.api.creditcard.CreditCardRepository;
+import com.finora.api.creditcard.installment.InstallmentAllocator;
 import com.finora.api.identity.CurrentUserProvider;
 import com.finora.api.settings.SettingsService;
 import com.finora.api.transaction.PaymentMethod;
@@ -176,6 +177,10 @@ public class CommitmentService {
      * entry was converted into one, is left out: its installments belong to
      * the card figures.
      *
+     * <p>Each date of a card bill in installments counts the first one only,
+     * what one invoice is charged. An amount too small to be split is left
+     * out, as in the forecast.
+     *
      * <p>Commitments settle in their own denomination, so a single scalar would
      * add a dollar subscription to a real one. The grouping is left to the
      * caller, and the occurrence rows of all bills are read in one query.
@@ -208,8 +213,18 @@ public class CommitmentService {
                     .collect(Collectors.toSet());
             int count = dates.size();
             if (count > 0) {
+                BigDecimal charge = commitment.getAmount();
+                if (commitment.getTargetKind() == RecurrenceTarget.CREDIT_CARD_PURCHASE
+                        && commitment.getInstallmentCount() > 1) {
+                    try {
+                        charge = InstallmentAllocator.allocate(charge,
+                                commitment.getInstallmentCount(), commitment.getCurrency()).get(0);
+                    } catch (IllegalArgumentException tooSmall) {
+                        continue;
+                    }
+                }
                 entries.add(new com.finora.api.common.money.CurrencyTotals.Entry(
-                        commitment.getAmount().multiply(BigDecimal.valueOf(count)),
+                        charge.multiply(BigDecimal.valueOf(count)),
                         commitment.getCurrency()));
             }
         }
