@@ -130,8 +130,8 @@ function showError(text) {
   for (const other of [loading, main]) if (alive(other)) other.close()
 }
 
-/** The app window: the web build served by the API, on the fixed origin. */
-function showMain({ onShown, onLoadFailed }) {
+/** The app window: the web build served by the API, on the fixed origin. Only it gets a preload. */
+function showMain({ onShown, onLoadFailed, preload }) {
   main = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -142,7 +142,7 @@ function showMain({ onShown, onLoadFailed }) {
     autoHideMenuBar: true,
     show: false,
     backgroundColor: background(),
-    webPreferences: SECURE,
+    webPreferences: preload ? { ...SECURE, preload } : SECURE,
   })
   const contents = main.webContents
   main.on('page-title-updated', (event) => event.preventDefault()) // the title stays "Finora"

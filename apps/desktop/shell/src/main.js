@@ -3,13 +3,16 @@
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
-const { app, Menu, session, shell } = require('electron')
+const { app, dialog, ipcMain, Menu, session, shell } = require('electron')
 
 const { coldBackup } = require('./backup')
+const { EXTENSION } = require('./backupFormat')
 const config = require('./config')
 const { decideStartup } = require('./guard')
 const { createLogger } = require('./logger')
 const messages = require('./messages')
+const { isOwnOrigin } = require('./navigation')
+const { createOperationLock } = require('./operation')
 const { checkListenPort } = require('./port')
 const { stopPostgresFromPidFile } = require('./processes')
 const { removeElectronShortcut } = require('./startMenu')
@@ -24,7 +27,7 @@ const windows = require('./windows')
 // a dev run and the installed app share the same profile.
 app.setName('Finora')
 app.setAppUserModelId('br.com.finora.desktop') // the appId of electron-builder.yml, as on the Start menu shortcut
-app.setPath('userData', path.join(app.getPath('appData'), 'Finora'))
+app.setPath('userData', config.profileDir(app.getPath('appData')))
 // The window keeps the fixed origin, but connects to the port the API listens on. Must be set before ready.
 app.commandLine.appendSwitch('host-resolver-rules', config.HOST_RESOLVER_RULES)
 
@@ -35,6 +38,83 @@ let supervisor = null
 let shuttingDown = false
 let shutdownDone = false
 let updater = null
+
+// The one place that receives the backup copy and the restore, before `start` runs. Each is a
+// function whose promise settles when its operation is over (its result closed, or cancelled);
+// `restore` gets { startDir }. Nothing of them is offered until both are here.
+const flows = { backup: null, restore: null }
+module.exports = { flows }
+const hasFlows = () => typeof flows.backup === 'function' && typeof flows.restore === 'function'
+const operation = createOperationLock()
+const PAGE_CHANNEL = 'finora:operation' // also in preload.js
+
+/** Runs one of the flows, unless a copy, a restore or an update is under way. */
+async function runFlow(name, options) {
+  const release = operation.begin()
+  if (!release) {
+    const box = { type: 'info', title: 'Finora', message: messages.operationBusy }
+    const win = windows.getMain()
+    return win ? dialog.showMessageBox(win, box) : dialog.showMessageBox(box)
+  }
+  try {
+    await flows[name](...(options ? [options] : []))
+  } catch (error) {
+    log(`${name.toUpperCase()} FLOW FAILED ${error?.message ?? error}`)
+  } finally {
+    release()
+    rebuildMenu() // a restore may have left a safety copy
+  }
+}
+
+let shownMain = null // the app window that was last shown
+let errorShown = false // the error window replaced the others, until the app ends
+
+/**
+ * Windows puts the application menu on every open window, also on those that removed theirs: after
+ * the start it is set only while the app window is the one up.
+ */
+function rebuildMenu() {
+  const win = windows.getMain()
+  if (errorShown || !win || win !== shownMain) return
+  Menu.setApplicationMenu(buildMenu())
+}
+
+function showError(text) {
+  errorShown = true // before the app window, which closes later, is gone
+  windows.showError(text)
+}
+
+const startBackup = () => runFlow('backup')
+const startRestore = (startDir) => runFlow('restore', { startDir })
+
+/** A request of the page (preload.js): accepted only from the app's own page, in the app window. */
+function onPageRequest(event, ...request) {
+  const [name] = request
+  const win = windows.getMain()
+  const frame = event.senderFrame
+  const accepted =
+    win !== null &&
+    event.sender === win.webContents &&
+    Boolean(frame) &&
+    frame.parent === null &&
+    isOwnOrigin(frame.url) &&
+    request.length === 1 &&
+    (name === 'backup' || name === 'restore')
+  if (!accepted) return log('PAGE REQUEST REFUSED')
+  if (name === 'backup') startBackup()
+  else startRestore()
+}
+
+/** Whether the safety folder holds a safety copy that "the data of before" could restore. */
+function hasSafetyCopy() {
+  try {
+    const entries = fs.readdirSync(paths.safetyDir, { withFileTypes: true })
+    return entries.some((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(EXTENSION))
+  } catch (error) {
+    if (error.code !== 'ENOENT') log(`SAFETY FOLDER NOT READ ${error.message}`)
+    return false
+  }
+}
 
 function stopApi() {
   return supervisor ? supervisor.stop() : Promise.resolve()
@@ -87,10 +167,23 @@ function restrictPermissions() {
   )
 }
 
+function fileMenu() {
+  const quit = { label: messages.menu.quit, click: () => app.quit() }
+  if (!hasFlows()) return [quit]
+  const before = { label: messages.menu.restoreBefore, click: () => startRestore(paths.safetyDir) }
+  return [
+    { label: messages.menu.backup, click: () => startBackup() },
+    { label: messages.menu.restore, click: () => startRestore() },
+    ...(hasSafetyCopy() ? [before] : []),
+    { type: 'separator' },
+    quit,
+  ]
+}
+
 function buildMenu() {
   const version = app.getVersion()
   return Menu.buildFromTemplate([
-    { label: messages.menu.file, submenu: [{ label: messages.menu.quit, click: () => app.quit() }] },
+    { label: messages.menu.file, submenu: fileMenu() },
     {
       label: messages.menu.help,
       submenu: [
@@ -106,7 +199,7 @@ function buildMenu() {
 /** Shows the error window and records why. The API is not running in these cases. */
 function refuse(logLine, text) {
   log(logLine)
-  windows.showError(text)
+  showError(text)
 }
 
 async function start() {
@@ -118,7 +211,13 @@ async function start() {
   }
 
   restrictPermissions()
-  updater = createUpdater({ log, getWindow: windows.getMain, beforeInstall: stopApiForInstall })
+  updater = createUpdater({
+    log,
+    getWindow: windows.getMain,
+    beforeInstall: stopApiForInstall,
+    operation: hasFlows() ? operation : undefined,
+  })
+  if (hasFlows()) ipcMain.on(PAGE_CHANNEL, onPageRequest)
   Menu.setApplicationMenu(buildMenu())
   windows.showLoading()
 
@@ -200,7 +299,7 @@ async function startData({ version, verdict, lastRunVersion, started }) {
   } catch (error) {
     if (shuttingDown) return
     log(`API START FAILED ${error.message}`)
-    windows.showError(supervisor.refusedByDataLock() ? messages.dataInUse : messages.startFailed(paths.logsDir))
+    showError(supervisor.refusedByDataLock() ? messages.dataInUse : messages.startFailed(paths.logsDir))
     return stopApi()
   }
   if (shuttingDown) return
@@ -215,14 +314,17 @@ async function startData({ version, verdict, lastRunVersion, started }) {
   if (supervisor.exited) return supervisor.onUnexpectedExit()
 
   windows.showMain({
+    preload: hasFlows() ? path.join(__dirname, 'preload.js') : undefined,
     onShown: () => {
       log(`MAIN WINDOW OPEN version=${version} ms=${Date.now() - started}`)
+      shownMain = windows.getMain()
+      if (hasFlows()) rebuildMenu() // a flow may have ended before there was a window for it
       updater.init()
       updater.scheduleAutoCheck()
     },
     onLoadFailed: (error) => {
       log(`MAIN WINDOW LOAD FAILED ${error.message}`)
-      windows.showError(messages.loadFailed(paths.logsDir))
+      showError(messages.loadFailed(paths.logsDir))
     },
   })
 }
