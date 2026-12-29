@@ -419,6 +419,28 @@ test('after a restore that the next start finishes, the old safety copies go too
   assert.deepEqual(oldOnes(w), [OLD[1], OLD[2], OLD[3], CHOSEN].sort())
 })
 
+test('the safety copy of the restore record stays, also when it cannot be seen for the result', async (t) => {
+  let now = 0
+  const w = await withOldCopies(t, { clock: { now: () => now, sleep: (ms) => void (now += ms) } })
+  // One older than all the others: the rules still take it.
+  const older = 'Finora-antes-de-restaurar-2019-01-01-000000.finora'
+  fs.copyFileSync(path.join(w.paths.safetyDir, OLD[0]), path.join(w.paths.safetyDir, older))
+  w.before = w.safetyFiles()
+  const safetyCopy = path.join(w.paths.safetyDir, OLD[0])
+  writeRecord(w.paths.recordFile, record('erased', { createdAt: w.createdAt, safetyCopy }))
+  const { statSync } = fs
+  t.mock.method(fs, 'statSync', (file, ...rest) => {
+    const gaveUp = w.logs.some((line) => line.startsWith('RESTORE SAFETY COPY NOT FOUND'))
+    if (file === safetyCopy && !gaveUp) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' })
+    return statSync(file, ...rest)
+  })
+
+  const result = await w.run.recover()
+
+  assert.deepEqual([result.text, result.safetyCopy], ['T12', null])
+  assert.deepEqual(oldOnes(w), [...OLD, CHOSEN].sort())
+})
+
 test('after a restore that did not work, no safety copy goes', async (t) => {
   for (const [name, setUp, text] of [
     ['the restored app fails', (w) => (w.apiStart = async (restored) => restored && Promise.reject(new Error('x'))), 'T11'],

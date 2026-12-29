@@ -6,8 +6,10 @@
 
 const fs = require('node:fs')
 const fsp = require('node:fs/promises')
+const path = require('node:path')
 
 const { listSafetyCopies, makeBackup, safetyCopiesToDelete } = require('./backupMake')
+const config = require('./config')
 const messages = require('./messages')
 const { readRecord } = require('./restoreRecord')
 const { createRestoreSwap } = require('./restoreSwap')
@@ -102,15 +104,20 @@ function createRestoreRun({ paths, appVersion, profileDir, log, api, session, ui
   }
 
   /** Only after a restore that worked. A failure here changes nothing: it is logged. */
-  async function deleteOldCopies({ createdAt, safetyCopy }, copyPath) {
+  async function deleteOldCopies({ createdAt }, copyPath) {
     try {
+      // From the record, not the result: that one leaves out a safety copy it could not see.
+      const { record } = readRecord(paths.recordFile)
+      if (!record) throw new Error('the restore record cannot be read')
+      // By name, which needs no look at the file.
+      const safetyName = record.safetyCopy && path.basename(record.safetyCopy).toLowerCase()
       const copies = await listSafetyCopies(paths.safetyDir, appVersion)
       // The restored copy, also after an interruption, when its path is not known.
       const keep = copies.filter((copy) => copy.createdAt === createdAt).map((copy) => copy.path)
-      keep.push(safetyCopy)
       // A path in `keep` that cannot be found would keep every copy.
       if (copyPath && fs.existsSync(copyPath)) keep.push(copyPath)
       for (const file of safetyCopiesToDelete(copies, { now: new Date(), keep })) {
+        if (path.basename(file).toLowerCase() === safetyName) continue
         try {
           await fsp.rm(file)
           log(`SAFETY COPY DELETED ${file}`)
