@@ -758,9 +758,51 @@ Além do carregado, os estados de entrada, perfil, avisos e relatórios são:
   "Observações" aberto e com erro, erro na comparação dos seis meses, cotação
   ausente e aviso de código de recuperação (também no Início, `dashboard`).
 
-O teste **falha** só quando o texto exigido pelo estado não aparece (ou um passo
+O teste **falha** quando o texto exigido pelo estado não aparece (ou um passo
 não acontece), quando o aplicativo faz uma chamada que a API de mentira não
-conhece (a mensagem diz método e caminho) ou quando há um erro de página.
+conhece (a mensagem diz método e caminho), quando há um erro de página e quando
+algo, na tela deste build:
+
+- rola para o lado, a página ou o diálogo aberto (`sideways scroll`);
+- tem o texto cortado na horizontal (`cut text`);
+- fica fora da janela (`outside the window`).
+
+Não são medidos o texto cortado para baixo (altura fixa, `line-clamp`) nem o
+texto cortado dentro de um campo ou `select`.
+
+A mensagem diz a página, o estado, qual dos três e o elemento. Ela vai numa
+linha só, que é a que o relatório guarda.
+
+**Nomes longos.** Cada estado de quem está com a sessão aberta e mostra dados
+(fora os de erro, vazio, carregando e primeiro uso) tem mais um teste, só em
+1000x700 claro, com o título terminado em `long-names`. Nele, todo texto que uma
+pessoa digita (nomes, descrições, lojas, observações) começa como nos dados de
+sempre e segue até o limite da API, uns sem nenhum espaço a mais e outros em
+palavras. Um texto novo nos dados inventados precisa entrar em `PERSON_TEXTS`
+(`screens.ts`), com o limite do campo. O teste da página carregada (`loaded`)
+também exige um texto longo visível, para uma tela de erro não passar; as
+páginas que não mostram texto digitado estão em `NO_TYPED_TEXT`, com o motivo.
+Para rodar só eles:
+
+```bash
+npm --prefix apps/web run shots -- --grep long-names
+```
+
+O relatório deles é `report/long-names.md`, com os totais e os elementos, e com
+os cortes que terminam em "…" à parte; eles não entram no `report.md`.
+
+**As duas listas**, em `apps/web/e2e/screen-states.ts`, cada entrada com o
+motivo:
+
+- `ELLIPSIS`: os elementos que terminam um texto em "…" de propósito, por
+  seletor CSS e nunca por página. Vale para todos os testes de captura. O corte
+  só passa se o elemento casa com um seletor **e** termina mesmo em "…"
+  (`text-overflow: ellipsis` ou `line-clamp`); qualquer outro corte falha.
+- `KNOWN_FAULTS`: falhas de hoje aceitas por enquanto, por página, estado, qual
+  dos três e elemento (escrito como a mensagem o nomeia). Vale só para os testes
+  `long-names`. Uma falha listada que deixou de acontecer faz o teste falhar, e
+  uma entrada de página e estado sem teste `long-names` para a execução. Está
+  vazia.
 
 Para escolher o que rodar, vale o filtro do próprio Playwright:
 
@@ -788,8 +830,10 @@ screens.spec.ts › accounts loaded 1280x800 light
 - `report/report.md`: o resumo **desta execução**, também dito no console. Por
   captura: rolagem lateral da página e do diálogo aberto, texto cortado,
   elementos fora da janela, se o elemento com foco tem anel visível e a
-  diferença para o antes. São medições para olhar: nenhuma falha o teste. Quando
-  nenhum teste roda (como em `--list`), o relatório anterior fica como está.
+  diferença para o antes. A rolagem, o corte e o que está fora da janela falham
+  o teste, como acima; o foco e a diferença são só para olhar. O relatório lista
+  todo corte, inclusive os permitidos por `ELLIPSIS`. Quando nenhum teste roda
+  (como em `--list`), o relatório anterior fica como está.
 
 "Anel visível" é algo que o foco acrescenta: `outline`, `box-shadow`, borda ou
 fundo do elemento (ou, em um campo, da moldura que o envolve) que não aparecem

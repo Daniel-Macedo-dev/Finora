@@ -3,7 +3,7 @@
  * state here; its sizes and themes come with it.
  */
 import type { Locator, Page } from '@playwright/test'
-import { answer, paged, person, PUBLIC, SIGNED_IN, TODAY, totals, type Replies } from './screens.ts'
+import { answer, named, paged, person, PUBLIC, SIGNED_IN, TODAY, totals, type Replies } from './screens.ts'
 
 export interface ScreenState {
   page: string
@@ -20,12 +20,42 @@ export interface ScreenState {
   requires: string | RegExp
 }
 
+/**
+ * Elements that end a text in "…" on purpose, by selector and never by page.
+ * Such a cut passes only while the element really ends in "…".
+ */
+export const ELLIPSIS: Record<string, string> = {
+  'span.cc-cat-name': 'category of an invoice line, kept to one line',
+  'span.si-history-file': 'file name in the import history, whole in its title',
+  'span.si-history-account': 'account in the import history, one column of a row',
+  'span.tx-description': 'description of a transaction, one line per row',
+  'span.tx-category': 'category of a transaction, one column of a row',
+}
+
+/**
+ * Faults of today, accepted for now, in the long-names tests. `element` is
+ * written as the failure names it. An entry that no longer happens fails.
+ */
+export const KNOWN_FAULTS: Array<{
+  page: string
+  state: string
+  fault: 'sideways scroll' | 'cut text' | 'outside the window'
+  element: string
+  reason: string
+}> = []
+
+/** Pages whose `loaded` state has no typed text to show. */
+export const NO_TYPED_TEXT: Record<string, string> = {
+  'exchange-rates': 'currencies, dates and quotations only',
+  'offline-sync': 'with no offline copy unlocked it shows fixed text only',
+}
+
 /** A failure the app does not try again on its own, so the screen shows it at once. */
 const failed = { status: 400, body: { status: 400, detail: 'Falha inventada para a captura.' } }
 
 const refused = (detail: string) => ({ status: 409, body: { status: 409, detail } })
 
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).first()
+const button = (page: Page, name: string) => page.getByRole('button', { name: named(page, name), exact: true }).first()
 
 const press = (...names: string[]) => async (page: Page) => {
   for (const name of names) await button(page, name).click()
@@ -114,7 +144,7 @@ function settingsState(
     steps: async (page) => {
       await steps?.(page)
       // What the state shows, and what stands above its section, in place before scrolling.
-      await page.getByText(requires).first().waitFor()
+      await page.getByText(typeof requires === 'string' ? named(page, requires) : requires).first().waitFor()
       await page.getByText('Alimentação').first().waitFor()
       await toTop(page, `#settings-${section}`)
     },
@@ -498,7 +528,7 @@ const CLICKED: ScreenState[] = [
     'Este nome inventado já existe.',
     async (page) => {
       await press('Renomear Alimentação')(page)
-      await fill(page, { 'Novo nome de Alimentação': 'Mercado' })
+      await fill(page, { [named(page, 'Novo nome de Alimentação')]: 'Mercado' })
       await press('Salvar nome')(page)
     },
     { 'PUT /categories/1': refused('Este nome inventado já existe.') },

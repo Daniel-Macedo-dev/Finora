@@ -530,9 +530,88 @@ export type Replies = Record<string, Reply>
 /** The calls left unanswered on purpose: nothing waits for them. */
 const held = new WeakSet<Request>()
 
+/**
+ * The long-names variant: each text a person types starts as above and goes on
+ * to the limit of the API (the @Size of its field), unbroken or in words. A text
+ * alone in its list is unbroken, the harder case; what stands beside it, and the
+ * second of a pair, is in words.
+ */
+const PERSON_TEXTS: Array<[text: string, limit: number, words?: 'words']> = [
+  ['Alimentação', 60, 'words'],
+  ['Salário', 60],
+  ['Transporte', 60],
+  ['Reforma e manutenção da casa de praia da família no litoral', 60, 'words'],
+  ['Conta exemplo', 100],
+  ['Cartão exemplo', 100],
+  ['Cartão Internacional Platinum de Viagens e Compras da Família Exemplo', 100, 'words'],
+  ['Banco exemplo', 100, 'words'],
+  ['Reserva exemplo', 100],
+  ['Pessoa Exemplo', 100],
+  ['Bicicleta exemplo', 150],
+  ['Loja exemplo', 150],
+  ['Mercado exemplo', 200],
+  ['Aluguel exemplo', 200],
+  ['Compra exemplo', 200],
+  ['Crédito antigo exemplo', 200],
+  ['Passagem de ônibus', 200],
+  ['Conta de água exemplo', 200, 'words'],
+  ['Venda exemplo', 200],
+  ['extrato-exemplo.csv', 255],
+]
+
+const UNBROKEN = 'prolongamentoinventadosemnenhumespaco'
+const IN_WORDS = ' com um complemento inventado bem comprido'
+
+function long(text: string, limit: number, words: boolean): string {
+  const filler = words ? IN_WORDS : UNBROKEN
+  // The API trims what it saves, so a long text never ends in a space.
+  return (text + filler.repeat(Math.ceil(limit / filler.length))).slice(0, Math.max(limit, text.length)).replace(/ $/, 'o')
+}
+
+const TYPED = new RegExp(PERSON_TEXTS.map(([text]) => text).sort((a, b) => b.length - a.length).join('|'), 'g')
+
+/** Every typed text inside a string made long, also in what the app writes around it. */
+const lengthen = (value: string) =>
+  value.replace(TYPED, (found) => {
+    const [text, limit, words] = PERSON_TEXTS.find(([text]) => text === found)!
+    return long(text, limit, words !== undefined)
+  })
+
+/** An answer of the API with the typed texts made long. */
+function withLongNames(value: unknown): unknown {
+  if (typeof value === 'string') return lengthen(value)
+  if (Array.isArray(value)) return value.map(withLongNames)
+  if (value === null || typeof value !== 'object') return value
+  const record = value as Record<string, unknown>
+  return Object.fromEntries(Object.entries(record).map(([key, field]) => {
+    // New usernames take no space and 32 letters.
+    if (key === 'username') return [key, long(field as string, 32, false)]
+    // The data has no notes, and an option, a wish and a price show theirs.
+    if (key === 'notes' && field === null) return [key, long('Nota', 2000, !('kind' in record))]
+    // The two fares of a file share a description: the first one is in words.
+    if (record.sourceIndex === 1 && (key === 'description' || key === 'originalDescription')) {
+      return [key, long(field as string, 200, true)]
+    }
+    return [key, withLongNames(field)]
+  }))
+}
+
+/** How each long text starts, to tell whether one is on the screen. */
+export const LONG_STARTS = [
+  ...PERSON_TEXTS,
+  ['exemplo', 32] as const,
+  ['Nota', 2000] as const,
+  ['Nota', 2000, 'words'] as const,
+].map(([text, limit, words]) => long(text, limit, words !== undefined).slice(0, text.length + 8))
+
+const longPages = new WeakSet<Page>()
+
+/** A name a state looks for, as this page shows it. */
+export const named = (page: Page, name: string) => (longPages.has(page) ? lengthen(name) : name)
+
 export async function openPage(
   browser: Browser,
-  options: { size: Size; scheme: Scheme; signedIn: boolean; replies?: Replies; build?: string },
+  options: { size: Size; scheme: Scheme; signedIn: boolean; replies?: Replies; build?: string; long?: boolean },
   unknown: Set<string>,
 ) {
   const context = await browser.newContext({
@@ -544,6 +623,7 @@ export async function openPage(
     serviceWorkers: 'block',
   })
   if (options.build) await serveBuild(context, options.build)
+  const sent = (body: unknown) => (options.long ? withLongNames(body) : body)
   await context.route(
     (url) => url.pathname.startsWith('/api/'),
     async (route) => {
@@ -553,7 +633,7 @@ export async function openPage(
       const reply = options.replies?.[`${method} ${path}${search}`] ?? options.replies?.[`${method} ${path}`]
       if (reply?.hold) return void held.add(route.request())
       if (reply) {
-        return route.fulfill({ status: reply.status ?? 200, ...(reply.body === undefined ? {} : { json: reply.body }) })
+        return route.fulfill({ status: reply.status ?? 200, ...(reply.body === undefined ? {} : { json: sent(reply.body) }) })
       }
       // The two calls the app makes on its own that carry no data.
       if (['GET /auth/csrf', 'POST /notifications/sync'].includes(`${method} ${path}`)) {
@@ -563,10 +643,11 @@ export async function openPage(
       if (body === undefined) unknown.add(`${method} ${path}`)
       if (!options.signedIn) return route.fulfill({ status: 401, json: { status: 401 } })
       if (body === undefined) return route.fulfill({ status: 404, json: { status: 404 } })
-      return route.fulfill({ json: body })
+      return route.fulfill({ json: sent(body) })
     },
   )
   const page = await context.newPage()
+  if (options.long) longPages.add(page)
   await page.clock.setFixedTime(new Date(`${TODAY}T12:00:00-03:00`))
   return page
 }
@@ -689,6 +770,8 @@ export interface Findings {
   outside: string[]
   /** Null when nothing has the focus. */
   focus: { element: string; ring: boolean } | null
+  /** Only in the long-names tests, where `cut` leaves out what ends in "…". */
+  long?: { ellipsis: string[]; onScreen: boolean }
   /** Only with SHOTS_BEFORE. */
   before?: { pixels: number; where: string } | { missing: string }
 }
@@ -746,10 +829,13 @@ export default class ScreenReport implements Reporter {
   }
 
   onEnd() {
+    const sorted = [...this.results].sort(([a], [b]) => a.localeCompare(b))
+    const longNames = sorted.filter(([title]) => title.endsWith(' long-names'))
+    if (longNames.length) write('long-names.md', longReport(longNames))
     // Nothing ran (as with --list): the report of the last run stays.
-    if (this.results.size === 0) return
+    const all = sorted.filter(([title]) => !title.endsWith(' long-names'))
+    if (all.length === 0) return
     const before = beforeBuild()
-    const all = [...this.results].sort(([a], [b]) => a.localeCompare(b))
     const titles = (keep: (result: { found?: Findings; failure?: string }) => unknown) => {
       const names = all.filter(([, result]) => keep(result)).map(([title]) => title)
       return names.length ? `${names.length}: ${names.join('; ')}` : 'none'
@@ -784,9 +870,57 @@ export default class ScreenReport implements Reporter {
       ]),
       '',
     ].join('\n')
-    const file = join(OUTPUT, 'report', 'report.md')
-    mkdirSync(join(OUTPUT, 'report'), { recursive: true })
-    writeFileSync(file, text)
-    console.log(`screens: report in ${file}`)
+    write('report.md', text)
   }
+}
+
+function write(name: string, text: string) {
+  const file = join(OUTPUT, 'report', name)
+  mkdirSync(join(OUTPUT, 'report'), { recursive: true })
+  writeFileSync(file, text)
+  console.log(`screens: report in ${file}`)
+}
+
+/** What the long-names tests measured: totals, then each state with its elements. */
+function longReport(all: Array<[string, { found?: Findings; failure?: string }]>): string {
+  const states = all.map(([title, { found, failure }]) => ({
+    state: title.split(' ').slice(0, 2).join(' '),
+    found,
+    failure,
+    sideways: found && (found.sideways.page || found.sideways.dialog)
+      ? [`page ${found.sideways.page}px, dialog ${found.sideways.dialog === null ? 'not open' : `${found.sideways.dialog}px`}`]
+      : [],
+    cut: found?.cut ?? [],
+    outside: found?.outside ?? [],
+    ellipsis: found?.long?.ellipsis ?? [],
+  }))
+  type State = (typeof states)[number]
+  const count = (keep: (state: State) => unknown) => `${states.filter(keep).length} of ${states.length} states`
+  const names = (keep: (state: State) => unknown) => states.filter(keep).map((state) => state.state).join('; ') || 'none'
+  const section = (title: string, key: 'sideways' | 'cut' | 'outside' | 'ellipsis') => [
+    '',
+    `## ${title}: ${count((state) => state[key].length)}`,
+    ...states.filter((state) => state[key].length).flatMap((state) => [
+      '',
+      `### ${state.state} (${state[key].length})`,
+      ...state[key].map((element) => `- ${element}`),
+    ]),
+  ]
+  return [
+    '# Long names, 1000x700 light',
+    '',
+    `- fail (sideways, hard cut or outside): ${count((state) => state.sideways.length || state.cut.length || state.outside.length)}`,
+    `- sideways scroll: ${count((state) => state.sideways.length)}`,
+    `- text cut without "…": ${count((state) => state.cut.length)}`,
+    `- outside the window: ${count((state) => state.outside.length)}`,
+    `- cut with "…" (fails only on an element that is not listed): ${count((state) => state.ellipsis.length)}`,
+    `- did not reach the state: ${names((state) => state.failure && !state.found)}`,
+    `- no long text on the screen: ${names((state) => state.found && !state.found.long?.onScreen)}`,
+    ...states.filter((state) => state.failure).map((state) => `- ${state.state} FAILED: ${state.failure}`),
+    ...section('Sideways scroll', 'sideways'),
+    ...section('Text cut without "…"', 'cut'),
+    ...section('Outside the window', 'outside'),
+    ...section('Cut with "…"', 'ellipsis'),
+    '',
+  ].join('\n')
 }
