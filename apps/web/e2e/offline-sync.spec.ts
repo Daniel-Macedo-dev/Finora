@@ -1,7 +1,5 @@
-import { writeFile } from 'node:fs/promises'
-import {
-  expect, test, type BrowserContext, type ConsoleMessage, type Page, type Request, type Route,
-} from '@playwright/test'
+import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test'
+import { recordBrowserErrors } from './browser-errors.ts'
 import {
   expectHome, expectOfflineReady, expectSignOutReady, openGoTo, passRecoveryCodeStep, submitLogin, uniqueIdentity,
   type TestIdentity,
@@ -19,6 +17,8 @@ import {
  */
 
 const OFFLINE_PASSWORD = 'senha-offline-sintetica'
+
+recordBrowserErrors()
 
 async function registerAndEnableVault(page: Page, identity: TestIdentity): Promise<void> {
   await page.goto('/register')
@@ -84,34 +84,6 @@ async function unlockIfLocked(page: Page): Promise<void> {
 async function visit(page: Page, path: string): Promise<void> {
   await page.goto(path)
   await unlockIfLocked(page)
-}
-
-/**
- * Collects the browser's errors into `lines`. Requests are watched on the
- * context: that is the only place where the ones made by the service worker are
- * reported. Nothing typed goes in: no query string, fragment or exception
- * message.
- */
-function recordBrowserErrors(context: BrowserContext, page: Page, lines: string[]): void {
-  const bare = (url: string) => url.split(/[?#]/)[0]
-  page.on('console', (message: ConsoleMessage) => {
-    if (message.type() !== 'error') return
-    const { url, line } = message.location()
-    lines.push(`console: ${message.text()} (${bare(url)}:${line + 1})`)
-  })
-  page.on('pageerror', (error: Error) => {
-    // The stack starts with the message, which is cut out before keeping the frames.
-    const frames = (error.stack ?? '')
-      .replace(error.message, '')
-      .split('\n')
-      .filter((frame) => /^\s+at /.test(frame))
-      .map((frame) => frame.replace(/[?#].*?(?=(:\d+){2}\)?$)/, ''))
-    lines.push([`pageerror: ${error.name}`, ...frames].join('\n'))
-  })
-  context.on('requestfailed', (request: Request) => {
-    const origin = request.serviceWorker() ? 'service worker' : 'page'
-    lines.push(`requestfailed (${origin}): ${bare(request.url())} ${request.failure()?.errorText}`)
-  })
 }
 
 async function goOfflineAndUnlock(context: BrowserContext, page: Page): Promise<void> {
@@ -206,22 +178,11 @@ test.describe.serial('Fila de mutações offline', () => {
   let context: BrowserContext
   let page: Page
   const identity = uniqueIdentity('outbox')
-  const browserErrors: string[] = []
 
   test.beforeAll(async ({ browser }) => {
     context = await browser.newContext({ locale: 'pt-BR' })
     page = await context.newPage()
-    recordBrowserErrors(context, page, browserErrors)
     await registerAndEnableVault(page, identity)
-  })
-
-  test.afterEach(async () => {
-    if (test.info().status === test.info().expectedStatus) return
-    const path = test.info().outputPath('browser-errors.txt')
-    // A report that cannot be written must not replace the failure it describes.
-    await writeFile(path, browserErrors.join('\n'))
-      .then(() => test.info().attach('browser-errors.txt', { path, contentType: 'text/plain' }))
-      .catch((reason) => console.warn('browser-errors.txt não foi anexado', reason))
   })
 
   test.afterAll(async () => {
