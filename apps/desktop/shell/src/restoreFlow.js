@@ -3,6 +3,7 @@
 // The restore the person asks for: the file, its check and unpacking with the app still open, the
 // question, and then the sequence of restoreRun.js, which main.js gives.
 
+const fs = require('node:fs')
 const fsp = require('node:fs/promises')
 const path = require('node:path')
 const { app, dialog } = require('electron')
@@ -31,6 +32,21 @@ function dateText(createdAt) {
   const date = new Date(createdAt)
   const day = `${two(date.getDate())}/${two(date.getMonth() + 1)}/${date.getFullYear()}`
   return `${day} às ${two(date.getHours())}h${two(date.getMinutes())}`
+}
+
+/** Where a file or folder really is (through links, junctions, short names and subst). */
+function realPlace(place) {
+  try {
+    return fs.realpathSync.native(place).toLowerCase()
+  } catch {
+    return path.resolve(place).toLowerCase() // not there: there is nothing to go through
+  }
+}
+
+/** Whether the place is the folder or is under it. */
+function isWithin(place, folder) {
+  const way = path.relative(folder, place)
+  return way !== '..' && !way.startsWith(`..${path.sep}`) && !path.isAbsolute(way)
 }
 
 /**
@@ -69,6 +85,11 @@ function createRestoreFlow({ paths, log, restoreRun, over }) {
    * something unpacked, or { refusal } with the text to show; nothing when the app is ending.
    */
   async function prepare(file) {
+    // restore-work is emptied below: a file that is in it is refused before anything of it goes.
+    if (isWithin(realPlace(file), realPlace(paths.restoreWork))) {
+      log(`RESTORE NOT PREPARED the chosen file is in ${paths.restoreWork}`)
+      return { refusal: texts.unreadable }
+    }
     windows.showProgress(messages.progress.check)
     try {
       await removeUnpacked() // unpackBackup takes only an empty folder

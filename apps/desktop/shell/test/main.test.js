@@ -2846,3 +2846,111 @@ test('restore: main.js gives both flows, and "the data of before" starts in its 
     })
   }
 })
+
+test('restore: a file inside restore-work is refused and stays there, however its path is spelled', async (t) => {
+  for (const [name, spell] of [
+    ['its own path', (inside) => inside],
+    ['other capital letters', (inside) => inside.toUpperCase()],
+    [
+      'through a junction to the folder',
+      (inside, t) => {
+        const link = path.join(tempDir(t), 'atalho')
+        fs.symlinkSync(path.dirname(inside), link, 'junction')
+        return path.join(link, path.basename(inside))
+      },
+    ],
+  ]) {
+    await t.test(name, async (t) => {
+      const s = await startRestore(t)
+      const inside = path.join(s.work, 'copia.finora')
+      putData(path.join(s.work, 'pgdata'), 'left behind')
+      fs.copyFileSync(await realCopy(t), inside)
+      const bytes = fs.readFileSync(inside)
+      s.picks.push(spell(inside, t))
+
+      await s.restore()
+
+      assert.deepEqual(fs.existsSync(inside) && fs.readFileSync(inside), bytes)
+      assert.equal(control(path.join(s.work, 'pgdata')), 'left behind')
+      assert.deepEqual(s.order, ['open window', `box ${messages.restore.unreadable}`, 'open window'])
+    })
+  }
+})
+
+test('restore: an open window that was cancelled does nothing, also when it names a file', async (t) => {
+  const s = await startRestore(t)
+  s.picks.push({ canceled: true, filePaths: [await realCopy(t)] })
+
+  await s.restore()
+
+  assert.deepEqual(s.order, ['open window'])
+  assertUntouched(s)
+})
+
+test('restore: the app ending stops the check before its next step', async (t) => {
+  for (const [name, arrange, step] of [
+    [
+      'while the open window is up, the file is not read',
+      (t, s, file) => {
+        s.picks.push(() => (s.apiExits(), { canceled: false, filePaths: [file] }))
+        return t.mock.method(fsp, 'open')
+      },
+      (file) => (opened) => opened === file,
+    ],
+    [
+      'while the manifest is read, the space is not measured',
+      (t, s, file) => {
+        onFirst(t, 'open', (opened) => opened === file, (real) => (s.apiExits(), real()))
+        s.picks.push(file)
+        return t.mock.method(fsp, 'statfs')
+      },
+      () => () => true,
+    ],
+    [
+      'while the space is measured, nothing is unpacked',
+      (t, s, file) => {
+        onFirst(t, 'statfs', () => true, (real) => (s.apiExits(), real()))
+        s.picks.push(file)
+        return t.mock.method(fsp, 'mkdir')
+      },
+      () => () => true,
+    ],
+  ]) {
+    await t.test(name, async (t) => {
+      const s = await startRestore(t)
+      const file = await realCopy(t)
+      const spy = arrange(t, s, file)
+
+      await s.restore()
+
+      const done = spy.mock.calls.filter((call) => step(file)(call.arguments[0]))
+      assert.equal(done.length, 0)
+      assert.deepEqual(s.boxes, [])
+      assert.equal(fs.existsSync(s.work), false)
+    })
+  }
+})
+
+test('restore: the space is measured in the Finora folder', async (t) => {
+  const s = await startRestore(t)
+  const statfs = t.mock.method(fsp, 'statfs')
+  s.picks.push(await realCopy(t))
+
+  await s.restore() // cancelled at the question
+
+  assert.deepEqual(
+    statfs.mock.calls.map((call) => call.arguments[0]),
+    [s.dir],
+  )
+})
+
+test('restore: a run that throws does not leave the progress window', async (t) => {
+  const s = await startRestore(t)
+  t.mock.method(s.main.restoreRun(), 'run', failWith('EBOOM'))
+  s.picks.push(await realCopy(t))
+  s.answers.push(RESTORE)
+
+  await assert.rejects(s.restore(), /EBOOM/)
+
+  assert.equal(require('../src/windows').hasProgress(), false)
+})
