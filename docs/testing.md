@@ -522,8 +522,11 @@ docker rm finora-e2e-<id2>
 Risco residual: uma API iniciada sem `FINORA_DB_URL` usa o banco de
 desenvolvimento por padrão; confira sempre a variável antes de subir a API.
 
-Em `offline-sync.spec.ts`, uma falha ao abrir o app sem rede anexa `offline-start.txt`
-ao teste, com os erros de console, os erros de página e as requisições que falharam.
+Em `offline-sync.spec.ts`, todos os blocos registram os erros do navegador
+(`e2e/browser-errors.ts`): um teste que falha, mesmo por causa de um `beforeAll`,
+anexa `browser-errors.txt` com os erros de console, os erros de página e as
+requisições que falharam. Cada linha diz a origem (`página 2.1` é a primeira página
+do segundo contexto), e `--- começa:` marca onde cada teste começa.
 
 Isolamento por identidade: cada cenário **registra um usuário único** (nome de
 usuário de até 32 caracteres, gerado por `uniqueIdentity`) via UI, passando pelo
