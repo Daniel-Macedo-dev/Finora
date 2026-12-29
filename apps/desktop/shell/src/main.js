@@ -6,6 +6,7 @@ const path = require('node:path')
 const { app, dialog, ipcMain, Menu, session, shell } = require('electron')
 
 const { coldBackup } = require('./backup')
+const { createBackupFlow } = require('./backupFlow')
 const { EXTENSION } = require('./backupFormat')
 const config = require('./config')
 const { decideStartup } = require('./guard')
@@ -43,6 +44,15 @@ let updater = null
 // function whose promise settles when its operation is over (its result closed, or cancelled);
 // `restore` gets { startDir }. Nothing of them is offered until both are here.
 const flows = { backup: null, restore: null }
+flows.backup = createBackupFlow({
+  paths,
+  log,
+  openMain,
+  stop: stopApi,
+  restart: restartApi,
+  over: () => shuttingDown || errorShown,
+  dataInUse: () => showError(messages.dataInUse),
+})
 const hasFlows = () => typeof flows.backup === 'function' && typeof flows.restore === 'function'
 const operation = createOperationLock()
 const PAGE_CHANNEL = 'finora:operation' // also in preload.js
@@ -261,32 +271,51 @@ async function start() {
 
 /** The rest of the start: everything that touches the data, then the window. */
 async function startData({ version, verdict, lastRunVersion, started }) {
+  const running = await startApi({
+    // 4. An update over existing data: cold copy first (the API is not running yet).
+    beforeSpawn: async () => {
+      if (verdict !== 'upgrade' || !fs.existsSync(paths.pgdata)) return true
+      try {
+        await coldBackup({
+          pgdata: paths.pgdata,
+          backupsDir: paths.backupsDir,
+          oldVersion: lastRunVersion,
+          keep: config.BACKUPS_KEPT,
+          log,
+        })
+        return true
+      } catch (error) {
+        const text = error.code === 'DATA_IN_USE' ? messages.dataInUse : messages.backupFailed(paths.logsDir)
+        refuse(`BACKUP FAILED ${error.message}`, text)
+        return false
+      }
+    },
+    onHealthy: () => {
+      writeState(paths.stateFile, { lastRunVersion: version }) // only after a healthy start
+      log(`API HEALTHY version=${version} ms=${Date.now() - started}`)
+    },
+  })
+  if (running) openMain(started)
+}
+
+/**
+ * Starts the API over data that nobody else is using. `beforeSpawn` runs once that is known (false
+ * stops there) and `onHealthy` once the API answers. False when it is not running for the app to
+ * use: the reason is on screen, or the app is closing.
+ */
+async function startApi({ beforeSpawn = async () => true, onHealthy }) {
   // Nobody else's data: stop here while another Finora holds the folder. A PostgreSQL left
   // behind by a force-closed Finora is stopped now, or the API could not start over it.
   const postgres = stopPostgresFromPidFile(paths.pgdata, log)
   if (postgres.state === 'in-use' || postgres.state === 'failed') {
-    return refuse(`DATA IN USE pid=${postgres.pid ?? 'none'} postgres=${postgres.state}`, messages.dataInUse)
+    refuse(`DATA IN USE pid=${postgres.pid ?? 'none'} postgres=${postgres.state}`, messages.dataInUse)
+    return false
   }
   if (postgres.state === 'killed') log(`ORPHAN POSTGRES STOPPED pid=${postgres.pid}`)
-
-  // 4. An update over existing data: cold copy first (the API is not running yet).
-  if (verdict === 'upgrade' && fs.existsSync(paths.pgdata)) {
-    try {
-      await coldBackup({
-        pgdata: paths.pgdata,
-        backupsDir: paths.backupsDir,
-        oldVersion: lastRunVersion,
-        keep: config.BACKUPS_KEPT,
-        log,
-      })
-    } catch (error) {
-      const text = error.code === 'DATA_IN_USE' ? messages.dataInUse : messages.backupFailed(paths.logsDir)
-      return refuse(`BACKUP FAILED ${error.message}`, text)
-    }
-  }
+  if (!(await beforeSpawn())) return false
 
   // 5. The API (and, inside it, PostgreSQL). Not if the user already closed the app.
-  if (shuttingDown) return
+  if (shuttingDown) return false
   supervisor = new ApiSupervisor({
     imageDir: apiImageDir(),
     paths,
@@ -297,28 +326,44 @@ async function startData({ version, verdict, lastRunVersion, started }) {
     supervisor.start()
     await supervisor.waitHealthy()
   } catch (error) {
-    if (shuttingDown) return
+    if (shuttingDown) return false
     log(`API START FAILED ${error.message}`)
     showError(supervisor.refusedByDataLock() ? messages.dataInUse : messages.startFailed(paths.logsDir))
-    return stopApi()
+    await stopApi()
+    return false
   }
-  if (shuttingDown) return
-
-  writeState(paths.stateFile, { lastRunVersion: version }) // only after a healthy start
-  log(`API HEALTHY version=${version} ms=${Date.now() - started}`)
+  if (shuttingDown) return false
+  onHealthy()
 
   supervisor.onUnexpectedExit = () => {
     killLeftovers()
     refuse('API CRASHED while the app was open', messages.crashed(paths.logsDir))
   }
-  if (supervisor.exited) return supervisor.onUnexpectedExit()
-
-  openMain(started)
+  if (!supervisor.exited) return true
+  supervisor.onUnexpectedExit()
+  return false
 }
 
-/** The app window: at the end of the start, and again for a flow that closed it (windows.closeMain). */
+/** The API again, for a flow that stopped it. Whatever goes wrong ends in a window. */
+async function restartApi() {
+  const started = Date.now()
+  try {
+    return await startApi({ onHealthy: () => log(`API HEALTHY again ms=${Date.now() - started}`) })
+  } catch (error) {
+    log(`API RESTART FAILED ${error.message}`)
+    showError(messages.startFailed(paths.logsDir))
+    return false
+  }
+}
+
+/**
+ * The app window: at the end of the start, and again for a flow that closed it (windows.closeMain).
+ * Resolves to true once it is shown, false when it failed to load or was closed before that.
+ */
 function openMain(started = Date.now()) {
   const version = app.getVersion()
+  let settle
+  const shown = new Promise((resolve) => (settle = resolve))
   windows.showMain({
     preload: hasFlows() ? path.join(__dirname, 'preload.js') : undefined,
     onShown: () => {
@@ -327,12 +372,16 @@ function openMain(started = Date.now()) {
       if (hasFlows()) rebuildMenu() // a flow may have ended before there was a window for it
       updater.init()
       updater.scheduleAutoCheck()
+      settle(true)
     },
     onLoadFailed: (error) => {
       log(`MAIN WINDOW LOAD FAILED ${error.message}`)
       showError(messages.loadFailed(paths.logsDir))
+      settle(false)
     },
   })
+  windows.getMain()?.once('closed', () => settle(false))
+  return shown
 }
 
 function fatal(error) {
