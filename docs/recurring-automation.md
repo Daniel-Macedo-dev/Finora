@@ -63,9 +63,48 @@ Registro auditável de cada instância da recorrência.
   `card_purchase_id`, nunca ambos — `ck_..._single_artifact`), código/resumo de
   falha, `materialized_at`, `reversed_at` e se a execução foi automática.
 
-Editar a definição afeta apenas ocorrências futuras não materializadas: linhas
-persistidas cujo `scheduled_date` a nova agenda não produz mais continuam
-visíveis no histórico (nunca são reescritas ou apagadas).
+Editar a definição afeta apenas ocorrências futuras não materializadas. Linhas já
+tratadas (lançadas, puladas, falhas, estornadas ou movidas) nunca são reescritas
+nem apagadas pela nova agenda; as que só estavam agendadas e que ela não produz
+mais são removidas.
+
+### Mudar o recorrente não lança o passado
+
+Três mudanças avançam o horizonte da automação (`automation_from`, que só anda
+para a frente), em `PUT`, `/end`, `/pause` e `/resume`:
+
+| Mudança | `automation_from` |
+| --- | --- |
+| Agenda: cadência, data de início ou, no mensal, dia de vencimento | hoje |
+| Manual passa a automático (o que vence hoje é da pessoa) | amanhã |
+| Retomar, ou tirar/adiar o fim de um recorrente já encerrado | hoje |
+
+Valor, nome, categoria, conta, cartão e um fim antecipado não o movem.
+
+- O que o automático ainda devia ter lançado antes de hoje (o app estava
+  fechado) vira `FAILED` (`OCCURRENCE_OWED_BEFORE_CHANGE`), para lançar ou pular.
+  Só vale para datas que continuam dentro do início e do fim depois da mudança:
+  corrigir o início para frente ou antecipar o fim não cria dívida fora deles. A
+  que a pessoa moveu para hoje ou depois fica como está, sem lançamento
+  automático.
+- Deixar de rodar sozinho (pausar, pela ação ou pelo `PUT`, ou passar de
+  automático a manual) marca do mesmo jeito o que era devido antes de hoje. Não
+  move o horizonte nem pula nada.
+- Agenda nova na mesma cadência: a data nova, a partir de 30 dias atrás, nasce
+  `SKIPPED` se o período dela já tem ocorrência lançada, pulada, estornada, falha
+  ou movida, inclusive uma semana ou um mês que ainda vão chegar (no anual, só
+  datas até ontem). Assim o período pago não aparece atrasado nem é lançado de
+  novo, mesmo que o recorrente esteja pausado ou encerrado no mesmo instante.
+- Cadência nova em um recorrente com histórico (alguma ocorrência que permanece):
+  as datas novas dos 30 dias antes de hoje nascem `SKIPPED`. Sem histórico, nada
+  é criado e o recorrente continua podendo ser excluído.
+- Se a cadência nova é mensal, a data nova do mês corrente e de cada mês
+  posterior também nasce `SKIPPED` quando o mês já tem ocorrência lançada,
+  estornada, falha, devida ou movida. Uma pulada não conta.
+- As demais datas passadas seguem pendentes: a pessoa decide.
+
+Criar um recorrente automático com início no passado continua lançando desde o
+início.
 
 ## Motor de materialização
 
@@ -127,7 +166,8 @@ Reagendar não muda a que período a ocorrência pertence: vale a data agendada
 (`scheduled_date`), não a efetiva.
 
 - O processamento automático só lança data agendada entre o horizonte da
-  automação (o mais tarde de `start_date` e `automation_from`) e `end_date`,
+  automação (o mais tarde de `start_date` e `automation_from`, ver
+  [mudar o recorrente](#mudar-o-recorrente-não-lança-o-passado)) e `end_date`,
   inclusive.
 - Agendada depois do fim: não é lançada nem marcada `FAILED`, sai das listas de
   próximos e da previsão, e `materialize`/`retry` respondem
@@ -294,7 +334,11 @@ não silencia. O ID continua usando a data agendada.
 - Preview limitado a 24 meses; feed de eventos a 92 dias.
 - Compromissos legados `CREDIT` migram por
   `POST /api/commitments/{id}/legacy-card-mapping`: o alvo passa a ser um
-  cartão real e `automation_from` impede qualquer retroativo — ocorrências
-  históricas ficam intocadas. Ver
+  cartão real e o mapeamento também avança `automation_from` (para hoje), o que
+  impede qualquer retroativo: ocorrências históricas ficam intocadas. Ver
   [legacy-credit-conversion.md](legacy-credit-conversion.md).
+- No anual, um ano já pago cuja data nova ainda está por vir não impede essa
+  data. Confira e pule.
+- Uma falha cuja data saiu da agenda aparece no recorrente e em
+  `failedOccurrences`, mas não nos próximos, na previsão nem nos avisos.
 - O valor da definição é único — sem valores variáveis por ocorrência.
