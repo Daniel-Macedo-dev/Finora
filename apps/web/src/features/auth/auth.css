@@ -315,6 +315,14 @@
   text-underline-offset: 3px;
 }
 
+/* Held while the request waits: looks as a busy button of the kit does, and
+   stays focusable. */
+.auth-switch a[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.5;
+  text-decoration-color: var(--border-strong);
+}
+
 /* An action that looks like its neighbours: the global link's colour and
    underline, without the button's own box. */
 .auth-switch button {
