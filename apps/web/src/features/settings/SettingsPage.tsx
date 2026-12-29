@@ -398,24 +398,26 @@ export default function SettingsPage() {
                 lead="Um só arquivo com os dados de todas as contas de usuário, para restaurar neste computador ou em outro. É diferente de “Exportar dados”, que gera arquivos que o Finora não lê de volta."
               >
                 <div className="offline-actions">
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-secondary"
+                    variant="outline"
+                    className={WRAPS}
                     disabled={vault.state === 'UNLOCKED_OFFLINE'}
                     onClick={() => bridge.requestBackup()}
                   >
                     <Archive size={16} aria-hidden="true" />
                     <span>Fazer cópia de segurança…</span>
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="btn btn-secondary"
+                    variant="outline"
+                    className={WRAPS}
                     disabled={vault.state === 'UNLOCKED_OFFLINE'}
                     onClick={() => bridge.requestRestore()}
                   >
                     <ArchiveRestore size={16} aria-hidden="true" />
                     <span>Restaurar cópia de segurança…</span>
-                  </button>
+                  </Button>
                 </div>
               </SettingsSection>
             )}
