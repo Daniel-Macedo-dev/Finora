@@ -270,6 +270,21 @@ desfeita não conta, e linha com algum original ausente não é comparada assim.
 Quando só esta comparação encontra a linha, não há transação correspondente a
 mostrar.
 
+**Pagamento de fatura já registrado.** "Pagar fatura" tira o dinheiro da conta
+sem criar transação, então a linha do extrato que é esse pagamento não pode
+entrar como despesa sem perguntar. Uma linha de saída com o mesmo valor de um
+pagamento concluído (não estornado) da mesma conta e do mesmo usuário, até 3
+dias antes ou depois, é `POSSIBLE_DUPLICATE`; a descrição não é comparada. Uma
+transação igual vence o pagamento. Cada pagamento responde por uma só linha:
+pergunta a de data mais próxima (no empate, a primeira do arquivo), e havendo
+pagamentos para todas as linhas ao alcance, todas perguntam. A linha já
+importada continua com o pagamento dela. A resposta traz
+`matchedInvoicePayment` (cartão, data, valor e moeda). Pular ou importar mesmo
+assim continua sendo decisão da pessoa; nada muda em pagamentos, saldos ou
+resultado do mês. Se depois da decisão aparece um pagamento, ou outro, ela é
+apagada. O caso inverso (extrato importado antes de "Pagar fatura") não é
+detectado.
+
 **A confirmação classifica de novo.** A pré-visualização pode ser antiga (o mesmo
 arquivo enviado duas vezes, um gasto anotado depois do envio). Antes de salvar a
 primeira linha, a confirmação reclassifica o lote numa transação própria, com as
@@ -283,8 +298,9 @@ enxergam (com ID forte, o índice único parcial ainda barra a repetição).
 
 Toda a classificação roda em consultas em lote (nunca uma consulta por linha):
 IDs externos já importados, fingerprints já importados, os valores originais já
-importados no período das datas originais do lote e o pool de transações
-candidatas no período (com margem de 3 dias) são carregados de uma vez.
+importados no período das datas originais do lote, o pool de transações
+candidatas e os pagamentos de fatura no período (com margem de 3 dias) são
+carregados de uma vez.
 Reenviar o mesmo arquivo mostra duplicatas exatas para linhas com identidade
 forte e possíveis duplicatas para as demais — nunca importa nada de novo sem
 decisão explícita.
@@ -388,6 +404,8 @@ permanece `IMPORTED`.
 - `StatementImportRepeatedRowTest` prova pela API que importar de novo nunca
   salva sem perguntar uma linha sem ID forte que já está salva, e que duas
   linhas iguais de verdade continuam entrando.
+- `StatementImportInvoicePaymentTest` prova pela API que o pagamento de fatura
+  já registrado não vira despesa sem pergunta.
 
 ## API
 
@@ -518,6 +536,14 @@ verificado, não uma suposição: um dump restaurado ou uma linhagem sem a restr
 poderia carregar tal linha. `MigrationFromPopulatedV15Test` cria a linha sintética
 removendo a FK, prova o reparo e então **reinstala a FK** para demonstrar que o
 estado reparado é consistente com ela.
+
+## Migração V21
+
+`V21__statement_import_payment_match.sql` acrescenta
+`statement_import_items.matched_payment_id`, anulável e sem FK, como
+`matched_transaction_id`: informa qual pagamento de fatura a linha encontrou.
+`MigrationFromPopulatedV20Test` prova que as linhas e os pagamentos existentes
+não mudam.
 
 ## Limitações conhecidas
 
