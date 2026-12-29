@@ -24,7 +24,7 @@ function signedAmount(amount: number | null, type: string | null): number | null
 /** Why a possible duplicate asks, from what it was matched with. */
 function possibleReason({ matchedInvoicePayment, matchedTransaction, postedDate }: StatementItem) {
   if (matchedInvoicePayment) {
-    return 'Este valor já saiu desta conta como pagamento da fatura. Se for o mesmo, pule este lançamento; importar contaria a saída duas vezes.'
+    return 'Este valor já saiu desta conta como pagamento da fatura. Se for o mesmo, pule este lançamento; importar contaria a saída duas vezes. Se for outro gasto, confira antes se ele já não foi importado.'
   }
   if (!matchedTransaction) {
     return 'Um lançamento igual já foi importado nesta conta. Decida se este é outro.'

@@ -146,7 +146,7 @@ describe('review of a row that matches an invoice payment', () => {
     expect(side).toHaveTextContent(/-R\$\s5,00/)
     expect(
       screen.getByText(
-        'Este valor já saiu desta conta como pagamento da fatura. Se for o mesmo, pule este lançamento; importar contaria a saída duas vezes.',
+        'Este valor já saiu desta conta como pagamento da fatura. Se for o mesmo, pule este lançamento; importar contaria a saída duas vezes. Se for outro gasto, confira antes se ele já não foi importado.',
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText(/Um lançamento igual já foi importado/)).not.toBeInTheDocument()

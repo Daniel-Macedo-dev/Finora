@@ -142,6 +142,48 @@ class FinancialContextNextMonthBillsTest extends AbstractIntegrationTest {
         assertThat(installments()).isEmpty();
     }
 
+    // ── card bills in instalments ────────────────────────────────────────────
+
+    @Test
+    void aYearlyCardBillInInstalmentsCountsOneOfThem() throws Exception {
+        create("/api/commitments", definition("Seguro", "1200.00", "YEARLY", null,
+                next.atDay(10), card(27, 28) + inInstalments(12)));
+
+        assertThat(bills()).isEqualTo("BRL 100.00");
+    }
+
+    @Test
+    void aMonthlyCardBillInInstalmentsCountsOneBesideTheOnesAlreadyPosted() throws Exception {
+        YearMonth start = next.minusMonths(11);
+        long bill = monthly("Curso", "1200.00", start, card(27, 28) + inInstalments(12));
+        assertThat(bills()).isEqualTo("BRL 100.00");
+
+        for (YearMonth month = start; month.isBefore(next); month = month.plusMonths(1)) {
+            act(bill, month.atDay(10), "materialize", null);
+        }
+
+        assertThat(bills()).isEqualTo("BRL 100.00");
+        assertThat(installments()).isEqualTo("BRL 1100.00");
+    }
+
+    @Test
+    void theInstalmentCountedIsTheOneThePostedPurchasePutsOnTheInvoice() throws Exception {
+        long bill = monthly("Curso", "100.00", next, card(27, 28) + inInstalments(3));
+        String counted = bills();
+        assertThat(counted).isEqualTo("BRL 33.33");
+
+        act(bill, next.atDay(10), "materialize", null);
+
+        assertThat(installments()).isEqualTo(counted);
+    }
+
+    @Test
+    void aCardBillWithFewerCentsThanInstalmentsIsLeftOut() throws Exception {
+        monthly("Centavos", "0.02", next, card(27, 28) + inInstalments(3));
+
+        assertThat(bills()).isEmpty();
+    }
+
     // ── moved ────────────────────────────────────────────────────────────────
 
     @Test
@@ -234,6 +276,10 @@ class FinancialContextNextMonthBillsTest extends AbstractIntegrationTest {
 
     private static String cardTarget(long cardId) {
         return "\"targetKind\": \"CREDIT_CARD_PURCHASE\", \"creditCardId\": " + cardId;
+    }
+
+    private static String inInstalments(int count) {
+        return ", \"installmentCount\": " + count;
     }
 
     private long createCard(int closingDay, int dueDay) throws Exception {
