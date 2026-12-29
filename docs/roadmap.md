@@ -403,10 +403,16 @@ em orçamentos, Início e "Resumo do mês"; um salvamento feito no Início conti
 vista quando a conferência da sessão falha. Fechar um diálogo com campos alterados
 pergunta antes de descartar.
 
-A versão **1.3.2** está preparada, ainda sem tag e sem publicação, com as notas em
+A versão **1.3.2** foi publicada em 27/12/2026, com a tag `v1.3.2` e as notas em
 [releases/1.3.2.md](releases/1.3.2.md). Ela põe todas as telas a um menu de
 distância na barra do topo, dá um desenho comum a campos, janelas e menus, refaz
 Transações e Câmbio e corrige falhas de uso, sem mudar o formato do banco.
+
+A versão **1.3.3** está preparada, ainda sem tag e sem publicação, com as notas em
+[releases/1.3.3.md](releases/1.3.3.md). Ela corrige casos em que a mesma conta
+recorrente podia ser lançada, ou a mesma linha do extrato importada, duas vezes, e diz o
+que fica de fora das previsões. Também leva mais telas ao kit de interface; o formato
+do banco muda (migrações V21 e V22).
 
 O ajuste fino do tempo de abertura fica como trabalho próprio. Fica de fora, por
 decisão: assinatura de código paga, loja, outros sistemas. Ver [desktop.md](desktop.md).
