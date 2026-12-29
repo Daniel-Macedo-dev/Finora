@@ -130,6 +130,22 @@ async function chooseBase(page: Page) {
   await page.getByRole('combobox', { name: 'Moeda base' }).selectOption('USD')
 }
 
+/** Made-up category names of 60 letters, the longest there can be: unbroken and spaced. */
+const LONG_WORD = 'Manutencaoereformadacasadepraiadafamilianolitoralnortepaulis'
+const LONG_WORDS = 'Reforma e manutenção da casa de praia da família no interior'
+
+const ownCategory = (id: number, name: string, type: string) => ({ id, name, type, active: true, isDefault: false })
+
+const longCategories = {
+  'GET /categories': {
+    body: [
+      ownCategory(1, 'Alimentação', 'EXPENSE'),
+      ownCategory(11, LONG_WORD, 'EXPENSE'),
+      { ...ownCategory(12, LONG_WORDS, 'INCOME'), active: false },
+    ],
+  },
+}
+
 /** Sends a made-up offline password, which starts the copy. */
 async function sendOfflinePassword(page: Page) {
   const password = 'senha-offline-inventada'
@@ -487,6 +503,48 @@ const CLICKED: ScreenState[] = [
     },
     { 'PUT /categories/1': refused('Este nome inventado já existe.') },
   ),
+  // Reached with the keyboard, so that the ring and the armed delete show.
+  settingsState('category-tab', 'categorias', 'Adicionar categoria', async (page) => {
+    await page.getByLabel('Nome da nova categoria').click()
+    await tabTo(page, button(page, 'Excluir Alimentação'))
+  }),
+  settingsState('category-long-rest', 'categorias', LONG_WORD, undefined, longCategories),
+  settingsState('category-long-rename', 'categorias', 'Salvar nome', press(`Renomear ${LONG_WORD}`), longCategories),
+  settingsState(
+    'category-long-delete',
+    'categorias',
+    `Excluir a categoria “${LONG_WORD}”?`,
+    press(`Excluir ${LONG_WORD}`),
+    longCategories,
+  ),
+  settingsState(
+    'category-long-refused',
+    'categorias',
+    'Este nome inventado já existe.',
+    async (page) => {
+      await press(`Renomear ${LONG_WORD}`)(page)
+      // Another name of 60 letters: the same one closes the field with nothing sent.
+      await fill(page, { [`Novo nome de ${LONG_WORD}`]: LONG_WORD.toUpperCase() })
+      await press('Salvar nome')(page)
+    },
+    { ...longCategories, 'PUT /categories/11': refused('Este nome inventado já existe.') },
+  ),
+  settingsState(
+    'category-long-blocked',
+    'categorias',
+    'Esta categoria inventada tem transações.',
+    press(`Excluir ${LONG_WORDS}`, 'Confirmar exclusão'),
+    {
+      ...longCategories,
+      'DELETE /categories/12': {
+        status: 409,
+        body: { status: 409, code: 'CATEGORY_HAS_TRANSACTIONS', detail: 'Esta categoria inventada tem transações.' },
+      },
+    },
+  ),
+  settingsState('category-empty', 'categorias', /Nenhuma categoria de receita/, undefined, {
+    'GET /categories': { body: [ownCategory(1, 'Alimentação', 'EXPENSE')] },
+  }),
   settingsState(
     'export-running',
     'exportar',
