@@ -129,12 +129,17 @@ function writer(into, needed) {
     action().catch(async (cause) => {
       if (CODES.includes(cause.code)) throw cause
       if (cause.code !== 'ENOSPC') throw refusal('T7f', cause)
-      const free = await fsp.statfs(into).then(
-        (disk) => disk.bavail * disk.bsize,
-        () => 0,
-      )
-      throw refusal('T13', cause, { needed, free })
+      throw refusal('T13', cause, { needed, free: await freeSpace(into) })
     })
+}
+
+/** The bytes left for `into`, asked of the first folder that is there; 0 when not measured. */
+async function freeSpace(into) {
+  const there = (await isMissing(into)) ? (await foldersAbove(into)).at(-1) : into
+  return fsp.statfs(there).then(
+    (disk) => disk.bavail * disk.bsize,
+    () => 0,
+  )
 }
 
 /** A creation that finds the name taken means two names of the copy that are one on this disk. */

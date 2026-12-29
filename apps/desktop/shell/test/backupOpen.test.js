@@ -379,7 +379,8 @@ test('every file and folder is flushed, and `into` itself', async (t) => {
   await unpack(s, manifestOf())
   const folders = ['', 'base', 'base/1', 'global', 'pg_notify']
   const folderFlags = process.platform === 'win32' ? 'r+' : 'r'
-  assert.deepEqual(flushed.sort(), [...folders, ...Object.keys(CONTENTS)].sort())
+  // In this order: the files, then each folder after what it holds, `into` last.
+  assert.deepEqual(flushed, [...Object.keys(CONTENTS), 'pg_notify', 'global', 'base/1', 'base', ''])
   assert.deepEqual(
     opened.sort(),
     [...folders.map((name) => `${name} ${folderFlags}`), ...Object.keys(CONTENTS).map((name) => `${name} wx`)].sort(),
@@ -423,6 +424,19 @@ test('a PG_VERSION that is not the version of the manifest is T7c', async (t) =>
   const contents = { ...CONTENTS, PG_VERSION: '15\n' }
   put(s, entriesOf(manifestOf(contents), contents))
   await assert.rejects(unpack(s, manifestOf(contents)), { code: 'T7c' })
+  assertNothingWritten(s)
+})
+
+test('a PG_VERSION declared larger than 64 MB is T7c, and is not read', async (t) => {
+  const s = scratch(t)
+  const manifest = manifestOf()
+  manifest.files[0] = { ...manifest.files[0], bytes: 64 * MB + 1 }
+  const [first, version, ...others] = entriesOf(manifest)
+  put(s, [first, { ...version, size: 64 * MB + 1 }, ...others])
+  const opened = t.mock.method(yauzl.ZipFile.prototype, 'openReadStreamPromise')
+  await assert.rejects(unpack(s, manifest), { code: 'T7c' })
+  const read = opened.mock.calls.map((call) => call.arguments[0].fileName)
+  assert.deepEqual(read, ['manifest.json'])
   assertNothingWritten(s)
 })
 
@@ -691,6 +705,8 @@ test('a disk that is full at any step of the writing is T13, with the space need
     const asked = []
     failWriting(t, s, step, 'ENOSPC')
     t.mock.method(fsp, 'statfs', async (folder) => {
+      // As the system does: nothing is measured of a folder that is not there.
+      if (!fs.existsSync(folder)) throw systemError('ENOENT', 'statfs')
       // Measured before what was written is removed.
       asked.push([folder, fs.existsSync(s.into) && fs.readdirSync(s.into).length > 0])
       return { bsize: 4096, bavail: 3 }
@@ -698,7 +714,8 @@ test('a disk that is full at any step of the writing is T13, with the space need
     const expected = { code: 'T13', needed: unpackedBytes(manifestOf()), free: 3 * 4096 }
     await assert.rejects(unpack(s, manifestOf()), expected, step)
     const written = !['mkdir into', 'mkdir'].includes(step)
-    assert.deepEqual(asked, [[s.into, written]], step)
+    // `into` itself, or the first folder above it that is there.
+    assert.deepEqual(asked, [[step === 'mkdir into' ? s.nest : s.into, written]], step)
     assertNothingWritten(s, step)
     t.mock.restoreAll()
   }
@@ -818,6 +835,26 @@ test('an abort between entries, or at the last flush, leaves nothing', async (t)
     assertNothingWritten(s, at)
     t.mock.restoreAll()
   }
+})
+
+test('an abort at the flush of the folder above, the last of all, leaves an empty folder', async (t) => {
+  const s = scratch(t)
+  put(s, entriesOf(manifestOf()))
+  const controller = new AbortController()
+  const open = fsp.open
+  t.mock.method(fsp, 'open', async (file, ...rest) => {
+    const handle = await open(file, ...rest)
+    if (String(file) !== s.nest) return handle
+    const sync = handle.sync.bind(handle)
+    handle.sync = async () => {
+      await sync()
+      controller.abort()
+    }
+    return handle
+  })
+  await assert.rejects(unpack(s, manifestOf(), { signal: controller.signal }), { name: 'AbortError' })
+  assert.deepEqual(fs.readdirSync(s.into), [])
+  assertNothingWritten(s)
 })
 
 test('an abort while the file is being checked writes nothing', async (t) => {
