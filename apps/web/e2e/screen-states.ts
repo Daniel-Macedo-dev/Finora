@@ -20,6 +20,37 @@ export interface ScreenState {
   requires: string | RegExp
 }
 
+/**
+ * Elements that end a text in "…" on purpose, by selector and never by page.
+ * Such a cut passes only while the element really ends in "…".
+ */
+export const ELLIPSIS: Record<string, string> = {
+  'span.cc-cat-name': 'category of an invoice line, kept to one line',
+  'span.si-history-file': 'file name in the import history, whole in its title',
+  'span.si-history-account': 'account in the import history, one column of a row',
+  'span.tx-description': 'description of a transaction, one line per row',
+  'span.tx-category': 'category of a transaction, one column of a row',
+  'small.price-notes': 'note under a price of the history, whole in its title',
+}
+
+/**
+ * Faults of today, accepted for now, in the long-names tests. `element` is
+ * written as the failure names it. An entry that no longer happens fails.
+ */
+export const KNOWN_FAULTS: Array<{
+  page: string
+  state: string
+  fault: 'sideways scroll' | 'cut text' | 'outside the window'
+  element: string
+  reason: string
+}> = []
+
+/** Pages whose `loaded` state has no typed text to show. */
+export const NO_TYPED_TEXT: Record<string, string> = {
+  'exchange-rates': 'currencies, dates and quotations only',
+  'offline-sync': 'with no offline copy unlocked it shows fixed text only',
+}
+
 /** A failure the app does not try again on its own, so the screen shows it at once. */
 const failed = { status: 400, body: { status: 400, detail: 'Falha inventada para a captura.' } }
 

@@ -770,7 +770,7 @@ export interface Findings {
   outside: string[]
   /** Null when nothing has the focus. */
   focus: { element: string; ring: boolean } | null
-  /** Only in the long-names tests, where `cut` has the hard cuts alone. */
+  /** Only in the long-names tests, where `cut` leaves out what ends in "…". */
   long?: { ellipsis: string[]; onScreen: boolean }
   /** Only with SHOTS_BEFORE. */
   before?: { pixels: number; where: string } | { missing: string }
@@ -913,8 +913,8 @@ function longReport(all: Array<[string, { found?: Findings; failure?: string }]>
     `- sideways scroll: ${count((state) => state.sideways.length)}`,
     `- text cut without "…": ${count((state) => state.cut.length)}`,
     `- outside the window: ${count((state) => state.outside.length)}`,
-    `- cut with "…" on purpose (not a failure): ${count((state) => state.ellipsis.length)}`,
-    `- did not reach the state: ${names((state) => state.failure)}`,
+    `- cut with "…" (fails only on an element that is not listed): ${count((state) => state.ellipsis.length)}`,
+    `- did not reach the state: ${names((state) => state.failure && !state.found)}`,
     `- no long text on the screen: ${names((state) => state.found && !state.found.long?.onScreen)}`,
     ...states.filter((state) => state.failure).map((state) => `- ${state.state} FAILED: ${state.failure}`),
     ...section('Sideways scroll', 'sideways'),

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { STATES, type ScreenState } from './screen-states.ts'
+import { ELLIPSIS, KNOWN_FAULTS, NO_TYPED_TEXT, STATES, type ScreenState } from './screen-states.ts'
 import {
   beforeBuild,
   BUILD,
@@ -22,9 +22,10 @@ import {
 
 /**
  * The capture command (npm run shots; see docs/testing.md): one test per page,
- * state, size and theme, over the build in dist and a made-up API. It fails when
- * a state does not show up, the app calls something with no made-up answer or a
- * page error happens; what it measures and any difference are only reported.
+ * state, size and theme, over the build in dist and a made-up API, and more with
+ * long names. It fails when a state does not show up, the app calls something
+ * with no made-up answer, a page error happens, or something scrolls sideways,
+ * is cut or is outside the window; focus and differences are only reported.
  *
  * Without VISUAL_QA nothing is declared, so the e2e run keeps its count of tests.
  */
@@ -45,7 +46,8 @@ if (process.env.VISUAL_QA) {
             const { page, png } = await capture(browser, state, size, scheme, BUILD, contexts, unknown, errors)
             mkdirSync(join(OUTPUT, 'after'), { recursive: true })
             writeFileSync(join(OUTPUT, 'after', `${name}.png`), png)
-            const found: Findings = { image: `../after/${name}.png`, ...(await measure(page)) }
+            const measured = await measure(page)
+            const found: Findings = { image: `../after/${name}.png`, ...measured.found }
 
             const before = beforeBuild()
             if (before) {
@@ -80,6 +82,7 @@ if (process.env.VISUAL_QA) {
               }
             }
             await info.attach('screen', { body: JSON.stringify(found), contentType: 'application/json' })
+            expectNone(state, measured.faults)
           } finally {
             await Promise.all(contexts.map((context) => context.close()))
             // Said even when a step failed first: it is usually why it failed.
@@ -92,9 +95,15 @@ if (process.env.VISUAL_QA) {
     }
   }
 
-  // The same states with every typed text as long as the API takes it: measured
-  // and reported, nothing fails over what is found.
-  for (const state of STATES.filter(showsTypedText)) {
+  // The same states with every typed text as long as the API takes it.
+  const longStates = STATES.filter(showsTypedText)
+  // A listed fault of a state that has no such test would never be looked for.
+  for (const { page, state } of KNOWN_FAULTS) {
+    if (!longStates.some((other) => other.page === page && other.state === state)) {
+      throw new Error(`KNOWN_FAULTS names "${page} ${state}", which has no long-names test`)
+    }
+  }
+  for (const state of longStates) {
     const size = SIZES[0]
     const viewport = `${size.width}x${size.height}`
     test(`${state.page} ${state.state} ${viewport} light long-names`, async ({ browser }, info) => {
@@ -106,8 +115,15 @@ if (process.env.VISUAL_QA) {
         const name = `${state.page}-${state.state}-${viewport}-light-long-names`
         mkdirSync(join(OUTPUT, 'after'), { recursive: true })
         writeFileSync(join(OUTPUT, 'after', `${name}.png`), png)
-        const found: Findings = { image: `../after/${name}.png`, ...(await measure(page, LONG_STARTS)) }
+        const measured = await measure(page, LONG_STARTS)
+        const found: Findings = { image: `../after/${name}.png`, ...measured.found }
         await info.attach('screen', { body: JSON.stringify(found), contentType: 'application/json' })
+        const known = KNOWN_FAULTS.filter((entry) => entry.page === state.page && entry.state === state.state)
+        expectNone(state, measured.faults, known.map(({ fault, element }) => `${fault}: ${element}`))
+        // An error page has no long text, and would pass everything above.
+        if (state.state === 'loaded' && !(state.page in NO_TYPED_TEXT)) {
+          expect.soft(found.long?.onScreen, `${state.page} ${state.state}: no long text on the screen`).toBe(true)
+        }
       } finally {
         await Promise.all(contexts.map((context) => context.close()))
         expect.soft([...unknown], `API calls without made-up data: ${[...unknown].join(', ')}`).toEqual([])
@@ -115,6 +131,17 @@ if (process.env.VISUAL_QA) {
       }
     })
   }
+}
+
+/**
+ * Fails over what scrolls sideways, is cut or is outside the window, and over a
+ * known fault that is gone. One line each, which is what the report keeps.
+ */
+function expectNone({ page, state }: ScreenState, faults: string[], known: string[] = []) {
+  const found = faults.filter((fault) => !known.includes(fault))
+  expect.soft(found, `${page} ${state}: ${found.join(' | ')}`).toEqual([])
+  const gone = known.filter((fault) => !faults.includes(fault))
+  expect.soft(gone, `${page} ${state}: listed in KNOWN_FAULTS and no longer happens: ${gone.join(' | ')}`).toEqual([])
 }
 
 /** Signed in, with data: not a whole page that failed, is empty or is still loading. */
@@ -184,8 +211,8 @@ async function capture(
 const shown = (page: Page, proof: string | RegExp) => (typeof proof === 'string' ? named(page, proof) : proof)
 
 /** What a person would otherwise have to look for in the picture. */
-function measure(page: Page, longStarts?: string[]): Promise<Omit<Findings, 'image' | 'before'>> {
-  return page.evaluate((longStarts) => {
+function measure(page: Page, longStarts?: string[]): Promise<{ found: Omit<Findings, 'image' | 'before'>; faults: string[] }> {
+  return page.evaluate(({ longStarts, allowed }) => {
     const root = document.documentElement
     const name = (element: Element) => {
       const classes = [...element.classList].slice(0, 2).map((part) => `.${part}`).join('')
@@ -206,8 +233,8 @@ function measure(page: Page, longStarts?: string[]): Promise<Omit<Findings, 'ima
     const cut: Element[] = []
     const outside: Element[] = []
     const ellipsis: Element[] = []
-    // What a hard cut hides, to tell a lost line from a few stray pixels.
-    const hidden = new Map<Element, string>()
+    /** The cuts that fail: all but a listed element that ends in "…". */
+    const unwanted: Element[] = []
     for (const element of document.body.querySelectorAll('*')) {
       if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
       if (element.closest('.visually-hidden')) continue
@@ -215,22 +242,16 @@ function measure(page: Page, longStarts?: string[]): Promise<Omit<Findings, 'ima
       // A pixel or less is text kept for screen readers.
       if (box.width <= 1 || box.height <= 1) continue
       const style = getComputedStyle(element)
-      const wide = ['hidden', 'clip'].includes(style.overflowX)
+      if (
+        ['hidden', 'clip'].includes(style.overflowX)
         && element.clientWidth > 1
         && element.scrollWidth > element.clientWidth
-      // With long names, lines lost below count too; a pixel is rounding.
-      const tall = longStarts !== undefined
-        && ['hidden', 'clip'].includes(style.overflowY)
-        && element.clientHeight > 1
-        && element.scrollHeight > element.clientHeight + 1
-      if ((wide || tall) && element.textContent?.trim()) {
-        const meant = longStarts !== undefined
-          && (style.getPropertyValue('-webkit-line-clamp') !== 'none' || (!tall && style.textOverflow === 'ellipsis'))
-        ;(meant ? ellipsis : cut).push(element)
-        if (longStarts) {
-          const beyond = [wide ? `${sideways(element)}px at the side` : '', tall ? `${element.scrollHeight - element.clientHeight}px below` : '']
-          hidden.set(element, ` (${beyond.filter(Boolean).join(', ')})`)
-        }
+        && element.textContent?.trim()
+      ) {
+        const dots = style.textOverflow === 'ellipsis' || style.getPropertyValue('-webkit-line-clamp') !== 'none'
+        // The long-names report lists the cuts that end in "…" apart.
+        ;(longStarts && dots ? ellipsis : cut).push(element)
+        if (!dots || !allowed.some((selector) => element.matches(selector))) unwanted.push(element)
       }
 
       // Parked past the top or the left on purpose, as the skip link is.
@@ -320,20 +341,43 @@ function measure(page: Page, longStarts?: string[]): Promise<Omit<Findings, 'ima
       focus = { element: name(focused), ring }
     }
 
-    return {
-      sideways: {
-        page: sideways(root),
-        dialog: dialog ? Math.max(0, ...scrollers.map(sideways), sideways(dialog)) : null,
-      },
-      cut: shortened(cut.map((element) => `${name(element)}${hidden.get(element) ?? ''}`)),
-      outside: shortened(outermost.map(name)),
-      focus,
-      ...(longStarts && {
-        long: {
-          ellipsis: ellipsis.map(name),
-          onScreen: longStarts.some((start) => document.body.innerText.toLowerCase().includes(start.toLowerCase())),
-        },
-      }),
+    /** What makes a box scroll sideways: the outermost past its edge, or else itself. */
+    const sticking = (box: Element) => {
+      const edge = box === root ? root.clientWidth : box.getBoundingClientRect().left + box.clientLeft + box.clientWidth
+      const past = [...box.querySelectorAll('*')].filter((element) => {
+        if (element.getBoundingClientRect().right <= edge + 0.5) return false
+        // Inside a box of its own that clips or scrolls, it moves nothing out here.
+        for (let node = element.parentElement; node && node !== box && node !== document.body; node = node.parentElement) {
+          if (getComputedStyle(node).overflowX !== 'visible') return false
+        }
+        return true
+      })
+      const outer = past.filter((element) => !past.some((other) => other !== element && other.contains(element)))
+      return outer.length ? outer : [box]
     }
-  }, longStarts)
+    const scrolling = [root, ...new Set(dialog ? [dialog, ...scrollers] : [])].filter((box) => sideways(box) > 0)
+
+    return {
+      found: {
+        sideways: {
+          page: sideways(root),
+          dialog: dialog ? Math.max(0, ...scrollers.map(sideways), sideways(dialog)) : null,
+        },
+        cut: shortened(cut.map(name)),
+        outside: shortened(outermost.map(name)),
+        focus,
+        ...(longStarts && {
+          long: {
+            ellipsis: ellipsis.map(name),
+            onScreen: longStarts.some((start) => document.body.innerText.toLowerCase().includes(start.toLowerCase())),
+          },
+        }),
+      },
+      faults: [
+        ...scrolling.flatMap(sticking).map((element) => `sideways scroll: ${name(element)}`),
+        ...unwanted.map((element) => `cut text: ${name(element)}`),
+        ...outermost.map((element) => `outside the window: ${name(element)}`),
+      ],
+    }
+  }, { longStarts, allowed: Object.keys(ELLIPSIS) })
 }
