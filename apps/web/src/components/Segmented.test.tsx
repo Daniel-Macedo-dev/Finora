@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event'
 import { compile } from 'tailwindcss'
 import { describe, expect, it, vi } from 'vitest'
 import { colourOf, colourRules } from '../test/cascade'
+import { contrast } from '../test/color'
 import { cssRules, declaredValue } from './cascadeForTests'
 import Segmented from './Segmented'
 import { Toggle } from './ui/toggle'
@@ -182,7 +183,8 @@ describe('Segmented', () => {
 
     const INK = 'var(--ink-primary)'
 
-    const expectEdge = async (chosen: Element, other: Element) => {
+    /** `ink` lists what else pressing changes: the text colour, where it does. */
+    const expectEdge = async (chosen: Element, other: Element, ink: string[] = []) => {
       const [on, off] = [await declared(chosen), await declared(other)]
       // The 1px border and a 1px ring inside it, both in the text colour.
       expect(on['border-color']).toBe(INK)
@@ -194,13 +196,66 @@ describe('Segmented', () => {
       // Nothing that sizes or draws the text is among what pressing changes.
       const changed = Object.keys({ ...on, ...off }).filter((property) => on[property] !== off[property])
       expect(changed.sort()).toEqual(
-        ['--tw-inset-ring-color', '--tw-inset-ring-shadow', 'background-color', 'border-color', 'box-shadow'],
+        ['--tw-inset-ring-color', '--tw-inset-ring-shadow', 'background-color', 'border-color', 'box-shadow', ...ink].sort(),
       )
     }
 
     it('is on the chosen option of the segmented control, not on the other', async () => {
       render(<Harness />)
-      await expectEdge(side('Despesa'), side('Receita'))
+      await expectEdge(side('Despesa'), side('Receita'), ['color'])
+    })
+
+    it('the chosen option carries the primary fill and its ink, the other does not', async () => {
+      render(<Harness />)
+      const [chosen, other] = [await declared(side('Despesa')), await declared(side('Receita'))]
+      expect(chosen['background-color']).toBe('var(--cta-bg)')
+      expect(chosen['color']).toBe('var(--cta-ink)')
+      expect(other['background-color']).toBe('var(--bg-surface)')
+      expect(other['color']).toBeUndefined()
+    })
+
+    it.each(['light', 'dark'])('tells the chosen option from the others in the %s theme', async (theme) => {
+      const sheet = read(join(src, 'index.css'))
+      const block = new RegExp(`^:root\\[data-theme='${theme}'\\]\\s*\\{([\\s\\S]*?)\\n\\}`, 'm').exec(sheet)![1]
+      const token = (name: string) => new RegExp(`^\\s*${name}:\\s*([^;]+);`, 'm').exec(block)![1]
+      const resolve = (value: string) => token(/^var\((--[\w-]+)\)$/.exec(value)![1])
+      render(<Harness />)
+      const [chosen, other] = [await declared(side('Despesa')), await declared(side('Receita'))]
+      const fill = resolve(chosen['background-color'])
+
+      expect(contrast(fill, resolve(other['background-color']))).toBeGreaterThanOrEqual(3)
+      expect(contrast(resolve(chosen['color']), fill)).toBeGreaterThanOrEqual(4.5)
+      // The dot's ring against the fill, and each tone against the ring.
+      expect(contrast(token('--cta-ink'), fill)).toBeGreaterThanOrEqual(3)
+      for (const tone of ['--positive', '--negative', '--ink-secondary']) {
+        expect(contrast(token(tone), token('--cta-ink')), tone).toBeGreaterThanOrEqual(3)
+      }
+      // The focus ring stands off the button, on the page.
+      expect(contrast(token('--focus-ring'), token('--bg-page'))).toBeGreaterThanOrEqual(3)
+    })
+
+    // The hover rules are not read by `declared`: the classes that win over the
+    // kit's hover are named instead.
+    it('keeps the primary fill and its ink under the pointer', () => {
+      render(<Harness />)
+      for (const option of [side('Despesa'), side('Receita')]) {
+        expect(option).toHaveClass(
+          'aria-pressed:not-disabled:hover:bg-primary',
+          'aria-pressed:not-disabled:hover:text-primary-foreground',
+          'not-disabled:hover:bg-muted',
+          'not-disabled:hover:text-foreground',
+        )
+      }
+    })
+
+    it('sets the tone dot of the chosen option on a ring of the ink, to be seen on the fill', () => {
+      render(<Harness />)
+      for (const dot of screen.getByRole('group').querySelectorAll('.kit-segmented-dot')) {
+        expect(dot).toHaveClass(
+          'group-aria-pressed/toggle:ring-2',
+          'group-aria-pressed/toggle:ring-primary-foreground',
+        )
+      }
     })
 
     it('is on every pressed outline toggle, used by itself too', async () => {
@@ -240,6 +295,8 @@ describe('Segmented', () => {
     expect(declaredValue(chosen.querySelector('.kit-segmented-dot')!, 'background', rules)).toBe(
       'HighlightText !important',
     )
+    // The dot's ring is a shadow too, and the opt-out is inherited.
+    expect(declaredValue(chosen.querySelector('.kit-segmented-dot')!, 'box-shadow', rules)).toBe('none !important')
     expect(declaredValue(other, 'forced-color-adjust', rules)).toBeUndefined()
   })
 })

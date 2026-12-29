@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { cn } from 'cn'
+import { WRAPS } from '../../components/buttonClasses'
 import Dialog, { DialogCancelButton } from '../../components/Dialog'
 import { useFooterBusy, useUnanswered } from '../../components/dialogBusy'
 import { UnconfirmedNote } from '../../components/FormActions'
@@ -46,9 +47,6 @@ interface ImportDialogProps {
 
 /** Rows shown per table: a 20,000-line file must not become 20,000 DOM rows. */
 const ROW_LIMIT = 100
-
-/** A long label wraps inside its button, which grows with it. */
-const WRAPS = 'h-auto min-h-8 py-1 whitespace-normal'
 
 /* The footer stays reachable however long the preview is. `form-footer` is what
    the dialog's sheet lays out on a narrow screen. */

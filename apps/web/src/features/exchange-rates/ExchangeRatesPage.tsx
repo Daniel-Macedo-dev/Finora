@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
 import { Ellipsis, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import ActionMenu from '../../components/ActionMenu'
+import { WRAPS } from '../../components/buttonClasses'
 import DateField from '../../components/DateField'
 import Dialog from '../../components/Dialog'
 import { SaveAnsweredContext, useUnanswered } from '../../components/dialogBusy'
@@ -52,9 +53,6 @@ import './exchange-rates.css'
 const SOURCE_BADGES: Partial<Record<ExchangeRate['source'], string>> = {
   CSV_IMPORT: 'Importada (CSV)',
 }
-
-/** A long label wraps inside its button, which grows with it. */
-const WRAPS = 'h-auto min-h-8 py-1 whitespace-normal'
 
 const HEAD = 'text-sm text-muted-foreground'
 

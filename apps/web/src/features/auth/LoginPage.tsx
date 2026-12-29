@@ -9,7 +9,7 @@ import { ApiError } from '../../lib/api'
 import { desktopBridge } from '../../lib/desktop'
 import AuthShell from './AuthShell'
 import PasswordInput from './PasswordInput'
-import { BUSY } from './busyButton'
+import { BUSY } from '../../components/buttonClasses'
 import { serverFieldErrors } from './fieldErrors'
 import { useCurrentUser, useLogin } from './api'
 
