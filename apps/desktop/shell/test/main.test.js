@@ -180,8 +180,8 @@ async function startShell(
   }
   const ipcMain = new EventEmitter()
   const order = [] // the windows, boxes and requests of a flow, in order
-  const hooks = {} // what a test does at a step: appWindow(window), shutdown(exit), removeCookie()
-  const places = {} // what app.getPath gives for a name; `dir` for the others
+  const hooks = {} // what a test does at a step: appWindow(window), shutdown(exit), removeCookie(); `version`
+  const places = {} // what app.getPath gives for a name, or a function that gives it; `dir` for the others
   const answers = [] // of the message boxes, in order (0 by default); a function is asked for its answer
   const choices = [] // of the save windows, in order (cancelled by default)
   const saves = [] // every save window
@@ -241,8 +241,11 @@ async function startShell(
     setName: () => {},
     setAppUserModelId: () => {},
     setPath: (name, value) => userData.push([name, value]),
-    getPath: (name) => places[name] ?? dir,
-    getVersion: () => '1.0.0',
+    getPath: (name) => {
+      const place = places[name] ?? dir
+      return typeof place === 'function' ? place() : place
+    },
+    getVersion: () => hooks.version ?? '1.0.0',
     commandLine: { appendSwitch: (name, value) => events.push(`switch ${name} ${value}`) },
     requestSingleInstanceLock: () => true,
     on: (name, handler) => {
@@ -278,6 +281,7 @@ async function startShell(
         cookies: {
           flushStore: () => Promise.resolve(),
           remove: async (url, name) => {
+            await new Promise((resolve) => setImmediate(resolve)) // done only if it is awaited
             order.push('cookie removed')
             cookies.push([url, name])
             await hooks.removeCookie?.()
@@ -1502,6 +1506,76 @@ test('openMain resolves false for a window that fails to load or is closed befor
   }
 })
 
+const rendererGone = (window) => window.webContents.emit('render-process-gone', {}, { reason: 'crashed' })
+
+test('a page whose process ends before the first paint is a load that failed', async (t) => {
+  const { shell, ui } = await running(t)
+
+  const opened = ui.openMain()
+  const window = appWindows(shell)[1]
+  rendererGone(window)
+
+  assert.equal(await settled(opened), false)
+  assert.match(errorText(shell.loaded), /<h1>/)
+  assert.ok(errorText(shell.loaded).includes(messages.loadFailed(path.join(shell.dir, 'logs')).split('.')[0]))
+  // What Chromium may still report of that load opens no second error window.
+  const count = shell.opened.length
+  window.webContents.emit('did-fail-load', {}, -2, 'ERR_FAILED', APP_URL, true)
+  assert.equal(shell.opened.length, count)
+})
+
+test('a page whose process ends after the first paint is not a load that failed', async (t) => {
+  const { shell, ui } = await running(t)
+
+  const opened = ui.openMain()
+  const window = appWindows(shell)[1]
+  window.emit('ready-to-show')
+  assert.equal(await settled(opened), true)
+  const count = shell.opened.length
+  rendererGone(window)
+
+  assert.equal(shell.opened.length, count)
+})
+
+test('the result of a restore never stands beside the progress window', async (t) => {
+  const progressAtBox = (shell) => {
+    const seen = []
+    shell.answers.push(() => {
+      seen.push(require('../src/windows').hasProgress())
+      return 0
+    })
+    return seen
+  }
+
+  await t.test('after the app window opened again', async (t) => {
+    const { shell, run } = await restoring(t)
+    const seen = progressAtBox(shell)
+    assert.equal(require('../src/windows').hasProgress(), true, 'up while the app window loads')
+    appWindows(shell)[1].emit('ready-to-show')
+
+    assert.equal((await run).text, 'T12')
+    assert.deepEqual(seen, [false])
+  })
+
+  await t.test('refused with the app window still up', async (t) => {
+    const { shell, dir } = await running(t)
+    writeRecord(path.join(dir, 'restore-record.json'), {
+      state: 'started',
+      hadData: true,
+      keep: false,
+      previousState: { lastRunVersion: '1.0.0' },
+      createdAt: CREATED_AT,
+      safetyCopy: null,
+    })
+    const seen = progressAtBox(shell)
+    require('../src/windows').showProgress('Restaurando…')
+
+    assert.equal((await shell.main.restoreRun().run({ createdAt: CREATED_AT })).text, 'T11')
+    assert.deepEqual(seen, [false])
+    assert.equal(appWindows(shell).length, 1)
+  })
+})
+
 test('openMain over an API that already ended shows the crash window, not the app window', async (t) => {
   const { shell, api, ui } = await running(t)
   await api.stop()
@@ -1718,6 +1792,86 @@ test('the question and the save window are the ones of the spec, on the app wind
   assert.equal(save.window, s.mainWindow)
   assert.equal(save.defaultPath, path.join(s.documents, 'Finora-copia-2026-01-05-0703.finora'))
   assert.deepEqual(save.filters, [{ name: 'Cópia de segurança do Finora (*.finora)', extensions: ['finora'] }])
+})
+
+test('without a Documents folder the save window still opens, with the name alone', async (t) => {
+  const s = await startCopy(t)
+  s.places.documents = () => {
+    throw new Error("Failed to get 'documents' path")
+  }
+  s.answers.push(CONFIRM)
+  s.choices.push(s.target)
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 5, 7, 3).getTime() })
+
+  await s.copy()
+
+  assert.equal(s.saves[0]?.defaultPath, 'Finora-copia-2026-01-05-0703.finora')
+  assert.ok(fs.existsSync(s.target))
+  assert.equal(shellLog(s).filter((line) => line.includes('DOCUMENTS FOLDER NOT FOUND')).length, 1)
+})
+
+test('a place on another drive is not inside the Finora folders', async (t) => {
+  const s = await startCopy(t)
+  // A drive other than the one of the data folder. Nothing is written there: the space is refused.
+  const drive = s.dir.toUpperCase().startsWith('Z') ? 'Y:\\' : 'Z:\\'
+  t.mock.method(fsp, 'statfs', async () => ({ bavail: 10, bsize: MB }))
+  s.answers.push(CONFIRM)
+  s.choices.push(path.join(drive, 'copia.finora'))
+
+  await s.copy()
+
+  assert.equal(s.saves.length, 1)
+  assert.equal(
+    boxTexts(s).at(-1),
+    `Falta espaço em ${drive}: são necessários 51 MB e há 10 MB livres. Nada foi alterado.`,
+  )
+  assertNotStopped(s)
+})
+
+test('the app ending while the space is measured stops the copy there', async (t) => {
+  const s = await startCopy(t)
+  t.mock.method(fsp, 'statfs', async () => {
+    await s.close()
+    return { bavail: 1000, bsize: MB }
+  })
+  s.answers.push(CONFIRM)
+  s.choices.push(s.target)
+
+  await s.copy()
+
+  assert.equal(s.order.includes('progress'), false, s.order.join(', '))
+  assert.equal(s.spawned.length, 1)
+  assert.deepEqual(boxTexts(s), [messages.backup.question])
+  assert.deepEqual(fs.readdirSync(s.out), [])
+})
+
+test('the copy carries the version of the app that made it', async (t) => {
+  const s = await startCopy(t)
+  s.hooks.version = '1.4.2'
+  s.answers.push(CONFIRM)
+  s.choices.push(s.target)
+
+  await s.copy()
+
+  const { openBackup } = require('../src/backupOpen')
+  assert.equal((await openBackup({ file: s.target, appVersion: '1.4.2' })).appVersion, '1.4.2')
+})
+
+test('two copies in one run both work', async (t) => {
+  const s = await startCopy(t)
+  const second = path.join(s.out, 'outra.finora')
+  s.answers.push(CONFIRM, 0, CONFIRM) // the question, the result, the question
+  s.choices.push(s.target, second)
+
+  await s.copy()
+  await s.copy()
+
+  assert.deepEqual(fs.readdirSync(s.out).sort(), ['copia.finora', 'outra.finora'])
+  assert.equal(boxTexts(s).filter((text) => text.startsWith('Cópia de segurança pronta.')).length, 2)
+  assert.equal(s.shutdowns.length, 2)
+  assert.equal(s.spawned.length, 3)
+  assert.ok(appWindow(s))
+  assert.deepEqual(database(s.dir), s.before)
 })
 
 /** The 8.3 form of a path, as cmd gives it; the same path when the volume gives none. */
@@ -2101,6 +2255,7 @@ test('an app window that does not come back gives no result', async (t) => {
       'it fails to load',
       (s, window) => window.webContents.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', APP_URL, true),
     ],
+    ['its process ends before it paints', (s, window) => rendererGone(window)],
     [
       'the API ends while it loads and the error window closes it',
       (s, window) => {
@@ -2119,6 +2274,7 @@ test('an app window that does not come back gives no result', async (t) => {
 
       assert.match(errorText(s.loaded), /<h1>/)
       assert.deepEqual(boxTexts(s), [messages.backup.question])
+      assert.ok(s.order.includes('closed progress'), s.order.join(', '))
     })
   }
 })

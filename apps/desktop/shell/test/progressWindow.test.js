@@ -304,6 +304,32 @@ test('one wait box, however many times the quit is asked', async (t) => {
   assert.equal(shell.boxes.length, 1)
 })
 
+test('asked to close again with the wait box up, the progress window comes to the front', async (t) => {
+  const shell = await inProgress(t)
+
+  shell.appWindow.close()
+  assert.deepEqual(shell.focused, [], 'the box of the first time is in front by itself')
+
+  for (const attempt of [() => shell.appWindow.close(), () => shell.progress.close(), () => shell.quitFromMenu()]) {
+    shell.focused.length = 0
+    attempt()
+
+    assert.deepEqual(shell.focused, [shell.progress])
+    assert.equal(shell.boxes.length, 1)
+  }
+})
+
+test('a load cut short by the closing of the app window opens no error window', async (t) => {
+  const shell = await inProgress(t)
+  const { appWindow } = shell
+  shell.windows.closeMain()
+  const count = shell.created.length
+
+  appWindow.webContents.emit('did-fail-load', {}, -2, 'ERR_FAILED', APP_URL, true)
+
+  assert.equal(shell.created.length, count)
+})
+
 test('a progress window closed by the flow takes its wait box, and the next refusal shows one again', async (t) => {
   const shell = await inProgress(t)
   shell.appWindow.close()

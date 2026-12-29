@@ -351,7 +351,9 @@ async function start() {
     log,
     api: { start: startApi, stop: stopApiAndRelease },
     session: session.defaultSession,
-    ui: { closeMain: windows.closeMain, openMain, showBox, showError },
+    // The result of a restore never stands beside the progress window. It closes only here, with
+    // the app window up: with no window at all the app would quit.
+    ui: { closeMain: windows.closeMain, openMain, showBox: (text) => (windows.closeProgress(), showBox(text)), showError },
   })
 
   // 1. Downgrade guard: an older build must not open data a newer one has migrated.
@@ -471,9 +473,19 @@ function openMain(started = Date.now()) {
   const version = app.getVersion()
   let settle
   const shown = new Promise((resolve) => (settle = resolve))
+  let painted = false
+  let failed = false // one load is told as failed only once
+  const onLoadFailed = (error) => {
+    if (failed) return
+    failed = true
+    log(`MAIN WINDOW LOAD FAILED ${error.message}`)
+    showError(messages.loadFailed(paths.logsDir))
+    settle(false)
+  }
   windows.showMain({
     preload: hasFlows() ? path.join(__dirname, 'preload.js') : undefined,
     onShown: () => {
+      painted = true
       log(`MAIN WINDOW OPEN version=${version} ms=${Date.now() - started}`)
       shownMain = windows.getMain()
       if (hasFlows()) rebuildMenu() // a flow may have ended before there was a window for it
@@ -481,13 +493,14 @@ function openMain(started = Date.now()) {
       updater.scheduleAutoCheck()
       settle(true)
     },
-    onLoadFailed: (error) => {
-      log(`MAIN WINDOW LOAD FAILED ${error.message}`)
-      showError(messages.loadFailed(paths.logsDir))
-      settle(false)
-    },
+    onLoadFailed,
   })
-  windows.getMain()?.once('closed', () => settle(false))
+  const win = windows.getMain()
+  win?.once('closed', () => settle(false))
+  // A page whose process ends before the first paint never paints: nothing else would settle.
+  win?.webContents.once('render-process-gone', (_event, { reason }) => {
+    if (!painted && !errorShown && !shuttingDown) onLoadFailed(new Error(`the page's process ended: ${reason}`))
+  })
   return shown
 }
 

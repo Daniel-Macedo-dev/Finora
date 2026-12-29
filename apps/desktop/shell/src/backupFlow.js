@@ -49,9 +49,20 @@ function createBackupFlow({ paths, log, stop, restart, openMain, over, dataInUse
     return places.some((place) => own.some((folder) => isWithin(place, folder)))
   }
 
+  /** A new copy's name, in the Documents folder; alone when Windows cannot say where that is. */
+  function suggestedPlace() {
+    const name = copyFileName(new Date())
+    try {
+      return path.join(app.getPath('documents'), name)
+    } catch (error) {
+      log(`DOCUMENTS FOLDER NOT FOUND ${error.message}`)
+      return name
+    }
+  }
+
   /** The file for the copy; nothing when the person gives up. */
   async function chooseTarget() {
-    const suggested = path.join(app.getPath('documents'), copyFileName(new Date()))
+    const suggested = suggestedPlace()
     let defaultPath = suggested
     for (;;) {
       const { canceled, filePath } = await dialog.showSaveDialog(windows.getMain(), {
