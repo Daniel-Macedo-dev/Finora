@@ -31,7 +31,9 @@ está em dólares.
   Um mês só com cartão é um mês com movimento;
 - `averageSurplus` — renda menos despesa, só onde as duas são comparáveis;
 - `monthlyCommitments` — recorrentes ativos do próximo mês, pela moeda do
-  compromisso;
+  compromisso, sem as datas puladas ou estornadas nem as de cartão que já são
+  uma compra (as parcelas estão no cartão), e com cada data reagendada no mês
+  para onde foi;
 - `cardOutstanding` — obrigações de cartão, com cobranças e pagamentos
   compensados **dentro** de cada moeda;
 - `nextMonthCardInstallments` — parcelas da fatura do próximo mês, pela moeda do

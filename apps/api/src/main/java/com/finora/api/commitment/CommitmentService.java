@@ -169,24 +169,44 @@ public class CommitmentService {
 
     @Transactional(readOnly = true)
     /**
-     * The same monthly commitment load, tagged with each definition's currency.
+     * The expense bills of one month, tagged with each definition's currency.
+     *
+     * <p>Each date counts once, in the month where it now falls, unless it was
+     * skipped or reversed. A date that already is a card purchase is left out:
+     * its installments belong to the card figures.
      *
      * <p>Commitments settle in their own denomination, so a single scalar would
-     * add a dollar subscription to a real one. This walks the same single query
-     * and leaves the grouping to the caller, which keeps the two totals honest
-     * without a second round trip.
+     * add a dollar subscription to a real one. The grouping is left to the
+     * caller, and the occurrence rows of all bills are read in one query.
      */
     public java.util.List<com.finora.api.common.money.CurrencyTotals.Entry> monthlyTotalEntries(
             Long userId, YearMonth month) {
         LocalDate from = month.atDay(1);
         LocalDate to = month.atEndOfMonth();
+        var overlay = overlayByCommitment(userId, from, to);
         java.util.List<com.finora.api.common.money.CurrencyTotals.Entry> entries =
                 new java.util.ArrayList<>();
         for (Commitment commitment : commitments.findAllByUserIdAndActiveTrue(userId)) {
             if (commitment.getCategory().getType() != CategoryType.EXPENSE) {
                 continue;
             }
-            int count = RecurrenceCalculator.occurrencesBetween(commitment, from, to).size();
+            var rows = overlay.getOrDefault(commitment.getId(), Map.of());
+            // Pending dates, then posted and failed rows; a set, so none counts twice.
+            var dates = Stream.concat(
+                            PendingOccurrences.between(commitment, rows, from, to).stream()
+                                    .map(p -> Map.entry(p.scheduledDate(), p.effectiveDate())),
+                            rows.values().stream()
+                                    .filter(row -> row.getStatus() == OccurrenceStatus.MATERIALIZED
+                                            && row.getCardPurchaseId() == null
+                                            // Off the calendar after a new due day.
+                                            || row.getStatus() == OccurrenceStatus.FAILED
+                                            && !commitment.endsBefore(row.getScheduledDate()))
+                                    .map(row -> Map.entry(
+                                            row.getScheduledDate(), row.getEffectiveDate())))
+                    .filter(date -> !date.getValue().isBefore(from) && !date.getValue().isAfter(to))
+                    .map(Map.Entry::getKey)
+                    .collect(Collectors.toSet());
+            int count = dates.size();
             if (count > 0) {
                 entries.add(new com.finora.api.common.money.CurrencyTotals.Entry(
                         commitment.getAmount().multiply(BigDecimal.valueOf(count)),
