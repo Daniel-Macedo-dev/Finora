@@ -143,6 +143,10 @@ Valor, nome, categoria, conta, cartão e um fim antecipado não o movem.
 - Se a cadência nova é mensal, a data nova do mês corrente e de cada mês
   posterior também nasce `SKIPPED` quando o mês já tem ocorrência lançada,
   estornada, falha, devida ou movida. Uma pulada não conta.
+- Quando o recorrente passa a ser ou continua mensal e a agenda muda, cada mês
+  fica com uma só data devida (`SCHEDULED` ou `FAILED`), a mais antiga, e as
+  demais de hoje em diante ficam `SKIPPED` (as anteriores a hoje estão atrasadas
+  e continuam com a pessoa).
 - As demais datas passadas seguem pendentes: a pessoa decide.
 
 Criar um recorrente automático com início no passado continua lançando desde o
