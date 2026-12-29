@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BinaryOperator;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -97,8 +98,8 @@ public class DuplicateDetectionService {
      * fingerprint (account, date, type, amount or canonical description) or the
      * classification changes, even if the same request also sent the override,
      * when the row matches a transaction or an invoice payment it did not
-     * match before, and when its matching transaction was saved or changed
-     * after the row was last written.
+     * match before, and when something equal was saved or changed after the
+     * row was last written.
      */
     public void classify(Long userId, Long accountId, List<StatementImportItem> batchItems) {
         List<StatementImportItem> candidates = batchItems.stream()
@@ -249,6 +250,10 @@ public class DuplicateDetectionService {
             byIdentity.computeIfAbsent(identityKey(transaction), k -> new ArrayList<>())
                     .add(transaction);
         }
+        Comparator<Transaction> lastSaved = Comparator.comparing(Transaction::getUpdatedAt)
+                .thenComparing(Transaction::getId);
+        // The same over all rows of a bank line with the same values.
+        Map<String, Transaction> lineMatch = new HashMap<>();
         for (StatementImportItem item : open) {
             List<Transaction> matches = byIdentity.get(identityKey(item));
             if (matches == null) {
@@ -259,31 +264,96 @@ public class DuplicateDetectionService {
                     // The one saved or changed last: what is saved after an
                     // answer becomes the match. The same on every run while
                     // nothing is saved, so the answer holds.
-                    .max(Comparator.comparing(Transaction::getUpdatedAt)
-                            .thenComparing(Transaction::getId))
+                    .max(lastSaved)
                     .ifPresent(best -> {
                         classification.put(item.getId(), DuplicateStatus.POSSIBLE_DUPLICATE);
                         matchedTransaction.put(item.getId(), best.getId());
+                        lineMatch.merge(lineValues(item), best, BinaryOperator.maxBy(lastSaved));
                     });
         }
 
         List<InvoicePayment> paid = payments.findAllByUserIdAndAccountIdAndStatusAndPaidOnBetween(
                 userId, accountId, PaymentStatus.COMPLETED,
                 min.minusDays(DATE_WINDOW_DAYS), max.plusDays(DATE_WINDOW_DAYS));
+        // Before the payments are shared out: an outdated answer refuses none.
+        clearOutdatedAnswers(userId, accountId, open, ownItemIds, lineMatch, paid);
         markInvoicePayments(candidates, open, paid, classification, matchedTransaction,
                 matchedPayment);
-        markRepeatedBankLines(open, classification, matchedTransaction, matchedPayment);
+        markRepeatedBankLines(open, lineMatch, classification, matchedTransaction,
+                matchedPayment);
+    }
 
-        // The match is the one saved last, so one newer than the row's own
-        // last write was not there when the row was answered.
-        Map<Long, Instant> savedAt = pool.stream()
-                .collect(Collectors.toMap(Transaction::getId, Transaction::getUpdatedAt));
+    /**
+     * An answer is outdated when something equal to its row was saved or
+     * changed after the row was last written. What equals a row is what equals
+     * any open row of its bank line with the same values: a transaction, an
+     * invoice payment or, without a strong id, what another import saved from
+     * the same original values.
+     */
+    private void clearOutdatedAnswers(Long userId, Long accountId,
+                                      List<StatementImportItem> open, Set<Long> ownItemIds,
+                                      Map<String, Transaction> lineMatch,
+                                      List<InvoicePayment> paid) {
+        Map<String, Instant> savedAt = new HashMap<>();
         for (StatementImportItem item : open) {
-            Long match = matchedTransaction.get(item.getId());
-            if (match != null && savedAt.get(match).isAfter(item.getUpdatedAt())) {
+            Transaction match = lineMatch.get(lineValues(item));
+            if (match != null) {
+                keepLatest(savedAt, item, match.getUpdatedAt());
+            }
+            if (item.getType() == TransactionType.EXPENSE) {
+                paid.stream()
+                        .filter(payment -> canBe(item, payment))
+                        .forEach(payment -> keepLatest(savedAt, item, payment.getUpdatedAt()));
+            }
+        }
+        addSavedFromSameOriginals(userId, accountId, open, ownItemIds, savedAt);
+        for (StatementImportItem item : open) {
+            Instant saved = savedAt.get(lineValues(item));
+            if (saved != null && saved.isAfter(item.getUpdatedAt())) {
                 item.setDuplicateOverride(false);
             }
         }
+    }
+
+    /**
+     * For answered rows without a strong id: what other imports saved from what
+     * the file said here, whatever was edited before it was saved.
+     */
+    private void addSavedFromSameOriginals(Long userId, Long accountId,
+                                           List<StatementImportItem> open,
+                                           Set<Long> ownItemIds,
+                                           Map<String, Instant> savedAt) {
+        Map<String, List<StatementImportItem>> answered = new HashMap<>();
+        for (StatementImportItem item : open) {
+            String key = originalKey(item);
+            if (item.isDuplicateOverride() && key != null) {
+                answered.computeIfAbsent(key, k -> new ArrayList<>()).add(item);
+            }
+        }
+        if (answered.isEmpty()) {
+            return;
+        }
+        // Any date: the edit may have moved it.
+        Map<Long, Transaction> imported = transactions
+                .findAllByUserIdAndAccountIdAndFinanciallyActiveTrueAndOccurredOnBetween(
+                        userId, accountId, LocalDate.of(1, 1, 1), LocalDate.of(9999, 12, 31))
+                .stream()
+                .filter(transaction -> transaction.getStatementImportItemId() != null
+                        && !ownItemIds.contains(transaction.getStatementImportItemId()))
+                .collect(Collectors.toMap(Transaction::getStatementImportItemId,
+                        transaction -> transaction));
+        for (StatementImportItem source : items.findAllByUserIdAndIdIn(userId,
+                imported.keySet())) {
+            for (StatementImportItem item : answered.getOrDefault(originalKey(source),
+                    List.of())) {
+                keepLatest(savedAt, item, imported.get(source.getId()).getUpdatedAt());
+            }
+        }
+    }
+
+    private static void keepLatest(Map<String, Instant> savedAt, StatementImportItem item,
+                                   Instant saved) {
+        savedAt.merge(lineValues(item), saved, BinaryOperator.maxBy(Comparator.naturalOrder()));
     }
 
     /**
@@ -292,17 +362,13 @@ public class DuplicateDetectionService {
      * repeat.
      */
     private static void markRepeatedBankLines(List<StatementImportItem> open,
+                                              Map<String, Transaction> lineMatch,
                                               Map<Long, DuplicateStatus> classification,
                                               Map<Long, Long> matchedTransaction,
                                               Map<Long, Long> matchedPayment) {
-        Map<String, Long> transactions = new HashMap<>();
         Map<String, Long> payments = new HashMap<>();
         for (StatementImportItem item : open) {
-            Long transaction = matchedTransaction.get(item.getId());
             Long payment = matchedPayment.get(item.getId());
-            if (transaction != null) {
-                transactions.merge(lineValues(item), transaction, Math::max);
-            }
             if (payment != null) {
                 payments.putIfAbsent(lineValues(item), payment);
             }
@@ -313,10 +379,10 @@ public class DuplicateDetectionService {
                     || matchedPayment.containsKey(item.getId())) {
                 continue;
             }
-            Long transaction = transactions.get(lineValues(item));
+            Transaction transaction = lineMatch.get(lineValues(item));
             Long payment = payments.get(lineValues(item));
             if (transaction != null) {
-                matchedTransaction.put(item.getId(), transaction);
+                matchedTransaction.put(item.getId(), transaction.getId());
             } else if (payment != null) {
                 matchedPayment.put(item.getId(), payment);
             } else {
@@ -362,7 +428,11 @@ public class DuplicateDetectionService {
             paid.stream()
                     .filter(payment -> canBe(item, payment)
                             && refusals.contains(refusal(item, payment.getId())))
-                    .findFirst()
+                    // Of several refused on the line, the one this row shows.
+                    .min(Comparator
+                            .comparing((InvoicePayment payment) ->
+                                    !payment.getId().equals(item.getMatchedPaymentId()))
+                            .thenComparing(InvoicePayment::getId))
                     .ifPresent(payment -> {
                         paymentByItem.put(item.getId(), payment.getId());
                         answered.add(lineValues(item));
@@ -503,9 +573,7 @@ public class DuplicateDetectionService {
         LocalDate min = null;
         LocalDate max = null;
         for (StatementImportItem item : open) {
-            String key = item.getExternalId() != null ? null : originalKey(item.getOriginalType(),
-                    item.getOriginalAmount(), item.getOriginalDate(),
-                    item.getOriginalDescription());
+            String key = originalKey(item);
             if (key == null) {
                 continue;
             }
@@ -528,6 +596,12 @@ public class DuplicateDetectionService {
                 classification.put(id, DuplicateStatus.POSSIBLE_DUPLICATE);
             }
         });
+    }
+
+    /** {@code null} for a row with a strong id: it is not compared this way. */
+    private static String originalKey(StatementImportItem item) {
+        return item.getExternalId() != null ? null : originalKey(item.getOriginalType(),
+                item.getOriginalAmount(), item.getOriginalDate(), item.getOriginalDescription());
     }
 
     /** {@code null} when the originals are incomplete: nothing to compare. */

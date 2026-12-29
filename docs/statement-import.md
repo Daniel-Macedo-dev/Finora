@@ -307,8 +307,11 @@ conta, data, tipo, valor ou descrição (na forma canônica) mudam, a decisão �
 apagada e a linha que continua `POSSIBLE_DUPLICATE` pergunta de novo. Também é
 apagada quando a linha passa a bater com uma transação ou um pagamento que não
 era o dela. Entre as transações iguais, a da linha é a salva ou alterada por
-último: a resposta vale para as que existiam quando foi dada, e uma transação
-igual salva ou alterada depois faz a linha perguntar de novo.
+último. A resposta vale para o que existia quando foi dada: uma transação igual,
+um pagamento de fatura de mesmo valor na janela ou, sem ID forte, o que outra
+importação salvou dos mesmos valores originais (mesmo editado antes de salvar),
+se salvos ou alterados depois, fazem a linha perguntar de novo. Nas linhas com o
+mesmo ID do banco, tipo e valor, conta o que é igual a qualquer uma delas.
 A trava é por lote: dois lotes diferentes confirmados no mesmo instante não se
 enxergam (com ID forte, o índice único parcial ainda barra a repetição).
 

@@ -331,12 +331,17 @@ public class StatementImportService {
         }
         CurrencyCode currency = requireAccount(userId, batch.getAccountId()).getCurrency();
 
-        // Writing an answered row makes it newer than what was saved since the
-        // answer, so that is settled first. A skip drops the answer anyway.
+        // A write can date an answered row after what was saved since its
+        // answer, or take that record out of its reach, so answers are settled
+        // first. A skip drops the answer of its own row anyway.
         boolean skipping = Boolean.FALSE.equals(request.included());
-        if (item.isDuplicateOverride() && !skipping) {
-            duplicates.classify(userId, batch.getAccountId(),
-                    items.findAllByBatchIdAndUserIdOrderBySourceIndexAsc(batch.getId(), userId));
+        List<StatementImportItem> batchItems =
+                items.findAllByBatchIdAndUserIdOrderBySourceIndexAsc(batch.getId(), userId);
+        if (batchItems.stream()
+                .anyMatch(row -> row.isDuplicateOverride() && !(skipping && row == item))) {
+            duplicates.classify(userId, batch.getAccountId(), batchItems);
+            // Written now, so that answering again in this request is a change.
+            items.flush();
         }
 
         boolean identityChanged = false;
@@ -416,8 +421,6 @@ public class StatementImportService {
             item.setStatus(StatementImportItemStatus.READY);
             item.setValidation(null, null);
         }
-        List<StatementImportItem> batchItems =
-                items.findAllByBatchIdAndUserIdOrderBySourceIndexAsc(batch.getId(), userId);
         if (identityChanged) {
             duplicates.classify(userId, batch.getAccountId(), batchItems);
             if (item.getSuggestedCategoryId() == null) {

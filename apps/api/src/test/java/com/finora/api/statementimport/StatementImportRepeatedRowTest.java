@@ -521,6 +521,27 @@ class StatementImportRepeatedRowTest extends AbstractIntegrationTest {
         assertThat(transactionCount()).isEqualTo(3);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anotherImportSavingTheSameLineEditedAsksAgain(boolean dateMoved) throws Exception {
+        LocalDate date = LocalDate.now(clock).minusDays(10);
+        saveFare(date);
+        long first = uploadCsv(fare(date));
+        long second = uploadAnsweredFare(date);
+        selectCategories(first);
+        patchItem(first, 1, dateMoved
+                ? "{\"postedDate\": \"%s\"}".formatted(date.minusDays(20))
+                : "{\"description\": \"Onibus do aeroporto\"}");
+        confirm(first);
+        assertThat(transactionCount()).isEqualTo(2);
+
+        assertAsksAgainAndSavesNothing(second, 2);
+        override(second, 1);
+        confirm(second);
+        confirm(second);
+        assertThat(transactionCount()).isEqualTo(3);
+    }
+
     @Test
     void anOlderExpenseEditedIntoEqualityAfterTheAnswerAsksAgain() throws Exception {
         LocalDate date = LocalDate.now(clock).minusDays(10);
