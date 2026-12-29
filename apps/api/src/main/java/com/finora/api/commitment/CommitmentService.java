@@ -582,6 +582,7 @@ public class CommitmentService {
             settleForNewStart(commitment, before, rows);
             keepOnePerMonth(commitment, before, rows);
             skipDatesNotOwed(commitment, before, rows);
+            skipBesideTheEnd(commitment, before, rows);
         }
     }
 
@@ -603,6 +604,7 @@ public class CommitmentService {
                         || row.getStatus() == OccurrenceStatus.REVERSED
                         || row.getStatus() != OccurrenceStatus.SKIPPED
                         && !row.getScheduledDate().isBefore(before.startDate())
+                        && !commitment.endsBefore(row.getScheduledDate())
                         && (settledOrOwed(commitment, before, row)
                         || row.getScheduledDate().isBefore(before.today())
                         && onCalendar(calendar, row.getScheduledDate())))
@@ -638,7 +640,8 @@ public class CommitmentService {
         rows.values().stream()
                 .filter(row -> row.getStatus() == OccurrenceStatus.SCHEDULED
                         || row.getStatus() == OccurrenceStatus.FAILED)
-                .filter(row -> settledOrOwed(commitment, before, row))
+                // One after the end too: a later end brings it back.
+                .filter(row -> settledOrWaiting(commitment, before, row))
                 .sorted(Comparator.comparing(CommitmentOccurrence::getScheduledDate))
                 .collect(Collectors.groupingBy(row -> YearMonth.from(row.getScheduledDate())))
                 .values()
@@ -681,7 +684,9 @@ public class CommitmentService {
      * as a pending date still counts as late). With the same cadence, those
      * whose week, month or year already has a settled, failed or moved
      * occurrence, also when that week or month is still to come (a year only up
-     * to yesterday); a pending one before the start does not count. With a new
+     * to yesterday); a skip counts only on the calendar the bill had, and a
+     * pending one before the start or after the end does not count (after the
+     * end it still does for a date that is after the end too). With a new
      * cadence, every past one of a bill that has history and, when it becomes
      * monthly, those of a month already paid, owed or moved, or a date left off
      * the old calendar. An untouched row that this
@@ -702,21 +707,35 @@ public class CommitmentService {
             return;
         }
         Set<LocalDate> paid = paidPeriods(commitment, before, rows);
-        // A skipped week says nothing about a whole month, so it is left out then.
-        Set<LocalDate> dealtWith = newCadence ? paid : rows.values().stream()
-                .filter(row -> settledOrOwed(commitment, before, row))
+        Set<LocalDate> waiting = rows.values().stream()
+                .filter(row -> waitsBeyondEnd(commitment, before, row))
                 .map(row -> periodStart(cadence, row.getScheduledDate()))
                 .collect(Collectors.toSet());
+        // A skipped week says nothing about a whole month, so it is left out then.
+        // A skip after the end beside a waiting date is the app's, not the person's.
+        Set<LocalDate> dealtWith = newCadence ? paid : rows.values().stream()
+                .filter(row -> settledOrOwed(commitment, before, row))
+                .filter(row -> row.getStatus() != OccurrenceStatus.SKIPPED
+                        || onCalendar(before.calendar(), row.getScheduledDate())
+                        && !(commitment.endsBefore(row.getScheduledDate())
+                        && waiting.contains(periodStart(cadence, row.getScheduledDate()))))
+                .map(row -> periodStart(cadence, row.getScheduledDate()))
+                .collect(Collectors.toSet());
+        // Else a later end would owe such a period on both dates.
+        Predicate<LocalDate> bothBeyondEnd = date -> commitment.endsBefore(date)
+                && waiting.contains(periodStart(cadence, date));
         Predicate<LocalDate> notOwed = date -> {
             boolean past = date.isBefore(today);
-            boolean dealt = dealtWith.contains(periodStart(cadence, date));
+            boolean dealt = dealtWith.contains(periodStart(cadence, date))
+                    || bothBeyondEnd.test(date);
             if (newCadence) {
                 return past || cadence == CommitmentCadence.MONTHLY && dealt;
             }
             return dealt && (past || cadence != CommitmentCadence.YEARLY);
         };
         // No period is longer than a year, so this reaches the last one dealt with.
-        LocalDate to = dealtWith.stream().reduce(today, (a, b) -> a.isAfter(b) ? a : b)
+        LocalDate to = Stream.concat(dealtWith.stream(), waiting.stream())
+                .reduce(today, (a, b) -> a.isAfter(b) ? a : b)
                 .plusYears(1);
         for (LocalDate date : RecurrenceCalculator.occurrencesBetween(
                 schedule, today.minusDays(30), to)) {
@@ -725,15 +744,41 @@ public class CommitmentService {
             // that was off the old calendar is itself the date owed.
             boolean open = row == null || !date.isBefore(today) && untouched(row)
                     && onCalendar(before.calendar(), date)
-                    && paid.contains(periodStart(cadence, date));
+                    && (paid.contains(periodStart(cadence, date)) || bothBeyondEnd.test(date));
             if (open && notOwed.test(date)) {
                 if (row == null) {
                     row = new CommitmentOccurrence(commitment.getUserId(), commitment, date);
                 }
                 row.markSkipped();
                 occurrences.save(row);
+                // skipBesideTheEnd must not read this date as one still to pay.
+                rows.put(date, row);
             }
         }
+    }
+
+    /**
+     * A pending date after the end is skipped when its period is now paid, or
+     * owed on a date inside the end: a later end would owe it twice. A week or a
+     * year of a new cadence does not settle it.
+     */
+    private void skipBesideTheEnd(Commitment commitment, Before before,
+                                  Map<LocalDate, CommitmentOccurrence> rows) {
+        CommitmentCadence cadence = commitment.getCadence();
+        if (cadence != before.cadence() && cadence != CommitmentCadence.MONTHLY) {
+            return;
+        }
+        Commitment ended = calendarOf(commitment);
+        ended.setEndDate(commitment.getEndDate());
+        Set<LocalDate> paid = paidPeriods(commitment, before, rows);
+        rows.values().stream()
+                .filter(row -> waitsBeyondEnd(commitment, before, row))
+                .filter(row -> paid.contains(periodStart(cadence, row.getScheduledDate()))
+                        || hasDateToPay(ended, rows, row.getScheduledDate()))
+                .forEach(row -> {
+                    row.markSkipped();
+                    occurrences.save(row);
+                });
     }
 
     private static LocalDate periodStart(CommitmentCadence cadence, LocalDate date) {
@@ -770,17 +815,34 @@ public class CommitmentService {
     /**
      * Settled, failed or moved, or untouched and already off the calendar before
      * this change: only the person leaves a row so. A pending one before the
-     * start is not owed, so it settles nothing.
+     * start or after the end is not owed, so it settles nothing.
      */
     private static boolean settledOrOwed(Commitment commitment, Before before,
                                          CommitmentOccurrence row) {
+        return settledOrWaiting(commitment, before, row)
+                && !waitsBeyondEnd(commitment, before, row);
+    }
+
+    /** As {@link #settledOrOwed}, but a pending one after the end counts. */
+    private static boolean settledOrWaiting(Commitment commitment, Before before,
+                                            CommitmentOccurrence row) {
         LocalDate date = row.getScheduledDate();
-        boolean pending = row.getStatus() == OccurrenceStatus.SCHEDULED
-                || row.getStatus() == OccurrenceStatus.FAILED;
-        if (pending && date.isBefore(commitment.getStartDate())) {
+        if (pending(row) && date.isBefore(commitment.getStartDate())) {
             return false;
         }
         return !untouched(row) || !onCalendar(before.calendar(), date);
+    }
+
+    /** Pending after the end: not owed now, owed again if the end allows. */
+    private static boolean waitsBeyondEnd(Commitment commitment, Before before,
+                                          CommitmentOccurrence row) {
+        return pending(row) && commitment.endsBefore(row.getScheduledDate())
+                && settledOrWaiting(commitment, before, row);
+    }
+
+    private static boolean pending(CommitmentOccurrence row) {
+        return row.getStatus() == OccurrenceStatus.SCHEDULED
+                || row.getStatus() == OccurrenceStatus.FAILED;
     }
 
     /** Periods with a date paid or owed; a skip alone is neither. */

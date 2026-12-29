@@ -65,14 +65,16 @@ Registro auditável de cada instância da recorrência.
 
 Editar a definição afeta apenas ocorrências futuras não materializadas. Linhas já
 tratadas (lançadas, puladas, falhas, estornadas ou movidas) nunca são reescritas
-nem apagadas pela nova agenda, com uma exceção: se o início volta a alcançar uma
+nem apagadas pela nova agenda, com duas exceções. Se o início volta a alcançar uma
 data pendente (falha ou movida inclusive) de um período que já tem data lançada,
 estornada ou ainda devida do início antigo em diante, ela fica `SKIPPED` (o
 período é o mês quando o recorrente passa a ser ou continua mensal; senão, o da
 frequência anterior à mudança; se a data pendente está na agenda nova, ela e a
-outra também precisam estar no mesmo período da frequência nova). Das que só
-estavam agendadas, a mudança remove as que **ela mesma** tira da agenda. Ver [o
-que é devido espera a pessoa](#o-que-é-devido-espera-a-pessoa).
+outra também precisam estar no mesmo período da frequência nova). Uma data
+pendente posterior ao fim também pode ficar `SKIPPED` (ver [mudar o
+recorrente](#mudar-o-recorrente-não-lança-o-passado)). Das que só estavam
+agendadas, a mudança remove as que **ela mesma** tira da agenda. Ver [o que é
+devido espera a pessoa](#o-que-é-devido-espera-a-pessoa).
 
 ### O que é devido espera a pessoa
 
@@ -86,22 +88,24 @@ início ou posterior ao fim do recorrente; volta a contar se o início ou o fim
 voltar a alcançá-la (pelo início, não em um período que já tem data lançada,
 estornada ou ainda devida do início antigo em diante; o período é o mês quando
 o recorrente passa a ser ou continua mensal, senão o da frequência anterior à
-mudança, e, para uma data da agenda nova, também o da frequência nova). Pausado,
-o recorrente não a mostra; retomado, mostra.
+mudança, e, para uma data da agenda nova, também o da frequência nova; pelo fim,
+não a que ficou `SKIPPED` numa mudança de agenda). Pausado, o recorrente não a
+mostra; retomado, mostra.
 
 - Salvar de novo o recorrente não a apaga. Pausar ou encerrar nunca remove uma
   data agendada: os dois podem ser desfeitos, então a agenda, para decidir o que
   sai dela, ignora a pausa e a data final.
-- Ela conta como período já tratado: a agenda nova não cria outra cobrança na
-  mesma semana ou mês (no anual, vale o limite descrito nas
+- Se não é posterior ao fim, ela conta como período já tratado: a agenda nova não
+  cria outra cobrança na mesma semana ou mês (no anual, vale o limite descrito nas
   [limitações](#limitações-conhecidas)), e a própria data não é marcada como
   pulada.
 - Uma data que a mudança tira da agenda é removida quando fica antes do início
   novo (a agenda a devolve se o início voltar) ou quando a agenda nova cobre o
   período: a cadência mudou, o período já está pago ou devido em outra data, ou há
-  nele uma data nova por pagar. Sem isso ela fica. É o caso de mudar o vencimento
-  de 1 para 15, voltar a 1 e mudar outra vez: o dia 15 já está pulado, então o
-  dia 1 continua devido.
+  nele uma data nova por pagar. Sem isso ela fica. É o caso de uma data do dia 1
+  solta do lançamento depois que o vencimento passou para 15: voltando a 1 e outra
+  vez a 15, o dia 15 já está pulado, então o dia 1 continua devido. Indo a um
+  terceiro dia, como 20, o pulo do dia 15 não conta e o mês passa para o dia 20.
 
 ### Mudar o recorrente não lança o passado
 
@@ -133,8 +137,17 @@ Valor, nome, categoria, conta, cartão e um fim antecipado não o movem.
   mesmo instante. Uma data que já estava na agenda, agendada e ainda por vir (um
   pulo desfeito), volta a ser pulada só se o período está pago ou devido em outra
   data; um pulo sozinho não basta.
-- Uma ocorrência agendada ou falha com data anterior ao início novo não é devida
-  e não conta como período tratado, mesmo que tenha sido movida.
+- Um pulo só conta se a data pulada estava na agenda do próprio recorrente logo
+  antes da mudança: uma semana pulada de uma agenda semanal anterior não conta.
+  Um pulo posterior ao fim também não conta enquanto o período dele tem uma data
+  pendente posterior ao fim.
+- Uma ocorrência agendada ou falha com data anterior ao início novo ou posterior
+  ao fim não é devida e não conta como período tratado, mesmo que tenha sido
+  movida. A posterior ao fim ainda cobre uma data nova que também fica depois do
+  fim, para que tirar o fim não cobre o período duas vezes.
+- Uma data pendente posterior ao fim vira `SKIPPED` quando o período dela passa a
+  estar pago, ou devido em uma data até o fim (na agenda nova de mesma cadência ou
+  que passa a ser mensal). Só encerrar o recorrente não a pula.
 - Cadência nova em um recorrente com histórico (alguma ocorrência que permanece):
   as datas novas dos 30 dias antes de hoje nascem `SKIPPED`. Sem histórico, nada
   é criado e o recorrente continua podendo ser excluído. Uma data só agendada e
@@ -223,7 +236,8 @@ Reagendar não muda a que período a ocorrência pertence: vale a data agendada
 - Agendada depois do fim: não é lançada nem marcada `FAILED`, sai das listas de
   próximos e da previsão, e `materialize`/`retry` respondem
   `OCCURRENCE_DATE_INVALID`. A linha continua no histórico; sem o fim, ou com um
-  fim posterior, ela volta a valer.
+  fim posterior, ela volta a valer (salvo se uma mudança de agenda a deixou
+  `SKIPPED`).
 - Uma linha que já estava `FAILED` e ficou depois do fim não é contada como falha
   (`failedOccurrences`, no recorrente e no painel).
 - A resposta da ocorrência diz isso em `afterEnd` (com `confirmationDue`
