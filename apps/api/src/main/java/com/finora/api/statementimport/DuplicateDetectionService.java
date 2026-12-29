@@ -61,12 +61,19 @@ public class DuplicateDetectionService {
      * Classifies a stored batch again against what is saved now. The rows stay
      * locked until the new classes are committed, so another confirmation of
      * the same batch cannot have a row it just imported written over.
+     *
+     * <p>The destination account is read from the locked rows, never passed in:
+     * an account change still being written when the caller arrived has
+     * finished by the time the lock is granted.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void reclassify(Long userId, Long accountId, Long batchId) {
-        classify(userId, accountId, items.lockAllByBatchIdAndUserId(batchId, userId).stream()
+    public void reclassify(Long userId, Long batchId) {
+        List<StatementImportItem> locked = items.lockAllByBatchIdAndUserId(batchId, userId).stream()
                 .sorted(Comparator.comparingInt(StatementImportItem::getSourceIndex))
-                .toList());
+                .toList();
+        if (!locked.isEmpty()) {
+            classify(userId, locked.getFirst().getAccountId(), locked);
+        }
     }
 
     /**

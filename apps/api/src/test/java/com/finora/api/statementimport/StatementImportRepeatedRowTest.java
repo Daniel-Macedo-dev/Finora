@@ -11,14 +11,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.finora.api.AbstractIntegrationTest;
 import com.finora.api.category.CategoryType;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MvcResult;
@@ -38,6 +44,9 @@ class StatementImportRepeatedRowTest extends AbstractIntegrationTest {
             05/06/2026;Passagem de onibus;-5,00
             05/06/2026;Passagem de onibus;-5,00
             """;
+
+    @Autowired
+    private DataSource dataSource;
 
     private TestUser user;
     private long accountId;
@@ -277,6 +286,47 @@ class StatementImportRepeatedRowTest extends AbstractIntegrationTest {
         assertThat(transactionCount()).isEqualTo(2);
     }
 
+    @Test
+    void aConfirmationThatWaitsForAnAccountChangeComparesWithTheNewAccount() throws Exception {
+        long otherAccount = createAccount("Conta Reserva");
+        saveExpense("5.00", otherAccount);
+        long batch = uploadCsv("05/06/2026;Passagem de onibus;-5,00\n");
+        selectCategories(batch);
+        long item = itemId(batch, 1);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        // Closing the connection rolls back, so a failure here frees the row too.
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            try (PreparedStatement lock = holder.prepareStatement(
+                    "select id from statement_import_items where id = ? for update")) {
+                lock.setLong(1, item);
+                lock.executeQuery();
+            }
+            // The change stops at the held row; the confirmation arrives
+            // while it is still being written.
+            Future<?> change = executor.submit(() -> {
+                changeAccount(batch, otherAccount);
+                return null;
+            });
+            awaitSessionsWaitingForALock(1);
+            Future<JsonNode> confirmation = executor.submit(() -> confirm(batch));
+            awaitSessionsWaitingForALock(2);
+            holder.commit();
+
+            change.get(30, TimeUnit.SECONDS);
+            JsonNode result = confirmation.get(30, TimeUnit.SECONDS).get("results").get(0);
+
+            assertThat(transactionCount()).isEqualTo(1);
+            assertThat(result.get("result").asString()).isEqualTo("SKIPPED");
+            assertThat(detail(batch).get("items").get(0).get("status").asString())
+                    .isEqualTo("SKIPPED");
+            assertClasses(batch, "POSSIBLE_DUPLICATE");
+        } finally {
+            executor.shutdown();
+        }
+    }
+
     // ── Editing, moving and undoing ─────────────────────────────────────────
 
     @Test
@@ -463,6 +513,29 @@ class StatementImportRepeatedRowTest extends AbstractIntegrationTest {
         assertThat(transactionCount()).isEqualTo(saved);
         assertThat(detail(batch).get("items").get(0).get("duplicateOverride").asBoolean())
                 .isFalse();
+    }
+
+    private void awaitSessionsWaitingForALock(int expected) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        try (Connection observer = dataSource.getConnection();
+             PreparedStatement waiting = observer.prepareStatement("""
+                     select count(*) from pg_stat_activity
+                     where datname = current_database() and wait_event_type = 'Lock'
+                     """)) {
+            while (true) {
+                try (ResultSet rows = waiting.executeQuery()) {
+                    rows.next();
+                    if (rows.getInt(1) >= expected) {
+                        return;
+                    }
+                }
+                if (System.nanoTime() > deadline) {
+                    throw new AssertionError(
+                            "%d sessões esperando um lock não apareceram".formatted(expected));
+                }
+                Thread.sleep(20);
+            }
+        }
     }
 
     private void changeAccount(long batchId, long account) throws Exception {

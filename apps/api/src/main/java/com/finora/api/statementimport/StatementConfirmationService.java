@@ -80,7 +80,7 @@ public class StatementConfirmationService {
         // The preview may be old: another import can have saved an equal row
         // since it was made. Classified again before the first row is saved,
         // and before the rows are read for what this request would create.
-        duplicates.reclassify(userId, batch.getAccountId(), batch.getId());
+        duplicates.reclassify(userId, batch.getId());
 
         List<StatementImportItem> all =
                 items.findAllByBatchIdAndUserIdOrderBySourceIndexAsc(batch.getId(), userId);
