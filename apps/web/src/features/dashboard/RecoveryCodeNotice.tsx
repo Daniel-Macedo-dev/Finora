@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { cn } from 'cn'
 import AlertItem from '../../components/AlertItem'
 import { Button, buttonVariants } from '../../components/ui/button'
+import { WRAPS } from '../../components/buttonClasses'
 import { useConnection } from '../../offline/connection'
 import { useOptionalVault } from '../../offline/VaultProvider'
 import { useCurrentUser } from '../auth/api'
@@ -13,7 +14,7 @@ import './recovery-notice.css'
  * Home is matched by attribute: written as a class selector, kit-css.test.ts
  * reads it as a utility that clashes with the class of the home sheet.
  */
-const ACTION = 'h-auto min-h-8 py-1 whitespace-normal [[class~=home]_&]:px-2'
+const ACTION = `${WRAPS} [[class~=home]_&]:px-2`
 
 /** Accounts that dismissed the notice since the page loaded, storage or not. */
 const dismissedSinceLoad = new Set<number>()

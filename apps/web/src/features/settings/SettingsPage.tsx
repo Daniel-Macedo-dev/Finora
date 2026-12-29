@@ -1,9 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Archive, ArchiveRestore } from 'lucide-react'
 import PageHeader from '../../components/PageHeader'
 import FormField from '../../components/FormField'
 import { ErrorState, LoadingCards, errorMessage } from '../../components/states'
 import { api, NetworkError } from '../../lib/api'
+import { desktopBridge } from '../../lib/desktop'
 import { invalidateFinancialData } from '../../lib/financialData'
 import { parsePercentInput } from '../../lib/format'
 import { isBlankAmount, moneyInputText, readMoneyInput, type MoneyReading } from '../../lib/money'
@@ -42,6 +44,7 @@ const SECTION_IDS = {
   assumptions: 'settings-premissas',
   notifications: 'settings-notificacoes',
   dataExport: 'settings-exportar',
+  backup: 'settings-copia',
   offline: 'settings-offline',
   danger: 'settings-risco',
 } as const
@@ -80,6 +83,8 @@ export default function SettingsPage() {
   // The danger zone exists only while there is a copy to delete, and the index
   // lists only what the page actually has.
   const showDanger = hasLocalCopy(vault.state)
+  // The whole-installation backup is the Windows app's own: no bridge, no section.
+  const bridge = desktopBridge()
   const index: Array<{ id: string; label: string }> = [
     { id: SECTION_IDS.appearance, label: 'Aparência' },
     { id: SECTION_IDS.baseCurrency, label: 'Moeda base' },
@@ -87,6 +92,7 @@ export default function SettingsPage() {
     { id: SECTION_IDS.assumptions, label: 'Premissas' },
     { id: SECTION_IDS.notifications, label: 'Notificações' },
     { id: SECTION_IDS.dataExport, label: 'Exportar dados' },
+    ...(bridge ? [{ id: SECTION_IDS.backup, label: 'Cópia de segurança' }] : []),
     { id: SECTION_IDS.offline, label: 'Acesso offline' },
     ...(showDanger ? [{ id: SECTION_IDS.danger, label: 'Zona de risco' }] : []),
   ]
@@ -392,6 +398,35 @@ export default function SettingsPage() {
             >
               <DataExportSettings />
             </SettingsSection>
+
+            {bridge && (
+              <SettingsSection
+                id={SECTION_IDS.backup}
+                title="Cópia de segurança"
+                lead="Um só arquivo com os dados de todas as contas de usuário, para restaurar neste computador ou em outro. É diferente de “Exportar dados”, que gera arquivos que o Finora não lê de volta."
+              >
+                <div className="offline-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={vault.state === 'UNLOCKED_OFFLINE'}
+                    onClick={() => bridge.requestBackup()}
+                  >
+                    <Archive size={16} aria-hidden="true" />
+                    <span>Fazer cópia de segurança…</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={vault.state === 'UNLOCKED_OFFLINE'}
+                    onClick={() => bridge.requestRestore()}
+                  >
+                    <ArchiveRestore size={16} aria-hidden="true" />
+                    <span>Restaurar cópia de segurança…</span>
+                  </button>
+                </div>
+              </SettingsSection>
+            )}
 
             <SettingsSection
               id={SECTION_IDS.offline}

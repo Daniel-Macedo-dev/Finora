@@ -47,14 +47,16 @@ export default function Segmented<T extends string>({
         <Toggle
           key={option.value}
           variant="outline"
-          className="kit-segmented-option flex-1 gap-1.5"
+          // The chosen one takes the primary fill and its ink, under the pointer too.
+          className="kit-segmented-option flex-1 gap-1.5 aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:not-disabled:hover:bg-primary aria-pressed:not-disabled:hover:text-primary-foreground"
           pressed={option.value === value}
           // A press chooses its option, the chosen one too: none is ever unset.
           onPressedChange={() => onChange(option.value)}
         >
           {option.tone && (
+            // On the chosen fill a tone is faint: a ring of the ink sets the dot apart.
             <span
-              className={cn('kit-segmented-dot size-1.5 flex-none rounded-full', TONES[option.tone])}
+              className={cn('kit-segmented-dot size-1.5 flex-none rounded-full group-aria-pressed/toggle:ring-2 group-aria-pressed/toggle:ring-primary-foreground', TONES[option.tone])}
               aria-hidden="true"
             />
           )}

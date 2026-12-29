@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { WRAPS } from './buttonClasses'
 
 // Vitest hands back an empty string for `.css?raw`, so the source is read from disk.
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -347,7 +348,8 @@ describe('large text on the transactions page', () => {
   it.each(['components/FormActions.tsx', 'components/Dialog.tsx'])(
     'lets the label of the kit footer button of %s wrap',
     (path) => {
-      expect(readFileSync(join(srcDir, path), 'utf8')).toMatch(/'h-auto min-h-8 py-1 whitespace-normal'/)
+      expect(readFileSync(join(srcDir, path), 'utf8')).toMatch(/className=\{cn\('btn btn-[a-z]+', WRAPS\)\}/)
+      expect(WRAPS).toBe('h-auto min-h-8 py-1 whitespace-normal')
     },
   )
 
