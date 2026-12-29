@@ -144,6 +144,7 @@ async function startShell(t, { isPackaged = false } = {}) {
     app,
     BrowserWindow,
     dialog,
+    ipcMain: new EventEmitter(),
     Menu: { buildFromTemplate: (template) => template, setApplicationMenu: (template) => (menu = template) },
     session: {
       defaultSession: {
@@ -222,7 +223,7 @@ async function startShell(t, { isPackaged = false } = {}) {
     open,
     state,
     created: windows,
-    quitFromMenu: () => menu[0].submenu[0].click(),
+    quitFromMenu: () => menu[0].submenu.at(-1).click(),
     secondLaunch: () => app.emit('second-instance'),
     apiExits: () => child.emit('exit', 1, null),
     log: () => fs.readFileSync(path.join(dir, 'logs', 'shell.log'), 'utf8'),
