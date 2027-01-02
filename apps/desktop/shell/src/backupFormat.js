@@ -77,7 +77,8 @@ function isSafePath(path) {
 
 /**
  * True when every path is safe, none is listed twice or is both a file and a folder (capital
- * letters ignored, as Windows does), and the files that no data folder lacks are listed.
+ * letters ignored, as Windows does), no file is one that a copy leaves out, and the files that no
+ * data folder lacks are listed.
  */
 function arePathsValid(directories, filePaths) {
   const all = [...directories, ...filePaths]
@@ -86,6 +87,7 @@ function arePathsValid(directories, filePaths) {
   const folders = new Set(directories.map(key))
   const files = new Set(filePaths.map(key))
   if (folders.size !== directories.length || files.size !== filePaths.length) return false
+  if (EXCLUDED_FILES.some((name) => files.has(name))) return false // a path at the root is its name
   for (const path of all) {
     const parts = key(path).split('/')
     for (let end = 1; end < parts.length; end += 1) folders.add(parts.slice(0, end).join('/'))

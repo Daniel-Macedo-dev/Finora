@@ -16,6 +16,7 @@ const { isOwnOrigin } = require('./navigation')
 const { createOperationLock } = require('./operation')
 const { checkListenPort } = require('./port')
 const { stopPostgresFromPidFile, waitForDataLock } = require('./processes')
+const { createRestoreFlow } = require('./restoreFlow')
 const { createRestoreRun } = require('./restoreRun')
 const { removeElectronShortcut } = require('./startMenu')
 const { readState, writeState } = require('./state')
@@ -43,20 +44,23 @@ let shutdownDone = false
 let updater = null
 let restoreRun = null // the restore (restoreRun.js), there from the start on
 let stopsAsked = 0 // a stop asked before the API is spawned cancels that start
+const REOPEN_LIMIT_MS = 60_000 // for the first paint of the app window that a flow opens again
 
 // The one place that receives the backup copy and the restore, before `start` runs. Each is a
 // function whose promise settles when its operation is over (its result closed, or cancelled);
 // `restore` gets { startDir }. Nothing of them is offered until both are here.
 const flows = { backup: null, restore: null }
+const appEnding = () => shuttingDown || errorShown
 flows.backup = createBackupFlow({
   paths,
   log,
   openMain,
   stop: stopApi,
   restart: restartApi,
-  over: () => shuttingDown || errorShown,
+  over: appEnding,
   dataInUse: () => showError(messages.dataInUse),
 })
+flows.restore = createRestoreFlow({ paths, log, restoreRun: () => restoreRun, over: appEnding })
 const hasFlows = () => typeof flows.backup === 'function' && typeof flows.restore === 'function'
 const operation = createOperationLock()
 const PAGE_CHANNEL = 'finora:operation' // also in preload.js
@@ -466,13 +470,19 @@ async function tellRecovery(message) {
 /**
  * The app window: at the end of the start, and again for a flow that closed it (windows.closeMain).
  * Resolves to true once it is shown, false when it could not open: it failed to load, was closed
- * before that, or the API had already ended.
+ * before that, the API had already ended or, for a flow, it did not paint within the limit.
  */
 function openMain(started = Date.now()) {
   if (supervisor && !watchApi()) return Promise.resolve(false)
   const version = app.getVersion()
+  let limit
   let settle
-  const shown = new Promise((resolve) => (settle = resolve))
+  const shown = new Promise((resolve) => {
+    settle = (opened) => {
+      clearTimeout(limit)
+      resolve(opened)
+    }
+  })
   let painted = false
   let failed = false // one load is told as failed only once
   const onLoadFailed = (error) => {
@@ -481,6 +491,15 @@ function openMain(started = Date.now()) {
     log(`MAIN WINDOW LOAD FAILED ${error.message}`)
     showError(messages.loadFailed(paths.logsDir))
     settle(false)
+  }
+  // Under a progress window a copy or a restore is waiting, and nothing can be closed meanwhile.
+  if (windows.hasProgress()) {
+    limit = setTimeout(() => {
+      const late = new Error(`the page did not paint in ${REOPEN_LIMIT_MS} ms`)
+      if (!errorShown && !shuttingDown) onLoadFailed(late) // no second error window
+      windows.closeMain() // a page that never painted may not answer close(), and keep the app running
+      settle(false)
+    }, REOPEN_LIMIT_MS)
   }
   windows.showMain({
     preload: hasFlows() ? path.join(__dirname, 'preload.js') : undefined,

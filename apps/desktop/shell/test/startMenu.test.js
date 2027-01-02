@@ -176,6 +176,7 @@ async function startShell(t, { isPackaged, readShortcutLink }) {
       },
     },
     dialog: {},
+    ipcMain: new EventEmitter(),
     nativeTheme: { shouldUseDarkColors: false },
   }
   const load = Module._load

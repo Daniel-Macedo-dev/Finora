@@ -187,6 +187,20 @@ test('one path cannot be a file and a folder', () => {
   assert.equal(problemOf(manifest({ directories: ['base/1/1234/deeper'] })), 'DAMAGED')
 })
 
+test('a file that Finora never copies, at the root of the data folder, is damage in any capital letters', () => {
+  for (const path of ['epg-lock', 'postmaster.pid', 'postmaster.opts', 'EPG-LOCK', 'Postmaster.PID', 'postmaster.Opts']) {
+    assert.equal(problemOf(withFile(path)), 'DAMAGED', path)
+  }
+})
+
+test('a folder or a nested file with such a name may be in a real copy', () => {
+  for (const name of format.EXCLUDED_FILES) {
+    assert.equal(problemOf(withFile(`base/1/${name}`)), undefined, name)
+    assert.equal(problemOf(withFile(`${name.toUpperCase()}/1`)), undefined, name)
+    assert.equal(problemOf(manifest({ directories: [...manifest().directories, name] })), undefined, name)
+  }
+})
+
 test('PG_VERSION and global/pg_control must be in the list', () => {
   for (const missing of ['PG_VERSION', 'global/pg_control']) {
     const files = manifest().files.filter((entry) => entry.path !== missing)
